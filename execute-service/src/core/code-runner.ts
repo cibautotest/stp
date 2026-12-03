@@ -7,6 +7,7 @@ import type { ExecutionResult, StepResult } from '../models/execution.js';
 import type { ProgressBus } from '../progress/bus.js';
 import type { CancelManager } from './cancel-manager.js';
 import { YamlRunner } from './yaml-runner.js';
+import { cacheIdFor } from './placeholder.js';
 import type { ApiExchangeProducer } from '../observability/kafka.js';
 import { getConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
@@ -76,16 +77,19 @@ export class CodeRunner {
     loginMethod?: LoginMethodPayload,
     targetUrl?: string,
     screenshotMode?: 'ERROR' | 'ALL',
+    cacheKey?: string,
   ): Promise<ExecutionResult> {
     const startTime = Date.now();
     // 步骤截图模式：ERROR=仅失败/AI兜底步骤（默认，控制报告体积）；ALL=每步截图（人工审读）
     const screenshotAll = (screenshotMode ?? 'ERROR') === 'ALL';
+    // 缓存 id：含占位符的用例按环境分片（caseId__{cacheKey}），否则沿用 caseId
+    const cacheId = cacheIdFor(caseId, cacheKey);
 
     // 平台下发的 locate 缓存先落盘（兜底 agent 复用；兜底命中后由 Worker 回传）
     const cacheDir = path.resolve('midscene_run/cache');
     await fs.mkdir(cacheDir, { recursive: true });
     if (cacheContent) {
-      await fs.writeFile(path.join(cacheDir, `${caseId}.cache.yaml`), cacheContent, 'utf8');
+      await fs.writeFile(path.join(cacheDir, `${cacheId}.cache.yaml`), cacheContent, 'utf8');
     }
 
     const browser = await chromium.launch({ headless, channel: 'chrome', args: ['--ignore-certificate-errors'] });
@@ -97,7 +101,7 @@ export class CodeRunner {
     // 登录阶段：复用现有逻辑（独立缓存、成功回调 cache-status、浏览器不关闭）
     if (loginMethod && loginMethod.type && loginMethod.type !== 'none') {
       progressBus.emit(executionId, { type: 'step_progress', subTask: '正在执行登录阶段...' });
-      await this.yamlRunner.runLoginStage(page, executionId, loginMethod);
+      await this.yamlRunner.runLoginStage(page, executionId, loginMethod, cacheKey);
     }
 
     // 目标页导航（与登录页相同则跳过，避免跳回登录页——语义与 NLP 模式一致）
@@ -116,7 +120,7 @@ export class CodeRunner {
     const getAgent = async (): Promise<PlaywrightAgent> => {
       if (!agentHolder.agent) {
         // 惰性创建：仅 @ai 步骤 / 兜底时才实例化 Midscene；generateReport:false（CODE 报告为自建轻量报告）
-        agentHolder.agent = new PlaywrightAgent(page, { generateReport: false, cache: { id: caseId } });
+        agentHolder.agent = new PlaywrightAgent(page, { generateReport: false, cache: { id: cacheId } });
       }
       return agentHolder.agent;
     };

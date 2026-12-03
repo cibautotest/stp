@@ -153,10 +153,42 @@ class CaseExecutionServiceTest {
                 .contains("aiAct: '关闭升级提示弹窗'")
                 .contains("aiAct: '点击登录按钮，完成登录'")
                 .contains("aiWaitFor: '登录已完成，页面已进入登录后的主界面'");
-        // YAML 模式不提取 targetUrl
-        assertThat(preview.getTargetUrl()).isNull();
+        // YAML 模式同样下发 targetUrl（用例地址优先，未设置时回退脚本 web.url），由执行引擎优先使用
+        assertThat(preview.getTargetUrl()).isEqualTo("https://app.example.com/home");
         assertThat(preview.getTimeout()).isEqualTo(600 * 1000);
         assertThat(preview.getWarnings()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("预览: 用例测试地址优先于 YAML 中的 web.url")
+    void previewFinalScript_caseUrlWins() {
+        String yaml = "web:\n  url: https://yaml.example.com/home\ntasks:\n  - name: 查询\n    flow: []\n";
+        TestCase tc = buildCase("1002", "YAML", "查询", yaml, null);
+        tc.setUrl("https://case.example.com/page");
+        when(testCaseService.getById("1002")).thenReturn(tc);
+
+        FinalScriptPreview preview = service.previewFinalScript("1002");
+
+        assertThat(preview.getTargetUrl()).isEqualTo("https://case.example.com/page");
+    }
+
+    @Test
+    @DisplayName("预览: 登录方式被禁用 → 不注入登录负载，且保留登录 task（由脚本自行登录）")
+    void previewFinalScript_loginDisabled_skipsInjection() {
+        String yaml = "web:\n  url: https://app.example.com/home\ntasks:\n"
+                + "  - name: 登录\n    flow:\n      - aiInput: 'admin'\n"
+                + "  - name: 查询订单\n    flow: []\n";
+        TestCase tc = buildCase("1003", "YAML", "查询订单", yaml, "lm-2");
+        when(testCaseService.getById("1003")).thenReturn(tc);
+        LoginMethod disabled = buildLocalLogin("lm-2");
+        disabled.setEnabled(0);
+        when(loginMethodService.getById("lm-2")).thenReturn(disabled);
+
+        FinalScriptPreview preview = service.previewFinalScript("1003");
+
+        assertThat(preview.getLoginMethod()).isNull();
+        assertThat(preview.getYamlScript()).contains("name: 登录");
+        assertThat(preview.getLoginYamlPreview()).isNull();
     }
 
     @Test

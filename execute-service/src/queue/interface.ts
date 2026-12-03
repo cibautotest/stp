@@ -21,6 +21,10 @@ export interface QueueTask {
   kafkaConfig?: KafkaConfig;
   loginMethod?: LoginMethodPayload;
   targetUrl?: string;
+  /** 平台解析好的参数值表（原始文本在 worker 入口渲染；原始文本保留给录制器做占位符还原） */
+  params?: Record<string, string>;
+  /** 缓存分片标识；缺省沿用 caseId */
+  cacheKey?: string;
 }
 
 // ── 队列接口 ──

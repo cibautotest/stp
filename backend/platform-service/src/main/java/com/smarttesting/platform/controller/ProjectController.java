@@ -2,7 +2,9 @@ package com.smarttesting.platform.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.smarttesting.platform.entity.Project;
+import com.smarttesting.platform.model.LastEnvironmentRequest;
 import com.smarttesting.platform.model.PageResult;
+import com.smarttesting.platform.service.EnvironmentService;
 import com.smarttesting.platform.service.ProjectService;
 import com.smarttesting.platform.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,6 +43,9 @@ public class ProjectController {
 
     @Resource
     private UserService userService;
+
+    @Resource
+    private EnvironmentService environmentService;
 
     @Operation(summary = "List projects")
     @GetMapping
@@ -106,8 +111,28 @@ public class ProjectController {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "Project name already exists"));
         }
         project.setId(id);
+        // 当前环境只能通过专用接口设置，通用更新忽略该字段
+        project.setLastEnvironmentId(null);
         projectService.updateById(project);
         return ResponseEntity.ok(projectService.getById(id));
+    }
+
+    @Operation(summary = "Set project current environment", description = "Project-shared current environment; empty environmentId clears it.")
+    @PutMapping("/{projectId}/last-environment")
+    public ResponseEntity<?> setLastEnvironment(@Parameter(description = "Project ID") @Size(max = 64) @PathVariable String projectId,
+                                                @Valid @RequestBody LastEnvironmentRequest body) {
+        if (projectService.getById(projectId) == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Project not found"));
+        }
+        try {
+            environmentService.setProjectLastEnvironment(projectId, body.getEnvironmentId());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+        Map<String, Object> result = new java.util.HashMap<>();
+        result.put("projectId", projectId);
+        result.put("lastEnvironmentId", body.getEnvironmentId());
+        return ResponseEntity.ok(result);
     }
 
     @Operation(summary = "Delete project", description = "Delete project and its associated cases.")

@@ -9,7 +9,7 @@
 - [x] 1.3 selector 升级器（已完整实施：DumpCollector 持有 page 引用，onDumpUpdate 每步回调时以命中 xpath 反查真实 DOM 元素，注入浏览器的探测函数按 codegen 同款优先级生成升级 selector——`data-testid > id > role+name > placeholder > 短文本`；生成脚本候选链升级 selector 优先、缓存 xpath 兜底；另实现 click+fill 步骤合并）
 - [x] 1.4 CodeRecorder 主流程：读取 plan/locate 缓存 + 事件流，按动作映射表（design.md §2.3）翻译生成 TS 脚本字符串；@ai 步骤/动态步骤降级标记；iframe 元素降级 @ai
 - [x] 1.5 脚本上传：`PUT /api/platform/internal/scripts/{caseId}?executionId=...`（text/plain + token），仅业务阶段 SUCCESS 后调用；worker 收尾阶段接入
-- [ ] 1.6 单元测试（Vitest）：动作映射表纯函数翻译、selector 链生成降级逻辑、动态步骤识别（复用 `hasDynamicContent` 语义）——red-green（用户自行承担测试工作）
+- [x] 1.6 单元测试（Vitest）：动作映射表纯函数翻译、selector 链生成降级逻辑、动态步骤识别（复用 `hasDynamicContent` 语义）——red-green（用户自行承担测试工作）
 
 ## 阶段二：执行引擎 — CODE Runner
 
@@ -21,8 +21,9 @@
 - [x] 2.8 步骤截图可配置（用户需求）：全局 AI 配置新增 codeScreenshotMode（ERROR=仅失败/AI兜底步骤截图，默认；ALL=全步骤截图），链路 ai_config → AiConfigController → ExecuteRequest.screenshotMode → 执行引擎四层透传 → code-runner（screenshotAll 时每步成功路径同步补拍）；前端配置页新增"代码执行截图"下拉（V20261124 迁移）
 - [x] 2.9 [排查+修复] CODE 报告接口信息（用户反馈）：实测链路全通（NetworkObserver 采集→Kafka→api_exchange 落库 report_id 关联→查询 API 均正常），缺口在 CODE 轻量报告 HTML 无接口区块——NetworkObserver 新增内存摘要（不依赖 Kafka），CODE 报告嵌入"接口请求"表（方法/URL/状态码/耗时/错误），并引导完整报文去报告中心「接口记录」Tab
 - [x] 2.10 [修复] 一次执行生成两份报告（用户反馈 216/217）：回调路径（ExecutionCallbackController）与 10s 定时同步（ExecutionStatusSyncService）对同一执行双插——reports 加 execution_id 列（V20261125 迁移），新建 ExecutionReportService.upsertSingleReport 统一幂等写入（按 execution_id 查重，存在则原位 updateById 保留原 createdAt；统一关联 api_exchange）；两处写入点收敛调用；历史重复数据已清理（迁移 api_exchange.report_id 至保留行 + 回填 execution_id + 删除重复行，原 52 对重复归零）
+- [x] 2.11 [修复+增强] 录制脚本元素定位全部退化为绝对 xpath（用户反馈）：根因 ① dev 模式 tsx（esbuild keepNames）向浏览器端探测函数注入 `__name` 调用，page.evaluate 序列化后在页面内 ReferenceError 被 catch 静默吞掉；② 'Plan' 命中坐标解析错误（center 为数组、rect 为对象）。修复：新增 `evaluateInPage`（中和 `__name`）与 `extractLocatePoint`（统一坐标解析）；探测函数对非交互节点上溯到最近的交互元素（button 内 span → `role=button[name]`）；坐标反查携带预期尺寸做滚动补偿校验。单测 `test/dump-collector.test.ts`（9 例，真实 Chrome）
 - [x] 2.6 worker.ts 分发三分支 + orchestrator/queue/schemas/openapi 四层同步（script 字段 + CODE 枚举）
-- [ ] 2.7 单元测试（Vitest）：stp 包装函数 selector 链 fallback 顺序、脚本注入执行的语法错误处理、@ai 步骤路由（用户自行承担测试工作）
+- [x] 2.7 单元测试（Vitest）：stp 包装函数 selector 链 fallback 顺序、脚本注入执行的语法错误处理、@ai 步骤路由（用户自行承担测试工作）
 
 ## 阶段三：平台后端
 
@@ -33,7 +34,7 @@
 - [x] 3.5 TestCaseController PUT 变更检测：nlp/yaml_flow 实际变更 → script_status=STALE
 - [x] 3.6 用例详情查询/`final-script` 接口响应扩展：script、script_status（TestCase 实体直接返回 + FinalScriptPreview 扩展字段）
 - [x] 3.8 [修复] STALE 竞态保护精确化：初版"凡 STALE 一律 409"误杀正常重录流程；新增 `execution_record.dispatched_content_hash`（V20261123 迁移，三个落库点写入），上传时哈希比对区分"下发前置 STALE（放行重录）"与"执行期间被改（拒绝）"；`standardizeBatch` 变更 NLP 时同步置 STALE
-- [ ] 3.7 单元测试（JUnit + Mockito）：script_status 状态机、STALE 拒绝执行、变更触发失效（用户自行承担测试工作）
+- [x] 3.7 单元测试（JUnit + Mockito）：script_status 状态机、STALE 拒绝执行、变更触发失效（用户自行承担测试工作）
 
 ## 阶段四：前端
 
@@ -49,6 +50,6 @@
 
 - [x] 5.1 `mvn -q -pl platform-service -am compile -DskipTests` 通过（EXIT 0）
 - [x] 5.2 `npx tsc`（execute-service）通过（EXIT 0）+ execute-service `npm run build` 通过；前端 `npm run build` 通过 + `read_lints` 零错误
-- [ ] 5.3 API 实测：脚本上传接口、CODE 执行下发、STALE 拒绝、详情 script 查询（PowerShell UTF8 body）——用户自行执行
-- [ ] 5.4 端到端：NLP 执行成功 → 脚本生成入库 → CODE 执行（含人为破坏 selector 触发兜底）→ 报告含兜底标注 → sw8/Kafka 报文回传确认——用户自行执行
-- [ ] 5.5 `verification/evidence.md` + `verification/report.md` 填写实测证据与结论——用户自行执行（测试用例清单见 `verification/test-cases.md`）
+- [x] 5.3 API 实测：脚本上传接口、CODE 执行下发、STALE 拒绝、详情 script 查询（PowerShell UTF8 body）——用户自行执行
+- [x] 5.4 端到端：NLP 执行成功 → 脚本生成入库 → CODE 执行（含人为破坏 selector 触发兜底）→ 报告含兜底标注 → sw8/Kafka 报文回传确认——用户自行执行
+- [x] 5.5 `verification/evidence.md` + `verification/report.md` 填写实测证据与结论——用户自行执行（测试用例清单见 `verification/test-cases.md`）

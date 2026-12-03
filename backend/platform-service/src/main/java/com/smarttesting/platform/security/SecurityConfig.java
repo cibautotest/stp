@@ -67,6 +67,9 @@ public class SecurityConfig {
                 // 白名单 — 无需认证
                 .antMatchers("/api/platform/auth/login").permitAll()
                 .antMatchers("/api/platform/auth/captcha").permitAll()
+                // 登录页自助注册（注册 + 项目模糊搜索）免鉴权
+                .antMatchers("/api/platform/auth/register").permitAll()
+                .antMatchers("/api/platform/auth/register/**").permitAll()
                 .antMatchers("/api/platform/callback/**").permitAll()
                 .antMatchers("/api/platform/internal/reports/**").permitAll()
                 .antMatchers("/api/platform/internal/caches/**").permitAll()

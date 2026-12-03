@@ -22,6 +22,21 @@
 - **WHEN** 执行期间某步命中元素可反查（该步后页面状态仍持有该元素）
 - **THEN** 生成的脚本该步骤 selector 候选链以语义化定位开头（如 `role=button[name="登 录"]`、`text="触发故障"`、`#id`、`[data-testid=...]`），绝对 XPath 作为兜底候选排在后位；连续的"点击聚焦+输入"步骤对合并为单条 fill 语句
 
+#### Scenario: DOM 反查在 dev（tsx）与构建产物下行为一致
+
+- **WHEN** 执行引擎以 `tsx watch`（dev）或 `node dist/index.js`（构建产物）方式运行
+- **THEN** 浏览器端探测函数 SHALL 正常执行，不因 esbuild keepNames 注入的 `__name` 调用在页面内抛 ReferenceError 而静默退化为 xpath
+
+#### Scenario: AI 视觉命中（Plan）按坐标反查
+
+- **WHEN** Locate 任务无 xpath（hitBy 为 Plan），仅携带 `center` 数组 / `rect` 对象 / `locatedPixelBbox`
+- **THEN** 系统 SHALL 解析出元素中心坐标与尺寸并以 elementFromPoint 反查（页面已滚动时按滚动偏移补偿），而非跳过升级
+
+#### Scenario: 命中非交互节点时上溯到交互元素
+
+- **WHEN** 命中元素为交互元素内部的非交互节点（如 button 内的 span 文本节点）
+- **THEN** 首选 selector SHALL 基于最近的交互元素生成（如 `role=button[name="登 录"]`），命中节点自身的短文本作为后续候选
+
 #### Scenario: 不可翻译步骤降级为 @ai 步骤
 
 - **WHEN** 步骤为复杂语义断言、aiWaitFor、`[动态]` 标记步骤或 iframe 内元素

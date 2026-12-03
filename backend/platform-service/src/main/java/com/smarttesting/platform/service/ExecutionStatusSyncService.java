@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpClientErrorException;
 
 import javax.annotation.Resource;
 import java.time.LocalDateTime;
@@ -80,7 +81,18 @@ public class ExecutionStatusSyncService {
     private void syncSingleExecution(ExecutionRecord record) {
         String executionId = record.getExecutionId();
 
-        ExecuteStatusResponse statusResponse = executeServiceGateway.getStatus(record.getExecuteServiceUrl(), executionId);
+        ExecuteStatusResponse statusResponse;
+        try {
+            statusResponse = executeServiceGateway.getStatus(record.getExecuteServiceUrl(), executionId);
+        } catch (HttpClientErrorException e) {
+            // 执行机的执行记录是内存态：执行引擎重新部署/重启后，历史 executionId 必然查不到（404）。
+            // 此时必须把本地记录收敛掉，否则每 10 秒重复报错、用例永久停留在 RUNNING。
+            if (e.getStatusCode().is4xxClientError()) {
+                recoverLostExecution(record, e);
+                return;
+            }
+            throw e;
+        }
         String remoteStatus = statusResponse.getStatus();
 
         log.debug("[ExecutionStatusSync] executionId={}, remoteStatus={}", executionId, remoteStatus);
@@ -97,6 +109,50 @@ public class ExecutionStatusSyncService {
             record.setStatus(STATUS_RUNNING);
             executionRecordMapper.updateById(record);
         }
+    }
+
+    /**
+     * 执行机已不存在该 executionId（典型场景：执行引擎重新部署，内存态执行记录丢失）：
+     * 把本地执行记录与用例收敛为 FAILED，并落一条失败报告，
+     * 避免定时任务每 10 秒重复报错、用例永久停留在 RUNNING。
+     */
+    private void recoverLostExecution(ExecutionRecord record, HttpClientErrorException cause) {
+        String executionId = record.getExecutionId();
+        String reason = "执行机已重启或任务已过期，执行记录丢失（executionId=" + executionId + "）";
+        log.warn("[ExecutionStatusSync] Execution lost on engine, marking FAILED: executionId={}, httpStatus={}, body={}",
+                executionId, cause.getRawStatusCode(), cause.getResponseBodyAsString());
+
+        record.setStatus(STATUS_FAILED);
+        executionRecordMapper.updateById(record);
+
+        TestCase testCase = testCaseMapper.selectById(record.getCaseId());
+        if (testCase != null) {
+            testCase.setStatus(STATUS_FAILED);
+            testCase.setExecutedAt(LocalDateTime.now());
+            testCaseMapper.updateById(testCase);
+        }
+
+        // 批量执行由批次监控统一收口，这里只收敛执行记录与用例状态
+        if (record.getBatchId() != null && !record.getBatchId().isEmpty()) {
+            return;
+        }
+
+        Report report = new Report();
+        report.setCaseId(record.getCaseId());
+        report.setType("SINGLE");
+        report.setStatus(STATUS_FAILED);
+        report.setDuration(record.getDuration());
+        report.setName(reportName(testCase));
+        report.setError(reason);
+        if (testCase != null) {
+            report.setProjectId(testCase.getProjectId());
+            report.setDirectoryId(testCase.getDirectoryId());
+            report.setNlp(testCase.getNlp());
+            report.setUrl(testCase.getUrl());
+            report.setYamlFlow(testCase.getYamlFlow());
+        }
+        report.setCreatedAt(LocalDateTime.now());
+        executionReportService.upsertSingleReport(report, executionId);
     }
 
     private String mapRemoteStatus(String remoteStatus) {

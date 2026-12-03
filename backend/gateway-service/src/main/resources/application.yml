@@ -134,6 +134,11 @@ spring:
       globalcors:
         cors-configurations:
           '[/**]':
+            # 默认放行任意来源（内网 IP、域名、chrome-extension://）。浏览器同源 POST/PUT
+            # 会带 Origin 头，若不在白名单内网关会直接返回 403 "Invalid CORS request"。
+            # 鉴权依赖 HttpOnly Cookie 中的 JWT 或 Bearer Token，不启用 allowCredentials，
+            # 因此通配符不会带来额外的跨站凭证风险。
+            allowedOriginPatterns: ${GATEWAY_CORS_ALLOWED_ORIGIN_PATTERNS:*}
             allowedOrigins: ${GATEWAY_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
             allowedMethods: ${GATEWAY_CORS_ALLOWED_METHODS:GET,POST,PUT,DELETE,OPTIONS}
             allowedHeaders: ${GATEWAY_CORS_ALLOWED_HEADERS:Authorization,Content-Type,X-Requested-With}

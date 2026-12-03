@@ -5,6 +5,7 @@ import { logger } from '../utils/logger.js';
 import { hasDynamicContent, stripDynamicTag } from '../utils/dynamic-content.js';
 import { takeDumpCollector } from './dump-collector.js';
 import type { RecordableStep } from './types.js';
+import { names, scan, type Params } from '../core/placeholder.js';
 
 /**
  * 录制器：NLP/YAML 执行成功后，把执行过程翻译为可重放的 Playwright TS 脚本。
@@ -35,9 +36,85 @@ export interface ScriptGenInput {
   caseId: string;
   caseName?: string;
   mode: 'NLP' | 'YAML';
+  /** 渲染后的 NLP / YAML（plan 缓存 prompt 即渲染后文本） */
   nlp?: string;
   yamlScript?: string;
   targetUrl?: string;
+  /** 原始（未渲染）NLP / YAML：用于判断每个步骤含哪些占位符，做"值→占位符"反向还原 */
+  rawNlp?: string;
+  rawYamlScript?: string;
+  /** 本次执行使用的缓存 id（分片时为 caseId__{cacheKey}）；缺省用 caseId */
+  cacheId?: string;
+  /** 本次执行的参数值表 */
+  params?: Record<string, string>;
+  /** 原始（未渲染）targetUrl：goto 语句中的参数值反向还原 */
+  rawTargetUrl?: string;
+}
+
+/** 单个步骤可还原的候选：占位符名 → 本次参数值 */
+type ParamCandidates = Record<string, string>;
+
+/** 占位符被渲染后在渲染文本中的区间（由 原文↔渲染文 逐 token 对齐得出，非模糊匹配） */
+interface ParamSpan {
+  start: number;
+  end: number;
+  name: string;
+}
+
+const placeholderText = (name: string): string => '$' + '{' + name + '}';
+
+/**
+ * 对齐 原文 与 渲染文：按原文 token 顺序在渲染文中逐段核对（文本段字面相等、
+ * 占位符段后随其参数值 / 未解析时为原样占位符）。任一段对不上即整体失败（返回 null）。
+ */
+function alignSpans(raw: string, rendered: string, params: Params): ParamSpan[] | null {
+  const spans: ParamSpan[] = [];
+  let pos = 0;
+  for (const t of scan(raw)) {
+    if (t.type === 'placeholder' && t.name !== null) {
+      const v = params[t.name];
+      if (typeof v === 'string' && v.length > 0) {
+        if (!rendered.startsWith(v, pos)) return null;
+        spans.push({ start: pos, end: pos + v.length, name: t.name });
+        pos += v.length;
+        continue;
+      }
+    }
+    const piece = t.type === 'escape' && t.name !== null ? placeholderText(t.name) : t.text;
+    if (!rendered.startsWith(piece, pos)) return null;
+    pos += piece.length;
+  }
+  return pos === rendered.length ? spans : null;
+}
+
+/**
+ * 反向还原步骤的某个字段（value / file / semantic / comment）：
+ *   1. 字段整体等于参数值 -> `${name}`；
+ *   2. 字段在"渲染文"中出现，且该出现处完整覆盖了若干占位符区间 -> 仅这些区间替换为 `${name}`
+ *      （AI 改写过、在渲染文中找不到出处的值不还原，保持本次值）。
+ * @returns 还原后的文本；无法还原返回 null
+ */
+export function restoreParamText(raw: string, rendered: string, field: string, params: Params): string | null {
+  if (!field || !raw || !rendered) return null;
+  for (const [name, value] of Object.entries(params)) {
+    if (value && field.trim() === value.trim()) return placeholderText(name);
+  }
+  const spans = alignSpans(raw, rendered, params);
+  if (!spans) return null;
+  for (let at = rendered.indexOf(field); at >= 0; at = rendered.indexOf(field, at + 1)) {
+    const end = at + field.length;
+    const inner = spans.filter((s) => s.start >= at && s.end <= end);
+    const partial = spans.some((s) => s.start < end && s.end > at && !inner.includes(s));
+    if (inner.length === 0 || partial) continue;
+    let out = '';
+    let cursor = at;
+    for (const s of inner) {
+      out += rendered.slice(cursor, s.start) + placeholderText(s.name);
+      cursor = s.end;
+    }
+    return out + rendered.slice(cursor, end);
+  }
+  return null;
 }
 
 export class CodeRecorder {
@@ -46,7 +123,7 @@ export class CodeRecorder {
    */
   async generateScript(input: ScriptGenInput): Promise<string | null> {
     try {
-      const { locateMap, planMap } = await this.loadCacheSources(input.caseId);
+      const { locateMap, planMap } = await this.loadCacheSources(input.cacheId ?? input.caseId);
       const collector = takeDumpCollector(input.executionId);
       if (collector) {
         // 等待在途 DOM 反查探测完成（超时兜底），合并升级 selector（优先于缓存 xpath）
@@ -58,9 +135,10 @@ export class CodeRecorder {
         }
       }
 
+      const hasParams = !!input.params && Object.keys(input.params).length > 0;
       const steps = input.mode === 'YAML'
-        ? this.stepsFromYaml(input.yamlScript)
-        : this.stepsFromNlp(input.nlp, planMap);
+        ? this.stepsFromYaml(input.yamlScript, hasParams ? input.rawYamlScript : undefined, input.params)
+        : this.stepsFromNlp(input.nlp, planMap, hasParams ? input.rawNlp : undefined, input.params);
 
       if (steps.length === 0) {
         logger.info({ caseId: input.caseId }, '录制器：无可录制步骤，跳过脚本生成');
@@ -89,13 +167,13 @@ export class CodeRecorder {
 
   // ── 数据源加载 ─────────────────────────────────────────────
 
-  private async loadCacheSources(caseId: string): Promise<{
+  private async loadCacheSources(cacheId: string): Promise<{
     locateMap: Map<string, string[]>;
     planMap: Map<string, Array<Record<string, unknown>>>;
   }> {
     const locateMap = new Map<string, string[]>();
     const planMap = new Map<string, Array<Record<string, unknown>>>();
-    const cacheFile = path.resolve('midscene_run/cache', `${caseId}.cache.yaml`);
+    const cacheFile = path.resolve('midscene_run/cache', `${cacheId}.cache.yaml`);
     const raw = await fs.readFile(cacheFile, 'utf8').catch(() => null);
     if (!raw) return { locateMap, planMap };
 
@@ -143,8 +221,11 @@ export class CodeRecorder {
 
   // ── 步骤骨架构建 ───────────────────────────────────────────
 
-  /** YAML 模式：解析下发执行机的 YAML tasks flow */
-  private stepsFromYaml(yamlScript?: string): RecordableStep[] {
+  /**
+   * YAML 模式：解析下发执行机的 YAML tasks flow。
+   * @param rawYamlScript 原始 YAML：按 tasks/flow 同序取每个 flow item 的占位符作为还原候选
+   */
+  private stepsFromYaml(yamlScript?: string, rawYamlScript?: string, params?: Record<string, string>): RecordableStep[] {
     if (!yamlScript?.trim()) return [];
     let doc: Record<string, any> | null;
     try {
@@ -152,48 +233,127 @@ export class CodeRecorder {
     } catch {
       return [];
     }
+    const rawDoc = rawYamlScript ? this.safeLoad(rawYamlScript) : null;
     const steps: RecordableStep[] = [];
-    for (const task of doc?.tasks ?? []) {
-      for (const item of task?.flow ?? []) {
-        const step = this.stepFromFlowItem(item);
+    for (let ti = 0; ti < (doc?.tasks ?? []).length; ti++) {
+      for (let fi = 0; fi < (doc?.tasks?.[ti]?.flow ?? []).length; fi++) {
+        const item = doc?.tasks?.[ti]?.flow?.[fi];
+        const rawItem = rawDoc?.tasks?.[ti]?.flow?.[fi];
+        if (!item) continue;
+        const candidates = rawItem ? this.candidatesForText(JSON.stringify(rawItem), params) : undefined;
+        const step = this.stepFromFlowItem(item, rawItem, candidates);
         if (step) steps.push(step);
       }
     }
     return steps;
   }
 
-  /** NLP 模式：逐行取 plan 缓存的规划步骤；未命中缓存/动态行 → @ai 步骤 */
+  private safeLoad(text: string): Record<string, any> | null {
+    try {
+      return yaml.load(text) as Record<string, any> | null;
+    } catch {
+      return null;
+    }
+  }
+
+  // ── 占位符反向还原 ─────────────────────────────────────────
+
+  /** 文本中的占位符 → 本次参数值（值存在的才进入候选；空值不参与还原） */
+  private candidatesForText(text: string | undefined, params?: Record<string, string>): ParamCandidates | undefined {
+    if (!text || !params) return undefined;
+    const out: ParamCandidates = {};
+    for (const name of names(text)) {
+      const v = params[name];
+      if (typeof v === 'string' && v.length > 0) out[name] = v;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+
+  /**
+   * 步骤字段占位符反向还原（value / file / semantic / comment）。
+   * locate 仅用于查 locate 缓存（键为渲染后的 prompt），保持渲染值不还原。
+   * 对齐文本：NLP 为该行 原文↔渲染文，YAML 为 flow item 的 JSON 文本。
+   * @returns 是否发生了还原；带 value 的步骤其 value 是否已还原
+   */
+  private restoreStep(
+    step: RecordableStep,
+    rawText: string,
+    renderedText: string,
+    candidates?: ParamCandidates,
+  ): { any: boolean; value: boolean } {
+    if (!candidates) return { any: false, value: false };
+    let any = false;
+    let value = false;
+    for (const field of ['value', 'file', 'semantic', 'comment'] as const) {
+      const cur = step[field];
+      if (typeof cur !== 'string' || cur.trim().length === 0) continue;
+      const out = restoreParamText(rawText, renderedText, cur, candidates);
+      if (out === null) continue;
+      step[field] = out;
+      any = true;
+      if (field === 'value' || field === 'file') value = true;
+    }
+    return { any, value };
+  }
+
+  /** 还原后仍需告警的条件：带输入值的步骤值未还原，或无输入值的步骤完全没有还原 */
+  private needRestoreWarn(step: RecordableStep, restored: { any: boolean; value: boolean }): boolean {
+    const hasValue = (typeof step.value === 'string' && step.value.trim().length > 0)
+      || (typeof step.file === 'string' && step.file.trim().length > 0);
+    return hasValue ? !restored.value : !restored.any;
+  }
+
+  /**
+   * NLP 模式：逐行取 plan 缓存的规划步骤；未命中缓存/动态行 → @ai 步骤。
+   * @param rawNlp 原始 NLP：与渲染后 nlp 同样按行切分，第 i 行的占位符即该行步骤的还原候选
+   */
   private stepsFromNlp(
     nlp: string | undefined,
     planMap: Map<string, Array<Record<string, unknown>>>,
+    rawNlp?: string,
+    params?: Record<string, string>,
   ): RecordableStep[] {
     if (!nlp?.trim()) return [];
     const steps: RecordableStep[] = [];
     const lines = nlp.split('\n').map((l) => l.trim()).filter(Boolean);
-    for (const rawLine of lines) {
+    const rawLines = rawNlp?.split('\n').map((l) => l.trim()).filter(Boolean) ?? [];
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
       const dynamic = hasDynamicContent(rawLine);
       const line = stripDynamicTag(rawLine);
+      // 对齐用原文：去掉 [动态] 标记后与 line 同构
+      const rawLineForAlign = stripDynamicTag(rawLines[i] ?? '').trim();
+      const candidates = this.candidatesForText(rawLines[i], params);
+      let restored = { any: false, value: false };
 
       // NLP 行级自定义文件步骤（与 yaml-runner tryCustomFileStep 的识别规则一致）
       const fileStep = this.nlpLineToFileStep(line, dynamic);
       if (fileStep) {
+        restored = this.restoreStep(fileStep, rawLineForAlign, line, candidates);
         steps.push(fileStep);
-        continue;
-      }
-
-      if (dynamic) {
-        steps.push({ action: 'ai', semantic: line, dynamic: true });
-        continue;
-      }
-
-      const planned = planMap.get(line);
-      if (planned?.length) {
-        for (const item of planned) {
-          const step = this.stepFromFlowItem(item);
-          if (step) steps.push(step);
-        }
+      } else if (dynamic) {
+        const step: RecordableStep = { action: 'ai', semantic: line, dynamic: true };
+        restored = this.restoreStep(step, rawLineForAlign, line, candidates);
+        steps.push(step);
       } else {
-        steps.push({ action: 'ai', semantic: line });
+        const planned = planMap.get(line);
+        if (planned?.length) {
+          for (const item of planned) {
+            const step = this.buildStepFromFlowItem(item);
+            if (step) {
+              const r = this.restoreStep(step, rawLineForAlign, line, candidates);
+              restored = { any: restored.any || r.any, value: restored.value || r.value };
+              steps.push(step);
+            }
+          }
+        } else {
+          const step: RecordableStep = { action: 'ai', semantic: line };
+          restored = this.restoreStep(step, rawLineForAlign, line, candidates);
+          steps.push(step);
+        }
+      }
+      if (candidates && this.needRestoreWarn(steps[steps.length - 1], restored)) {
+        logger.warn({ line: line.slice(0, 60), names: Object.keys(candidates) }, '录制器：该步骤的参数值未能还原为占位符（CODE 模式将固化本次值）');
       }
     }
     return steps;
@@ -214,8 +374,20 @@ export class CodeRecorder {
     return null;
   }
 
-  /** 单个 flow item → RecordableStep */
-  private stepFromFlowItem(item: Record<string, any>): RecordableStep | null {
+  /** 单个 flow item → RecordableStep（含占位符反向还原：以 原始 item ↔ 渲染 item 的 JSON 文本对齐） */
+  private stepFromFlowItem(
+    item: Record<string, any>,
+    rawItem: Record<string, any> | undefined,
+    candidates?: ParamCandidates,
+  ): RecordableStep | null {
+    const step = this.buildStepFromFlowItem(item);
+    if (step && candidates && rawItem && typeof rawItem === 'object') {
+      this.restoreStep(step, JSON.stringify(rawItem), JSON.stringify(item), candidates);
+    }
+    return step;
+  }
+
+  private buildStepFromFlowItem(item: Record<string, any>): RecordableStep | null {
     if (!item || typeof item !== 'object') return null;
 
     // 自定义文件步骤
@@ -325,11 +497,13 @@ export class CodeRecorder {
     lines.push(`// 用例: ${input.caseName || input.caseId}  |  源执行: ${input.executionId}  |  录制时间: ${new Date().toISOString()}`);
     lines.push('// 说明：登录阶段不录制（执行时由用例绑定的登录方式完成，本脚本不含登录凭据）；');
     lines.push('//       stp 上下文由执行机注入——元素定位失败时以本步骤语义为 prompt 由 Midscene AI 兜底。');
+    lines.push('//       脚本中的 ${name} 为用例参数占位符，CODE 模式执行时由执行机按当前环境的参数值替换。');
     lines.push('async function run(stp) {');
     lines.push('  const page = stp.page;');
 
-    if (input.targetUrl) {
-      lines.push(`  await stp.goto(page, ${q(input.targetUrl)}); // 打开业务目标页（已处于该页时自动跳过）`);
+    const gotoUrl = this.restoreUrl(input);
+    if (gotoUrl) {
+      lines.push(`  await stp.goto(page, ${q(gotoUrl)}); // 打开业务目标页（已处于该页时自动跳过）`);
     }
 
     for (const step of steps) {
@@ -343,6 +517,14 @@ export class CodeRecorder {
 
     lines.push('}');
     return lines.join('\n');
+  }
+
+  /** goto 地址反向还原：原文与渲染文可逐段对齐时用原文（含占位符），否则用渲染后地址 */
+  private restoreUrl(input: ScriptGenInput): string | undefined {
+    if (!input.targetUrl) return undefined;
+    const candidates = this.candidatesForText(input.rawTargetUrl, input.params);
+    if (!candidates || !input.rawTargetUrl) return input.targetUrl;
+    return restoreParamText(input.rawTargetUrl, input.targetUrl, input.targetUrl, candidates) ?? input.targetUrl;
   }
 
   private emitStep(step: RecordableStep, locateMap: Map<string, string[]>, q: (s: string) => string): string[] {

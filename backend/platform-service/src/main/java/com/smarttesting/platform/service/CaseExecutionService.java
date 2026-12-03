@@ -1,11 +1,13 @@
 package com.smarttesting.platform.service;
 
 import com.smarttesting.platform.entity.AiConfig;
+import com.smarttesting.platform.entity.Environment;
 import com.smarttesting.platform.entity.ExecutionRecord;
 import com.smarttesting.platform.entity.LoginMethod;
 import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.mapper.ExecutionRecordMapper;
 import com.smarttesting.platform.util.CaseContentDigest;
+import com.smarttesting.platform.util.PlaceholderScanner;
 import com.smarttesting.platform.model.ExecuteRequest;
 import com.smarttesting.platform.model.ExecuteResponse;
 import com.smarttesting.platform.model.FinalScriptPreview;
@@ -50,6 +52,12 @@ public class CaseExecutionService {
     @Resource
     private AiConfigService aiConfigService;
 
+    @Resource
+    private EnvironmentService environmentService;
+
+    @Resource
+    private ParameterService parameterService;
+
     /**
      * 执行已有用例（异步），返回 executionId
      *
@@ -91,16 +99,29 @@ public class CaseExecutionService {
     }
 
     public String execute(String caseId, String customYaml, String batchId, Boolean headless, Long userId, String executionMode) {
+        return execute(caseId, customYaml, batchId, headless, userId, executionMode, null);
+    }
+
+    /**
+     * 执行已有用例（异步），可指定环境与参数覆盖。
+     *
+     * @param options 环境 ID（空 → 项目当前环境）与参数覆盖值（null / 空串 = 不覆盖）；null 等价于无覆盖
+     */
+    public String execute(String caseId, String customYaml, String batchId, Boolean headless, Long userId, String executionMode,
+                          ExecutionOptions options) {
         TestCase testCase = testCaseService.getById(caseId);
         if (testCase == null) {
             throw new IllegalArgumentException("用例不存在: " + caseId);
         }
 
-        log.info("[CaseExecution] Submitting case {} to execute service, customYaml={}, mode={}, headless={}",
-                caseId, customYaml != null && !customYaml.isBlank(), executionMode, headless);
+        log.info("[CaseExecution] Submitting case {} to execute service, customYaml={}, mode={}, headless={}, env={}",
+                caseId, customYaml != null && !customYaml.isBlank(), executionMode, headless,
+                options != null ? options.getEnvironmentId() : null);
 
         // 组装与预览共用同一条代码路径，保证"预览即执行所见"
-        ExecuteRequest request = buildExecuteRequest(testCase, customYaml, executionMode, null);
+        java.util.List<ParameterContext> ctxHolder = new java.util.ArrayList<>(1);
+        ExecuteRequest request = buildExecuteRequest(testCase, customYaml, executionMode, null, options, ctxHolder::add);
+        ParameterContext parameterContext = ctxHolder.isEmpty() ? new ParameterContext() : ctxHolder.get(0);
         request.setHeadless(headless != null ? headless : true);
         if ("YAML".equals(request.getExecutionMode()) && (request.getYamlScript() == null || request.getYamlScript().isBlank())) {
             throw new IllegalArgumentException("yaml脚本未生成");
@@ -126,8 +147,8 @@ public class CaseExecutionService {
             throw new RuntimeException("Execute service 返回无效: " + response);
         }
 
-        // 创建执行记录
-        createExecutionRecord(caseId, response.getExecutionId(), batchId, executeServiceUrl, CaseContentDigest.digest(testCase));
+        // 创建执行记录（记录所用环境与最终解析出的参数快照，供排障追溯）
+        createExecutionRecord(caseId, response.getExecutionId(), batchId, executeServiceUrl, CaseContentDigest.digest(testCase), parameterContext);
 
         log.info("[CaseExecution] Case {} submitted, executionId: {}", caseId, response.getExecutionId());
         return response.getExecutionId();
@@ -173,6 +194,21 @@ public class CaseExecutionService {
      * @param warnings      告警收集器（可为 null；非 null 时缺失内容记录告警而非由调用方抛错）
      */
     public ExecuteRequest buildExecuteRequest(TestCase testCase, String customYaml, String executionMode, List<String> warnings) {
+        return buildExecuteRequest(testCase, customYaml, executionMode, warnings, null, null);
+    }
+
+    /**
+     * 组装下发执行机的 ExecuteRequest（执行与预览共用）。
+     *
+     * @param testCase      用例（已保存内容）
+     * @param customYaml    自定义 YAML（可选，优先于 yamlFlow）
+     * @param executionMode 指定执行模式（可选，缺省用用例配置）
+     * @param warnings      告警收集器（可为 null；非 null 时缺失内容记录告警而非由调用方抛错）
+     * @param options       环境 / 参数覆盖（可为 null）
+     * @param onResolved    参数解析结果回调（可为 null；执行路径用它取环境与参数快照写执行记录）
+     */
+    public ExecuteRequest buildExecuteRequest(TestCase testCase, String customYaml, String executionMode, List<String> warnings,
+                                              ExecutionOptions options, java.util.function.Consumer<ParameterContext> onResolved) {
         String caseId = testCase.getId();
         String name = testCase.getName();
 
@@ -215,11 +251,14 @@ public class CaseExecutionService {
             request.setScreenshotMode(aiConfig != null && "ALL".equalsIgnoreCase(aiConfig.getCodeScreenshotMode()) ? "ALL" : "ERROR");
         }
 
-        // 登录方式：非免登录时注入登录负载（执行已有用例同样需要登录阶段，否则 NLP 模式浏览器停在空白页）
+        // 登录方式：非免登录且未被禁用时注入登录负载（执行已有用例同样需要登录阶段，否则 NLP 模式浏览器停在空白页）
         LoginMethod loginMethod = null;
         if (testCase.getLoginMethodId() != null && !testCase.getLoginMethodId().isBlank()) {
             loginMethod = loginMethodService.getById(testCase.getLoginMethodId());
-            if (loginMethod != null && !"none".equals(loginMethod.getType())) {
+            if (loginMethod != null && !isLoginEnabled(loginMethod)) {
+                // 禁用统一登录：不注入登录负载，登录由用例自身的描述/脚本完成（NLP 登录前缀也不剥离）
+                log.info("[CaseExecution] Login method disabled, skip unified login: id={}", loginMethod.getId());
+            } else if (loginMethod != null && !"none".equals(loginMethod.getType())) {
                 ExecuteRequest.LoginMethodPayload payload = new ExecuteRequest.LoginMethodPayload();
                 payload.setId(loginMethod.getId());
                 payload.setType(loginMethod.getType());
@@ -243,14 +282,12 @@ public class CaseExecutionService {
         request.setCacheContent(testCase.getCacheContent());
         projectExecutionSettingsService.apply(testCase.getProjectId(), request);
 
-        // NLP/CODE 模式目标网址：从 YAML 中提取 web.url（两者本身不含网址时，执行引擎先导航再执行步骤）
-        if ("NLP".equals(mode) || "CODE".equals(mode)) {
-            String targetUrl = extractWebUrl(yamlScript);
-            if (targetUrl != null) {
-                request.setTargetUrl(targetUrl);
-            } else if (warnings != null && yamlScript != null && !yamlScript.isBlank()) {
-                warnings.add(mode + " 模式：YAML 中未提取到 web.url，执行时将不做前置导航（targetUrl 为空）");
-            }
+        // 目标网址：用例测试地址优先，回退 YAML 中的 web.url（三种模式一致；YAML 模式由引擎优先使用 targetUrl）
+        String targetUrl = resolveTargetUrl(testCase.getUrl(), yamlScript);
+        if (targetUrl != null) {
+            request.setTargetUrl(targetUrl);
+        } else if (warnings != null) {
+            warnings.add(mode + " 模式：未设置测试地址且 YAML 中无 web.url，执行时将不做前置导航（targetUrl 为空）");
         }
 
         // YAML 模式且注入了登录方式：剔除 YAML 中的登录 task（登录由登录方式阶段独立缓存执行，避免重复登录）
@@ -258,6 +295,10 @@ public class CaseExecutionService {
             yamlScript = stripLoginTask(yamlScript);
             request.setYamlScript(yamlScript);
         }
+
+        // 参数与环境：仅含占位符时介入（在登录前缀剥离 / 登录 task 剔除之后，扫描的是最终下发文本）
+        ParameterContext parameterContext = applyParameters(testCase, request, options, warnings);
+        if (onResolved != null) onResolved.accept(parameterContext);
 
         return request;
     }
@@ -311,7 +352,8 @@ public class CaseExecutionService {
         return sb.toString();
     }
 
-    private void createExecutionRecord(String caseId, String executionId, String batchId, String executeServiceUrl, String dispatchedContentHash) {
+    private void createExecutionRecord(String caseId, String executionId, String batchId, String executeServiceUrl, String dispatchedContentHash,
+                                       ParameterContext parameterContext) {
         ExecutionRecord record = new ExecutionRecord();
         record.setCaseId(caseId);
         record.setBatchId(batchId);
@@ -319,10 +361,126 @@ public class CaseExecutionService {
         record.setExecuteServiceUrl(executeServiceUrl);
         record.setDispatchedContentHash(dispatchedContentHash);
         record.setStatus("RUNNING");
+        if (parameterContext != null) {
+            record.setEnvironmentId(parameterContext.getEnvironmentId());
+            record.setParamsSnapshot(parameterContext.toSnapshotJson());
+        }
         record.setCreatedAt(LocalDateTime.now());
         record.setUpdatedAt(LocalDateTime.now());
         executionRecordMapper.insert(record);
-        log.info("[CaseExecution] ExecutionRecord created: caseId={}, executionId={}", caseId, executionId);
+        log.info("[CaseExecution] ExecutionRecord created: caseId={}, executionId={}, environmentId={}",
+                caseId, executionId, record.getEnvironmentId());
+    }
+
+    /** 执行选项：环境 ID 与参数覆盖值；全空时与现状完全一致 */
+    public static class ExecutionOptions {
+        private final String environmentId;
+        private final Map<String, String> paramOverrides;
+
+        public ExecutionOptions(String environmentId, Map<String, String> paramOverrides) {
+            this.environmentId = environmentId;
+            this.paramOverrides = paramOverrides;
+        }
+
+        public static ExecutionOptions of(String environmentId, Map<String, String> paramOverrides) {
+            return (environmentId == null || environmentId.isBlank()) && (paramOverrides == null || paramOverrides.isEmpty())
+                    ? null : new ExecutionOptions(environmentId, paramOverrides);
+        }
+
+        public String getEnvironmentId() { return environmentId; }
+        public Map<String, String> getParamOverrides() { return paramOverrides; }
+    }
+
+    /** 本次执行的参数解析上下文：所用环境、最终参数值、未解析项、缓存分片标识 */
+    public static class ParameterContext {
+        private String environmentId;
+        private String cacheKey;
+        private Map<String, String> values = new LinkedHashMap<>();
+        private List<String> unresolved = new ArrayList<>();
+        private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
+
+        public String getEnvironmentId() { return environmentId; }
+        public String getCacheKey() { return cacheKey; }
+        public Map<String, String> getValues() { return values; }
+        public List<String> getUnresolved() { return unresolved; }
+
+        String toSnapshotJson() {
+            if (values == null || values.isEmpty()) return null;
+            try {
+                return MAPPER.writeValueAsString(values);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+    }
+
+    /**
+     * 参数与环境接入（design D3/D4）：仅当请求中存在有效占位符时才介入，否则原样返回，存量用例零改动。
+     * - 环境：请求指定（须属于用例项目，否则 IllegalArgumentException）→ 项目当前环境 → 无环境
+     * - 参数：按 执行传入 > 环境变量 解析出扁平路径表下发；平台不渲染，由执行引擎在入口渲染
+     * - 缓存：含占位符时下发 cacheKey（env_{环境ID} / base），缓存内容改读分片缓存
+     */
+    public ParameterContext applyParameters(TestCase testCase, ExecuteRequest request, ExecutionOptions options, List<String> warnings) {
+        ParameterContext ctx = new ParameterContext();
+        if (!hasPlaceholder(request)) return ctx;
+
+        // 环境：请求指定 > 用例字段（仅对该用例生效）> 无环境
+        String requestedEnvironmentId = options != null ? options.getEnvironmentId() : null;
+        Environment env = environmentService.resolveForCase(
+                testCase.getProjectId(), requestedEnvironmentId, testCase.getEnvironmentId());
+        Map<String, String> overrides = options != null ? options.getParamOverrides() : null;
+        ParameterService.Resolution resolution = parameterService.resolveForEnvironment(
+                env, overrides, parameterTexts(request));
+
+        ctx.environmentId = env != null ? env.getId() : null;
+        ctx.cacheKey = env != null ? "env_" + env.getId() : "base";
+        ctx.values = resolution.getValues();
+        ctx.unresolved = resolution.getUnresolved();
+
+        request.setParams(resolution.getValues().isEmpty() ? null : resolution.getValues());
+        request.setCacheKey(ctx.cacheKey);
+        // 分片缓存不存在时不回落到单列缓存（避免串环境）
+        request.setCacheContent(testCaseService.getShardedCache(testCase.getId(), ctx.cacheKey));
+        if (warnings != null && !resolution.getUnresolved().isEmpty()) {
+            warnings.add("未解析占位符：" + String.join(", ", resolution.getUnresolved()) + "（执行时将原样输出）");
+        }
+        if (!resolution.getUnresolved().isEmpty()) {
+            log.warn("[CaseExecution] Unresolved placeholders: caseId={}, names={}", testCase.getId(), resolution.getUnresolved());
+        }
+        return ctx;
+    }
+
+    /** 用例四字段（已含自定义 YAML、登录前缀剥离后的 nlp）或启用的登录方式五字段任一含有效占位符 */
+    static boolean hasPlaceholder(ExecuteRequest request) {
+        if (PlaceholderScanner.containsAnyPlaceholder(
+                request.getNlp(), request.getYamlScript(), request.getScript(), request.getTargetUrl())) {
+            return true;
+        }
+        ExecuteRequest.LoginMethodPayload lm = request.getLoginMethod();
+        return lm != null && PlaceholderScanner.containsAnyPlaceholder(
+                lm.getLoginUrl(), lm.getUsername(), lm.getPassword(), lm.getStepsNlp(), lm.getYamlScript());
+    }
+
+    /** 参与占位符扫描的文本（与执行引擎渲染的字段一致） */
+    static List<String> parameterTexts(ExecuteRequest request) {
+        List<String> texts = new ArrayList<>();
+        addText(texts, request.getNlp());
+        addText(texts, request.getYamlScript());
+        addText(texts, request.getScript());
+        addText(texts, request.getTargetUrl());
+        ExecuteRequest.LoginMethodPayload lm = request.getLoginMethod();
+        if (lm != null) {
+            addText(texts, lm.getLoginUrl());
+            addText(texts, lm.getUsername());
+            addText(texts, lm.getPassword());
+            addText(texts, lm.getStepsNlp());
+            addText(texts, lm.getYamlScript());
+        }
+        return texts;
+    }
+
+    private static void addText(List<String> texts, String s) {
+        if (s != null && !s.isEmpty()) texts.add(s);
     }
 
     /**
@@ -346,9 +504,27 @@ public class CaseExecutionService {
     }
 
     /**
-     * 从 YAML 文本中提取 web.url（用于 NLP 模式的目标页面导航）
+     * 登录方式是否启用统一登录：null 视为启用（兼容未设置该字段的存量数据）
      */
-    private String extractWebUrl(String yamlScript) {
+    static boolean isLoginEnabled(LoginMethod loginMethod) {
+        return loginMethod != null && (loginMethod.getEnabled() == null || loginMethod.getEnabled() != 0);
+    }
+
+    /**
+     * 目标地址解析：用例测试地址优先，回退 YAML 中的 web.url；均为空时返回 null。
+     * 纯函数，三种执行模式共用，可单测。
+     */
+    static String resolveTargetUrl(String caseUrl, String yamlScript) {
+        if (caseUrl != null && !caseUrl.isBlank()) {
+            return caseUrl.trim();
+        }
+        return extractWebUrl(yamlScript);
+    }
+
+    /**
+     * 从 YAML 文本中提取 web.url（用例未设置测试地址时的兜底导航地址）
+     */
+    static String extractWebUrl(String yamlScript) {
         if (yamlScript == null || yamlScript.isBlank()) return null;
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("(?m)^\\s*url:\\s*(https?://\\S+)\\s*$")

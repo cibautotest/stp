@@ -14,6 +14,7 @@ import { NetworkObserver } from '../observability/network-observer.js';
 import { getConfig } from '../config.js';
 import { hasDynamicContent, stripDynamicTag } from '../utils/dynamic-content.js';
 import { DumpCollector, registerCollector } from '../recorder/dump-collector.js';
+import { cacheIdFor, loginCacheIdFor } from './placeholder.js';
 
 /**
  * YAML 脚本执行器
@@ -35,10 +36,13 @@ export class YamlRunner {
     reportFileName?: string, producer?: ApiExchangeProducer, trafficTaggingEnabled = false,
     loginMethod?: LoginMethodPayload,
     targetUrl?: string,
+    cacheKey?: string,
   ): Promise<ExecutionResult> {
+    // 缓存 id：含占位符的用例按环境分片（caseId__{cacheKey}），否则沿用 caseId
+    const cacheId = cacheIdFor(caseId, cacheKey);
     const cacheDir = path.resolve('midscene_run/cache');
     await fs.mkdir(cacheDir, { recursive: true });
-    if (cacheContent) await fs.writeFile(path.join(cacheDir, `${caseId}.cache.yaml`), cacheContent, 'utf8');
+    if (cacheContent) await fs.writeFile(path.join(cacheDir, `${cacheId}.cache.yaml`), cacheContent, 'utf8');
     const browser = await chromium.launch({ headless, channel: 'chrome', args: ['--ignore-certificate-errors'] });
     const context = await browser.newContext({ ignoreHTTPSErrors: true }); const observer = this.createNetworkObserver(executionId, caseId, producer, trafficTaggingEnabled);
     await observer?.install(context); const page = await context.newPage();
@@ -46,7 +50,7 @@ export class YamlRunner {
     // 登录阶段：非免登录方式时先执行登录（独立缓存 ID，浏览器不中断）
     if (loginMethod && loginMethod.type && loginMethod.type !== 'none') {
       progressBus.emit(executionId, { type: 'step_progress', subTask: '正在执行登录阶段...' });
-      await this.runLoginStage(page, executionId, loginMethod);
+      await this.runLoginStage(page, executionId, loginMethod, cacheKey);
     }
 
     // NLP 模式目标页面导航：NLP 本身不含网址时，先打开目标页（登录后跳转到业务地址；
@@ -56,7 +60,7 @@ export class YamlRunner {
       await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
     }
 
-    const agent = new PlaywrightAgent(page, { generateReport: true, reportFileName: reportFileName || executionId, cache: { id: caseId } });
+    const agent = new PlaywrightAgent(page, { generateReport: true, reportFileName: reportFileName || executionId, cache: { id: cacheId } });
     // 录制：业务阶段执行期间收集每步 Locate 命中信息，并在执行当时的 DOM 上反查生成升级 selector
     const dumpCollector = new DumpCollector(page);
     agent.addDumpUpdateListener(dumpCollector.listener);
@@ -117,10 +121,14 @@ export class YamlRunner {
     cacheContent?: string,
     reportFileName?: string, producer?: ApiExchangeProducer, trafficTaggingEnabled = false,
     loginMethod?: LoginMethodPayload,
+    targetUrl?: string,
+    cacheKey?: string,
   ): Promise<ExecutionResult> {
+    // 缓存 id：含占位符的用例按环境分片（caseId__{cacheKey}），否则沿用 caseId
+    const cacheId = cacheIdFor(caseId, cacheKey);
     const cacheDir = path.resolve('midscene_run/cache');
     await fs.mkdir(cacheDir, { recursive: true });
-    const cachePath = path.join(cacheDir, `${caseId}.cache.yaml`);
+    const cachePath = path.join(cacheDir, `${cacheId}.cache.yaml`);
     if (cacheContent) await fs.writeFile(cachePath, cacheContent, 'utf8');
     // 1. 解析 YAML
     const rawDoc = yaml.load(yamlScript) as YamlDoc;
@@ -151,7 +159,7 @@ export class YamlRunner {
         type: 'step_progress',
         subTask: '正在执行登录阶段...',
       });
-      await this.runLoginStage(page, executionId, loginMethod);
+      await this.runLoginStage(page, executionId, loginMethod, cacheKey);
     }
 
     // 3. 从 YAML agent 段提取 Agent 初始化配置
@@ -166,7 +174,7 @@ export class YamlRunner {
       replanningCycleLimit: agentConfig.replanningCycleLimit,
       aiActContext: agentConfig.aiActContext,
       cache: {
-        id: caseId,
+        id: cacheId,
       },
     };
 
@@ -182,21 +190,22 @@ export class YamlRunner {
         return this.cancelledResult(executionId);
       }
 
-      // 5. 导航到目标 URL（登录阶段已完成且目标 URL 即登录页时跳过，避免跳回登录页导致业务步骤失败）
-      const skipGoto =
-        !!loginMethod?.loginUrl &&
-        !!rawDoc.web?.url &&
-        this.urlsEqual(rawDoc.web.url, loginMethod.loginUrl);
+      // 5. 导航到目标 URL：用例测试地址（targetUrl）优先，回退 YAML 的 web.url；
+      //    若与登录页相同则跳过，避免登录阶段后跳回登录页导致业务步骤失败
+      const navUrl = targetUrl?.trim() || rawDoc.web?.url;
+      const skipGoto = !!loginMethod?.loginUrl && !!navUrl && this.urlsEqual(navUrl, loginMethod.loginUrl);
 
-      if (skipGoto) {
-        logger.info({ executionId, url: rawDoc.web!.url }, '目标 URL 即登录页，登录阶段后跳过重复导航');
+      if (!navUrl) {
+        logger.info({ executionId }, '未提供目标地址，跳过前置导航');
+      } else if (skipGoto) {
+        logger.info({ executionId, url: navUrl }, '目标 URL 即登录页，登录阶段后跳过重复导航');
       } else {
         progressBus.emit(executionId, {
           type: 'step_progress',
-          subTask: `正在打开 ${rawDoc.web?.url}`,
+          subTask: `正在打开 ${navUrl}`,
         });
 
-        await page.goto(rawDoc.web!.url, {
+        await page.goto(navUrl, {
           waitUntil: 'domcontentloaded',
           timeout: 30000,
         });
@@ -486,8 +495,10 @@ export class YamlRunner {
     page: Page,
     executionId: string,
     lm: LoginMethodPayload,
+    cacheKey?: string,
   ): Promise<void> {
-    const loginCacheId = `login_${lm.id}`;
+    // 登录缓存 id：含占位符的登录方式按环境分片（login_{id}__{cacheKey}），否则沿用 login_{id}
+    const loginCacheId = loginCacheIdFor(lm.id, cacheKey);
     logger.info({ executionId, loginMethodId: lm.id, type: lm.type, cacheId: loginCacheId }, '开始登录阶段');
 
     const loginAgent = new PlaywrightAgent(page, {

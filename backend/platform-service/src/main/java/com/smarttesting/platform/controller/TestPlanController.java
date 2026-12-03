@@ -3,6 +3,7 @@ package com.smarttesting.platform.controller;
 import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.entity.TestPlan;
 import com.smarttesting.platform.model.CaseIdsRequest;
+import com.smarttesting.platform.model.PlanExecuteRequest;
 import com.smarttesting.platform.model.TestPlanCreateRequest;
 import com.smarttesting.platform.service.ExecuteServiceUrlResolver;
 import com.smarttesting.platform.service.PlanExecutionService;
@@ -147,6 +148,7 @@ public class TestPlanController {
     @Operation(summary = "Execute test plan", description = "Execute all cases in the plan in order and return batchId.")
     @PostMapping("/{id}/execute")
     public ResponseEntity<?> executePlan(@Parameter(description = "Plan ID") @Size(max = 64) @PathVariable String id,
+                                         @Parameter(description = "Optional: environment for this run") @Valid @RequestBody(required = false) PlanExecuteRequest body,
                                          Authentication authentication) {
         TestPlan plan = testPlanService.getById(id);
         if (plan == null) {
@@ -165,7 +167,7 @@ public class TestPlanController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
-        planExecutionService.executePlanAsync(id, batchId, userId);
+        planExecutionService.executePlanAsync(id, batchId, userId, body != null ? body.getEnvironmentId() : null);
 
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(Map.of("batchId", batchId, "totalCases", caseCount,

@@ -79,6 +79,13 @@ export const executeSyncBodySchema = {
       required: ['id', 'type'],
       additionalProperties: false,
     },
+    params: {
+      type: 'object',
+      nullable: true,
+      additionalProperties: { type: 'string' },
+      description: '平台解析好的参数值表（${name} → value），引擎入口据此渲染 nlp / yamlScript / script / targetUrl / loginMethod 字段',
+    },
+    cacheKey: { type: 'string', nullable: true, description: '缓存分片标识（含占位符的用例按环境分片）；缺省沿用 caseId 单一缓存' },
   },
   additionalProperties: false,
 };

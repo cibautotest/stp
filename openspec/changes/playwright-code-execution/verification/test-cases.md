@@ -52,3 +52,17 @@
 | P1 | 单次执行（任一模式），等待回调 + 至少一个 10s 同步周期后查库 | `reports` 中该 execution_id 仅 1 条记录 |
 | P2 | 回调延迟 > 10s 的执行（大报告/脚本上传慢） | 同步先插、回调后到 → 原位更新同一行（id 不变、createdAt 保留） |
 | P3 | 单次执行后查 `api_exchange` | report_id 指向该唯一报告行 |
+
+## 六、录制 selector 升级（2.11 修复）
+
+> 单测代码：`execute-service/test/dump-collector.test.ts`（Vitest，真实 Chrome 无头）。
+
+| # | 用例 | 预期 |
+|---|---|---|
+| S1 | 含 `__name` 调用的函数直接 `page.evaluate`（干净上下文） | 抛 ReferenceError（问题复现） |
+| S2 | 同一函数经 `evaluateInPage` 执行 | 正常返回结果 |
+| S3 | `extractLocatePoint`：center 数组 + rect 对象 / 仅 `locatedPixelBbox` / 仅 rect 对象 / 无坐标 | 正确输出中心点与尺寸；无坐标返回 null |
+| S4 | xpath 指向 button 内 span | 首选 `role=button[name="登 录"]`，其后 `text="登 录"`，且首选 selector 在页面上唯一命中 |
+| S5 | 带 label 与 placeholder 的输入框（动态 id `el-id-*`） | 首选 `role=textbox[name="用户名"]`，其后 `[placeholder="用户名"]`，不含动态 id |
+| S6 | 页面已滚动，传入页面绝对坐标与预期尺寸 | 仍能反查到目标元素（`#ok`） |
+| E7 | 用户实测：任一 NLP 用例重新执行成功 → 详情页「录制脚本」 | selector 候选链以 `role=` / `[placeholder=` / `text=` 开头，xpath 排最后 |

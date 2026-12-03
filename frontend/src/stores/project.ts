@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
-import type { Project } from '@/types'
-import { getProjects, createProject, deleteProject } from '@/api'
+import { ref, computed } from 'vue'
+import type { Project, Environment } from '@/types'
+import { getProjects, createProject, deleteProject, getEnvironments } from '@/api'
 import { useCaseStore } from './cases'
 
 export const useProjectStore = defineStore('project', () => {
@@ -11,6 +11,33 @@ export const useProjectStore = defineStore('project', () => {
   const total = ref(0)
   const currentPage = ref(1)
   const pageSize = ref(10)
+
+  // ── 测试环境（列表归属某一个项目；环境由各用例单独引用，用例字段 test_cases.environment_id） ──
+  const environments = ref<Environment[]>([])
+  const environmentsLoading = ref(false)
+  /** 环境列表版本号：悬浮窗保存后自增，通知页面刷新占位符预览 */
+  const environmentsVersion = ref(0)
+
+  const fetchEnvironments = async (projectId: string) => {
+    if (!projectId) { environments.value = []; return }
+    environmentsLoading.value = true
+    try {
+      const res = await getEnvironments(projectId)
+      environments.value = Array.isArray(res) ? res : []
+    } catch (error) {
+      console.error('获取环境列表失败:', error)
+      environments.value = []
+    } finally {
+      environmentsLoading.value = false
+    }
+  }
+
+  /** 环境配置变更（悬浮窗 / 项目设置页保存后调用）：刷新列表并通知订阅方；projectId 缺省为当前项目 */
+  const refreshEnvironments = async (projectId?: string | null) => {
+    environmentsVersion.value += 1
+    const pid = projectId || currentProject.value?.id
+    if (pid) await fetchEnvironments(pid)
+  }
 
   // 获取项目列表（分页 + 名称搜索）
   const fetchProjects = async (params?: { name?: string; page?: number; size?: number }) => {
@@ -117,6 +144,11 @@ export const useProjectStore = defineStore('project', () => {
     fetchAllProjects,
     addProject,
     removeProject,
-    selectProject
+    selectProject,
+    environments,
+    environmentsLoading,
+    environmentsVersion,
+    fetchEnvironments,
+    refreshEnvironments
   }
 })

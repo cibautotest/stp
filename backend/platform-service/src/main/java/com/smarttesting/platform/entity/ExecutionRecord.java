@@ -34,6 +34,12 @@ public class ExecutionRecord {
     @Schema(description = "执行下发时的用例内容哈希(sha256: nlp+yamlFlow)，用于录制脚本 STALE 竞态判定")
     private String dispatchedContentHash;
 
+    @Schema(description = "本次执行使用的环境ID")
+    private String environmentId;
+
+    @Schema(description = "本次执行最终解析出的参数值快照（JSON 对象）")
+    private String paramsSnapshot;
+
     @Schema(description = "执行状态: PENDING/RUNNING/SUCCESS/FAILED")
     private String status;
 

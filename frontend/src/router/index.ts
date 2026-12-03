@@ -50,6 +50,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '测试计划', icon: 'List' }
   },
   {
+    path: '/schedule-tasks',
+    name: 'ScheduleTasks',
+    component: () => import('@/views/schedule-tasks/index.vue'),
+    meta: { title: '定时任务', icon: 'Timer' }
+  },
+  {
     path: '/detail/:id',
     name: 'Detail',
     component: () => import('@/views/detail/index.vue'),

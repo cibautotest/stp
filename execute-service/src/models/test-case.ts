@@ -17,6 +17,10 @@ export interface TestCaseInput {
   kafkaConfig?: KafkaConfig;
   loginMethod?: LoginMethodPayload;
   targetUrl?: string;
+  /** 平台解析好的参数值表（${name} → value）。引擎入口用它渲染 nlp / yamlScript / script / targetUrl / 登录方式五字段 */
+  params?: Record<string, string>;
+  /** 缓存分片标识（含占位符的用例按环境分片：env_{环境ID} / base）。缺省 → 沿用 caseId 单一缓存 */
+  cacheKey?: string;
 }
 
 // 登录方式负载（type != none 时执行登录阶段，独立缓存 ID：login_{id}）

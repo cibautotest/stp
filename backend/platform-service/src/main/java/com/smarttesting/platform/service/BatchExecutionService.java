@@ -73,6 +73,13 @@ public class BatchExecutionService {
     }
 
     public BatchExecuteResponse batchExecute(List<String> caseIds, Long userId) {
+        return batchExecute(caseIds, userId, null);
+    }
+
+    /**
+     * @param environmentId 本批次所用环境（空 → 各用例项目的当前环境）
+     */
+    public BatchExecuteResponse batchExecute(List<String> caseIds, Long userId, String environmentId) {
         if (caseIds == null || caseIds.isEmpty()) {
             throw new IllegalArgumentException("用例ID列表不能为空");
         }
@@ -105,7 +112,8 @@ public class BatchExecutionService {
         List<String> failedCases = new ArrayList<>();
         for (TestCase testCase : cases) {
             try {
-                caseExecutionService.execute(testCase.getId(), null, batchId, null, userId);
+                caseExecutionService.execute(testCase.getId(), null, batchId, null, userId, null,
+                        CaseExecutionService.ExecutionOptions.of(environmentId, null));
                 submitted++;
             } catch (Exception e) {
                 log.error("[BatchExecution] Failed to submit case {} to batch {}", testCase.getId(), batchId, e);

@@ -10,7 +10,16 @@
     <div class="generator-layout">
       <section class="generator-panel">
         <h3>测试步骤原文</h3>
-        <el-input v-model="editableNlp" type="textarea" :rows="22" :disabled="generating" placeholder="请输入测试步骤" />
+        <PlaceholderEditor
+          v-model="editableNlp"
+          class="generator-editor"
+          :min-rows="22"
+          :disabled="generating"
+          placeholder="请输入测试步骤"
+          :resolution="resolution"
+          :environment-name="environmentName"
+          :variables="variables"
+        />
       </section>
       <section class="generator-panel reasoning-panel">
         <h3>大模型思考过程</h3>
@@ -18,7 +27,17 @@
       </section>
       <section class="generator-panel yaml-panel">
         <h3>模型输出 YAML</h3>
-        <el-input v-model="editableYaml" type="textarea" :rows="22" :disabled="generating" placeholder="模型生成的 YAML 将显示在这里" />
+        <PlaceholderEditor
+          v-model="editableYaml"
+          class="generator-editor is-code"
+          language="yaml"
+          :min-rows="22"
+          :disabled="generating"
+          placeholder="模型生成的 YAML 将显示在这里"
+          :resolution="resolution"
+          :environment-name="environmentName"
+          :variables="variables"
+        />
       </section>
     </div>
     <template #footer>
@@ -30,15 +49,28 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, toRef } from 'vue'
+import { PlaceholderEditor } from '@/components/code'
+import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
+import type { JsonValue } from '@/utils/variableTree'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   modelValue: boolean
   nlp: string
   reasoning: string
   yaml: string
   generating: boolean
-}>()
+  /** 用例所属项目（用于占位符来源分析） */
+  projectId?: string | null
+  /** 用例当前选择的执行环境（用于占位符来源分析） */
+  environmentId?: string | null
+  /** 当前环境的嵌套变量树；不传则不启用补全 */
+  variables?: JsonValue | null
+}>(), {
+  projectId: null,
+  environmentId: null,
+  variables: undefined,
+})
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -50,6 +82,14 @@ const emit = defineEmits<{
 
 const editableNlp = computed({ get: () => props.nlp, set: value => emit('update:nlp', value) })
 const editableYaml = computed({ get: () => props.yaml, set: value => emit('update:yaml', value) })
+// `${路径}` 占位符来源解析（弹窗打开期间才请求）
+const { resolution, environmentName } = usePlaceholderResolution(
+  toRef(props, 'projectId'),
+  computed(() => [props.nlp, props.yaml]),
+  toRef(props, 'environmentId'),
+  { disabled: computed(() => !props.modelValue) },
+)
+
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const renderedReasoning = computed(() => {
   const source = props.reasoning || (props.generating ? '正在思考…' : '暂无思考过程')
@@ -75,7 +115,8 @@ const renderedReasoning = computed(() => {
 .reasoning-markdown :deep(code) { padding: 1px 4px; border-radius: 3px; background: #e9edf2; font-family: Consolas, Monaco, monospace; }
 .reasoning-markdown :deep(pre code) { padding: 0; background: transparent; }
 .reasoning-markdown :deep(h1), .reasoning-markdown :deep(h2), .reasoning-markdown :deep(h3) { margin: 8px 0; color: #303133; }
-.yaml-panel :deep(textarea) { font-family: Consolas, Monaco, monospace; }
+.generator-editor { font-size: 14px; }
+.generator-editor.is-code :deep(.cm-scroller) { font-family: Consolas, Monaco, monospace; font-size: 13px; }
 .generation-status { margin-right: 12px; color: #909399; }
 @media (max-width: 1000px) { .generator-layout { grid-template-columns: 1fr; } }
 </style>

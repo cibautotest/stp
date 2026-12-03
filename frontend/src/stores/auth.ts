@@ -17,6 +17,8 @@ export const useAuthStore = defineStore('auth', () => {
   const token = ref('')
   const user = ref<UserInfo | null>(null)
   const initialized = ref(false)
+  /** 进行中的会话恢复请求（App.vue 与路由守卫并发调用 init 时共用） */
+  let pendingInit: Promise<void> | null = null
 
   const isAuthenticated = computed(() => !!user.value)
   const isSysadmin = computed(() => user.value?.role === 'sysadmin')
@@ -49,16 +51,27 @@ export const useAuthStore = defineStore('auth', () => {
     router.push('/login')
   }
 
-  async function init() {
-    try {
-      const userInfo: any = await getCurrentUser()
-      user.value = userInfo
-    } catch (error) {
-      token.value = ''
-      user.value = null
-    } finally {
-      initialized.value = true
+  /**
+   * 恢复登录态。App.vue 挂载与路由守卫都会调用，这里用进行中的 Promise 去重，保证只发一次 /auth/me；
+   * 已初始化后再次调用直接返回。
+   */
+  function init(): Promise<void> {
+    if (initialized.value) return Promise.resolve()
+    if (!pendingInit) {
+      pendingInit = (async () => {
+        try {
+          const userInfo: any = await getCurrentUser()
+          user.value = userInfo
+        } catch (error) {
+          token.value = ''
+          user.value = null
+        } finally {
+          initialized.value = true
+          pendingInit = null
+        }
+      })()
     }
+    return pendingInit
   }
 
   async function updateMySettings(data: { displayName?: string; executeServiceUrl?: string }) {

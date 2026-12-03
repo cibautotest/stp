@@ -82,6 +82,7 @@ public class NlpStandardizationService {
                 "   注意：标记只贴在动态值前面，不要放在行首罩住整步；一行内多个动态值可分别标注（如：输入第一个【动态】普通验证码，输入第二个【动态】数字计算验证码）。\n" +
                 "4. 固定内容（固定账号、密码、菜单名、按钮名、查询词）不加任何标记。\n" +
                 "5. 保留原有网址；不要增删步骤，不要解释。\n" +
+                "6. 形如 ${name} 的占位符是参数引用，必须原样保留，不得改写、拆分到两行或替换为具体值。\n" +
                 "文件操作步骤规范格式：\n" +
                 "   上传 → 上传文件 <完整路径> 到<上传控件描述>（如：上传文件 C:\\test\\demo.pdf 到上传按钮）\n" +
                 "   下载 → 下载<文件描述>（如：下载报表文件）\n" +
@@ -121,7 +122,7 @@ public class NlpStandardizationService {
      * 本地降级：按行处理；无标签的行按中文逗号/分号拆成子句（每子句一行），
      * 动态关键词命中的子句在关键词前插入内联标记【动态】；已有标签的行原样保留。
      */
-    private String markDynamicLocally(String nlp) {
+    String markDynamicLocally(String nlp) {
         StringBuilder sb = new StringBuilder();
         for (String line : nlp.split("\n")) {
             String l = line.trim();

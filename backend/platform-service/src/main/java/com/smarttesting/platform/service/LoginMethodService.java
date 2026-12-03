@@ -20,11 +20,18 @@ public class LoginMethodService extends ServiceImpl<LoginMethodMapper, LoginMeth
     }
 
     public void createMethod(LoginMethod method) {
+        // projectId 必填校验从实体注解移到此处：更新接口允许缺省（沿用原值），创建仍必须指定项目
+        if (method.getProjectId() == null || method.getProjectId().isBlank()) {
+            throw new IllegalArgumentException("projectId is required");
+        }
         if (!"none".equals(method.getType()) && !"cas".equals(method.getType()) && !"local".equals(method.getType())) {
             throw new IllegalArgumentException("type 必须是 none / cas / local 之一");
         }
         if (method.getCacheStatus() == null || method.getCacheStatus().isBlank()) {
             method.setCacheStatus("uncached");
+        }
+        if (method.getEnabled() == null) {
+            method.setEnabled(1);
         }
         method.setCreatedAt(LocalDateTime.now());
         method.setUpdatedAt(LocalDateTime.now());
@@ -36,6 +43,11 @@ public class LoginMethodService extends ServiceImpl<LoginMethodMapper, LoginMeth
         if (existing == null) {
             throw new IllegalArgumentException("登录方式不存在");
         }
+        // 更新请求未带 projectId 时沿用原值（详情页只提交业务字段）
+        if (method.getProjectId() == null || method.getProjectId().isBlank()) {
+            method.setProjectId(existing.getProjectId());
+        }
+        // enabled 未提交（null）时保持原值：updateById 默认忽略 null 字段
         // 登录核心信息变更 → 旧缓存（login_{id}）必然失效，重置为 uncached（执行时重新登录生成缓存）
         if (hasLoginContentChanged(existing, method)) {
             method.setCacheStatus("uncached");

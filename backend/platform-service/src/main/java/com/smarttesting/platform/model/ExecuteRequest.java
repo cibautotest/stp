@@ -11,6 +11,7 @@ import javax.validation.constraints.Min;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Pattern;
 import javax.validation.constraints.Size;
+import java.util.Map;
 
 @Data
 @NoArgsConstructor
@@ -74,6 +75,13 @@ public class ExecuteRequest {
     @Size(max = 1000, message = "targetUrl length must be at most 1000")
     @Schema(description = "Target page URL for NLP mode (navigate before executing steps)", maxLength = 1000)
     private String targetUrl;
+
+    @Schema(description = "Resolved parameter values (name → value) for ${name} placeholders. The execute service renders nlp / yamlScript / script / targetUrl / loginMethod fields with it. Absent when the case has no placeholders.")
+    private Map<String, String> params;
+
+    @Size(max = 64, message = "cacheKey length must be at most 64")
+    @Schema(description = "Cache shard key for parameterized cases (env_{environmentId} / base); null = legacy single cache", maxLength = 64)
+    private String cacheKey;
 
     @Data
     @NoArgsConstructor

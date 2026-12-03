@@ -87,6 +87,23 @@
     #midscene-logout-btn:hover {
       background: #fef2f2;
     }
+    #midscene-clear-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      font-size: 12px;
+      background: #fff;
+      color: #dc2626;
+      border: 1px solid #fca5a1;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+    #midscene-clear-btn:hover {
+      background: #fef2f2;
+    }
 
     /* ─── Export modal ───────────────────────────────────── */
     #midscene-modal-overlay,
@@ -271,22 +288,6 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-    }
-    #midscene-clear-history-btn {
-      font-size: 11px;
-      font-weight: 500;
-      color: #6b7280;
-      background: transparent;
-      border: 1px solid #d1d5db;
-      border-radius: 4px;
-      padding: 2px 8px;
-      cursor: pointer;
-      transition: all 0.15s;
-    }
-    #midscene-clear-history-btn:hover {
-      color: #dc2626;
-      border-color: #fca5a1;
-      background: #fef2f2;
     }
     .midscene-step-item {
       display: flex;
@@ -608,6 +609,16 @@
       text-align: center;
     }
     #midscene-auth-error.show {
+      display: block;
+    }
+    #midscene-auth-url-hint {
+      display: none;
+      margin-top: 6px;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #d97706;
+    }
+    #midscene-auth-url-hint.show {
       display: block;
     }
     #midscene-auth-login-btn {
@@ -1008,6 +1019,7 @@
         color: #e5e7eb;
       }
       #midscene-auth-card .auth-form-group input:focus { border-color: #54a2ff; }
+      #midscene-auth-url-hint { color: #fbbf24; }
       /* Project dialog dark */
       #midscene-project-dialog-overlay {
         background: rgba(17,24,39,0.97);
@@ -1058,6 +1070,7 @@
     <span id="midscene-contact-icon" title="如有疑问请联系平台负责人：唐天野、田少聪、李玮" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#e5e7eb;color:#6b7280;font-size:11px;font-weight:bold;cursor:help;margin-left:4px;line-height:1;">?</span>
     <span id="midscene-user-display" style="display:none; font-size:12px; color:#6b7280; margin-right:6px;">用户: -</span>
     <button id="midscene-random-btn" title="生成指定位数随机数并填入聊天输入框">随机数</button>
+    <button id="midscene-clear-btn" title="仅清除历史录制的步骤（登录信息、平台地址、项目选择均保留）">清空</button>
     <button id="midscene-logout-btn" style="display:none;" title="退出登录">登出</button>
     <button id="midscene-export-btn">导出步骤</button>
   </div>
@@ -1131,7 +1144,6 @@
         <div class="midscene-step-list">
           <div class="midscene-step-list-title">
             <span>测试步骤（失败与已生成过的步骤默认不勾选）</span>
-            <button id="midscene-clear-history-btn" type="button" title="清空当前页面的全部步骤记录">清空历史</button>
           </div>
           <div id="midscene-steps-container"></div>
         </div>
@@ -1183,7 +1195,12 @@
     <div id="midscene-auth-card">
       <h3>登录平台</h3>
       <p class="auth-subtitle">请输入您的账号密码以继续使用</p>
-      <div id="midscene-auth-error">账号/密码错误，请重新输入</div>
+      <div id="midscene-auth-error">登录失败，请重试</div>
+      <div class="auth-form-group">
+        <label for="midscene-auth-platform-url">平台地址</label>
+        <input type="text" id="midscene-auth-platform-url" placeholder="如 http://10.3.71.237:8081" autocomplete="off" spellcheck="false">
+        <div id="midscene-auth-url-hint">请填写平台服务地址（如 http://10.3.71.237:8081），否则无法登录</div>
+      </div>
       <div class="auth-form-group">
         <label for="midscene-auth-username">账号</label>
         <input type="text" id="midscene-auth-username" placeholder="请输入账号" autocomplete="username">

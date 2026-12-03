@@ -2,18 +2,27 @@ package com.smarttesting.platform.service;
 
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.smarttesting.platform.entity.CaseCache;
 import com.smarttesting.platform.entity.TestCase;
+import com.smarttesting.platform.mapper.CaseCacheMapper;
 import com.smarttesting.platform.mapper.TestCaseMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import com.smarttesting.platform.util.PlaceholderScanner;
+
 import javax.annotation.Resource;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 测试用例服务
@@ -23,6 +32,78 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
 
     @Resource
     private ProjectService projectService;
+
+    // ── 变量引用索引（test_cases.variable_refs） ──
+
+    /**
+     * 计算用例引用到的变量路径：解析 nlp / yamlFlow / script / url 中的 `${路径}`（跳过 `$${...}` 转义），
+     * 去重并保持出现顺序，用 `\n` 拼接。引用只与叶子路径有关、与环境无关。
+     *
+     * @return 无引用时返回 null
+     */
+    public static String computeVariableRefs(TestCase testCase) {
+        if (testCase == null) return null;
+        Set<String> names = new LinkedHashSet<>();
+        for (String text : new String[]{testCase.getNlp(), testCase.getYamlFlow(), testCase.getScript(), testCase.getUrl()}) {
+            names.addAll(PlaceholderScanner.names(text));
+        }
+        return names.isEmpty() ? null : String.join("\n", names);
+    }
+
+    /** 保存前重算引用列（所有写入 test_cases 文本的地方都要调用） */
+    public void refreshVariableRefs(TestCase testCase) {
+        if (testCase == null) return;
+        testCase.setVariableRefs(computeVariableRefs(testCase));
+    }
+
+    /**
+     * 项目内的变量引用关系：变量路径 → 引用它的用例列表（精确按路径匹配，不做子串匹配）。
+     * 只读 variable_refs 一列，避免把用例正文全量搬进内存（3000 条用例仍在毫秒级）。
+     */
+    public Map<String, List<Map<String, Object>>> variableUsage(String projectId) {
+        Map<String, List<Map<String, Object>>> usages = new LinkedHashMap<>();
+        if (projectId == null || projectId.isBlank()) return usages;
+        List<TestCase> cases = baseMapper.selectList(new QueryWrapper<TestCase>()
+                .select("id", "name", "execution_mode", "directory_id", "variable_refs")
+                .eq("project_id", projectId)
+                .isNotNull("variable_refs")
+                .ne("variable_refs", ""));
+        for (TestCase tc : cases) {
+            String refs = tc.getVariableRefs();
+            if (refs == null || refs.isBlank()) continue;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("caseId", tc.getId());
+            item.put("caseName", tc.getName());
+            item.put("executionMode", tc.getExecutionMode());
+            item.put("directoryId", tc.getDirectoryId());
+            for (String path : refs.split("\n")) {
+                String key = path.trim();
+                if (key.isEmpty()) continue;
+                usages.computeIfAbsent(key, k -> new ArrayList<>()).add(item);
+            }
+        }
+        return usages;
+    }
+
+    /**
+     * 重建项目内所有用例的引用列（存量数据补齐 / 漂移兜底）。
+     * 会逐条读取正文重新解析，仅用于运维入口，不在常规查询路径上。
+     *
+     * @return 实际更新的用例数
+     */
+    public int rebuildVariableRefs(String projectId) {
+        if (projectId == null || projectId.isBlank()) return 0;
+        List<TestCase> cases = lambdaQuery().eq(TestCase::getProjectId, projectId).list();
+        int updated = 0;
+        for (TestCase tc : cases) {
+            String next = computeVariableRefs(tc);
+            if (java.util.Objects.equals(next, tc.getVariableRefs())) continue;
+            tc.setVariableRefs(next);
+            updateById(tc);
+            updated++;
+        }
+        return updated;
+    }
 
     /**
      * 按项目ID查询用例（已校验用户对该项目有权限）
@@ -72,6 +153,42 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
     @Resource
     private ExecuteServiceUrlResolver executeServiceUrlResolver;
 
+    @Resource
+    private CaseCacheMapper caseCacheMapper;
+
+    // ── 分片缓存（含占位符用例按 (case_id, cache_key) 保存多份 Midscene 缓存） ──
+
+    public String getShardedCache(String caseId, String cacheKey) {
+        CaseCache cache = caseCacheMapper.selectOne(new QueryWrapper<CaseCache>()
+                .eq("case_id", caseId).eq("cache_key", cacheKey));
+        return cache == null ? null : cache.getContent();
+    }
+
+    public List<CaseCache> listShardedCaches(String caseId) {
+        return caseCacheMapper.selectList(new QueryWrapper<CaseCache>()
+                .eq("case_id", caseId).orderByAsc("cache_key"));
+    }
+
+    /** 按 (caseId, cacheKey) 覆盖写入（存在则更新） */
+    public void upsertShardedCache(String caseId, String cacheKey, String content) {
+        CaseCache existing = caseCacheMapper.selectOne(new QueryWrapper<CaseCache>()
+                .eq("case_id", caseId).eq("cache_key", cacheKey));
+        if (existing == null) {
+            CaseCache cache = new CaseCache();
+            cache.setCaseId(caseId);
+            cache.setCacheKey(cacheKey);
+            cache.setContent(content);
+            caseCacheMapper.insert(cache);
+        } else {
+            existing.setContent(content);
+            caseCacheMapper.updateById(existing);
+        }
+    }
+
+    public void deleteShardedCaches(String caseId) {
+        caseCacheMapper.delete(new QueryWrapper<CaseCache>().eq("case_id", caseId));
+    }
+
     /**
      * 批量标准化项目下用例的 NLP 步骤说明（存量用例治理）。
      * 单条失败不阻塞整体；AI 不可用时由标准化服务自动降级本地关键词标记。
@@ -93,6 +210,7 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
                         tc.setScriptStatus("STALE");
                         log.info("[TestCase] 批量标准化变更 NLP，录制脚本置为 STALE: caseId={}", tc.getId());
                     }
+                    refreshVariableRefs(tc);
                     updateById(tc);
                     changed++;
                 }

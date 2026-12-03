@@ -21,9 +21,9 @@ public class LoginMethod {
     @Schema(description = "Login method ID", maxLength = 64)
     private String id;
 
-    @NotBlank(message = "projectId is required")
+    // 创建时必填（由 LoginMethodService.createMethod 校验）；更新时可缺省，沿用库中原值
     @Size(max = 64, message = "projectId length must be at most 64")
-    @Schema(description = "Project ID", requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 64)
+    @Schema(description = "Project ID (required on create; omitted on update keeps the stored value)", maxLength = 64)
     private String projectId;
 
     @NotBlank(message = "name is required")
@@ -61,6 +61,10 @@ public class LoginMethod {
     @Size(max = 16, message = "cacheStatus length must be at most 16")
     @Schema(description = "Cache status: uncached / cached", allowableValues = {"uncached", "cached"}, maxLength = 16)
     private String cacheStatus;
+
+    @Schema(description = "Unified login stage enabled: 1 enabled / 0 disabled (login handled by the case script itself)",
+            allowableValues = {"0", "1"})
+    private Integer enabled;
 
     @Schema(description = "Created time")
     private LocalDateTime createdAt;

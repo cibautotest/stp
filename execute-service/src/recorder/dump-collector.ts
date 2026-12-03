@@ -2,18 +2,82 @@ import type { Page } from 'playwright';
 import { logger } from '../utils/logger.js';
 
 /**
- * 浏览器内 selector 探测函数（经 page.evaluate 注入执行，不可引用外部作用域）。
+ * 在页面内执行探测函数（替代直接 page.evaluate(fn, arg)）。
+ *
+ * 不能直接把本模块的函数传给 page.evaluate：函数会被序列化后在浏览器执行，而 dev 模式
+ * tsx（esbuild keepNames）会在函数体内注入 `__name(fn, "name")` 调用，序列化到浏览器后
+ * 抛 ReferenceError → 探测静默失败，录制脚本全部退化为绝对 xpath。
+ * 这里把函数源码包进一层，在浏览器内提供 __name 空实现（tsc 构建产物无 __name 调用，同样兼容）。
+ */
+export async function evaluateInPage<R, A>(page: Page, fn: (arg: A) => R, arg: A): Promise<R> {
+  const wrapped = new Function('arg', `var __name = function (f) { return f; };\nreturn (${fn.toString()})(arg);`) as unknown as (arg: A) => R;
+  return page.evaluate(wrapped as (arg: any) => R, arg as any);
+}
+
+/**
+ * 从 Locate 任务提取命中元素的中心坐标与尺寸（浏览器 CSS 像素，页面绝对坐标）。
+ * 兼容 Midscene 1.12.2 dump 的真实形态：
+ *   output.element.center = [x, y]（数组）、output.element.rect = { left, top, width, height }；
+ *   Plan 命中时 hitBy.context.locatedPixelBbox = [left, top, right, bottom]。
+ */
+export function extractLocatePoint(
+  task: Record<string, any>,
+): { cx: number; cy: number; width: number; height: number } | null {
+  const rect = task?.output?.element?.rect ?? task?.hitBy?.context?.locatedPixelBbox;
+  if (!rect) return null;
+  let left: number;
+  let top: number;
+  let width: number;
+  let height: number;
+  if (Array.isArray(rect)) {
+    if (rect.length < 4 || rect.slice(0, 4).some((n) => typeof n !== 'number')) return null;
+    [left, top, width, height] = [rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]];
+  } else if (typeof rect.left === 'number' && typeof rect.top === 'number') {
+    left = rect.left;
+    top = rect.top;
+    width = typeof rect.width === 'number' ? rect.width : 0;
+    height = typeof rect.height === 'number' ? rect.height : 0;
+  } else if (typeof rect.x === 'number' && typeof rect.y === 'number') {
+    left = rect.x;
+    top = rect.y;
+    width = typeof rect.width === 'number' ? rect.width : 0;
+    height = typeof rect.height === 'number' ? rect.height : 0;
+  } else {
+    return null;
+  }
+  return { cx: left + width / 2, cy: top + height / 2, width, height };
+}
+
+/**
+ * 浏览器内 selector 探测函数（经 evaluateInPage 注入执行，不可引用外部作用域）。
  * 反查入口（与 Midscene hitBy 三种形态对应）：
- *   1. 指定 xpath（'User expected path' 命中）→ document.evaluate 反查；
+ *   1. 指定 xpath（'User expected path' / 'Cache' 命中）→ document.evaluate 反查；
  *   2. AI 视觉命中（'Plan'，hitBy 只有 locatedPixelBbox、无 xpath）→ 以输出元素
- *      center 坐标 elementFromPoint 反查（截图推导坐标即视口坐标；失败再按页面坐标滚动补偿重试）。
- * 命中后按 Playwright codegen 同款优先级生成可读性/稳定性更高的 selector：
+ *      center 坐标 elementFromPoint 反查（优先视口坐标；传入尺寸时校验命中元素尺寸，
+ *      不符再按页面坐标滚动补偿重试）。
+ * 命中后若元素不是交互节点（如 button 内的 span 文本节点），上溯到最近的交互元素，
+ * 再按 Playwright codegen 同款优先级生成可读性/稳定性更高的 selector：
  *   data-testid > id > role+name > placeholder > 短文本
  * 无法命中返回 null，调用方降级用缓存 xpath 兜底。
  */
-function probeSelectors(input: { xpath?: string; cx?: number; cy?: number }): string[] | null {
+export function probeSelectors(input: { xpath?: string; cx?: number; cy?: number; w?: number; h?: number }): string[] | null {
   const doc: any = (globalThis as any).document;
   if (!doc) return null;
+
+  // 交互元素判定：自身可交互，或声明了 ARIA role（如 el-menu-item 的 li[role=menuitem]）
+  const INTERACTIVE_SEL = 'button,a[href],input,select,textarea,label,summary,[role]';
+  const isInteractive = (node: any): boolean =>
+    !!(node && node.nodeType === 1 && (node.matches(INTERACTIVE_SEL) || (node.getAttribute && node.getAttribute('tabindex') === '0')));
+  // 自身非交互节点时上溯到最近的交互元素（最多 6 层），找不到按原元素处理
+  const interactiveOf = (node: any): any => {
+    let cur = node;
+    for (let i = 0; i < 6 && cur && cur !== doc.body; i++) {
+      if (isInteractive(cur)) return cur;
+      cur = cur.parentElement;
+    }
+    return node;
+  };
+
   let el: any = null;
   if (input && typeof input.xpath === 'string' && input.xpath.trim()) {
     try {
@@ -22,17 +86,38 @@ function probeSelectors(input: { xpath?: string; cx?: number; cy?: number }): st
       el = null;
     }
   }
-  if (!el && typeof input.cx === 'number' && typeof input.cy === 'number') {
-    el = doc.elementFromPoint(input.cx, input.cy);
-    if (!el) {
-      // 坐标可能为页面绝对坐标（含滚动偏移）→ 换算为视口坐标重试
-      const w: any = globalThis as any;
-      if (typeof w.scrollX === 'number') {
-        el = doc.elementFromPoint(input.cx - w.scrollX, input.cy - w.scrollY);
-      }
+  if (!el && input && typeof input.cx === 'number' && typeof input.cy === 'number') {
+    const w: any = globalThis as any;
+    const points: Array<[number, number]> = [[input.cx, input.cy]];
+    // 坐标可能为页面绝对坐标（含滚动偏移）→ 追加换算为视口坐标的候选
+    if (typeof w.scrollX === 'number' && (w.scrollX !== 0 || w.scrollY !== 0)) {
+      points.push([input.cx - w.scrollX, input.cy - w.scrollY]);
     }
+    // 已知预期尺寸时，优先采用命中元素（或其交互容器）尺寸相符的候选点
+    const expectW = typeof input.w === 'number' ? input.w : null;
+    const expectH = typeof input.h === 'number' ? input.h : null;
+    let fallback: any = null;
+    for (const [px, py] of points) {
+      const hit = doc.elementFromPoint(px, py);
+      if (!hit) continue;
+      if (expectW == null || expectH == null) {
+        el = hit;
+        break;
+      }
+      const r = (n: any) => n.getBoundingClientRect();
+      const sizeOk = (n: any) => n && Math.abs(r(n).width - expectW) <= 4 && Math.abs(r(n).height - expectH) <= 4;
+      if (sizeOk(hit) || sizeOk(interactiveOf(hit))) {
+        el = hit;
+        break;
+      }
+      if (!fallback) fallback = hit;
+    }
+    if (!el) el = fallback;
   }
   if (!el) return null;
+
+  // 生成 role/name/id/testid 的目标：命中元素本身，或其所在的交互容器
+  const target = el.nodeType === 1 ? interactiveOf(el) : el;
 
   const roleOf = (node: any): string | null => {
     const explicit = node.getAttribute && node.getAttribute('role');
@@ -87,15 +172,15 @@ function probeSelectors(input: { xpath?: string; cx?: number; cy?: number }): st
   const out: string[] = [];
   const push = (sel: string) => { if (sel && out.indexOf(sel) < 0) out.push(sel); };
 
-  const testid = el.getAttribute ? (el.getAttribute('data-testid') || el.getAttribute('data-test')) : null;
+  const testid = target.getAttribute ? (target.getAttribute('data-testid') || target.getAttribute('data-test')) : null;
   if (testid && testid.trim()) push('[data-testid=' + JSON.stringify(testid.trim()) + ']');
-  const id = el.id;
+  const id = target.id;
   // 动态/自动生成 id 黑名单：每次加载都变（如 Element Plus 的 el-id-{ns}-{n}），
   // 用于定位必然失败、且计数复用时可能命中错误元素——比 xpath 兜底更不可靠，直接排除
   const DYNAMIC_ID_RE = /^(:[rR]|el-id-|radix-|headlessui[-:]|mui-|Mui|floating-|svelte-|astro-|ember\d)/;
   if (id && !DYNAMIC_ID_RE.test(String(id)) && /^[A-Za-z][A-Za-z0-9_-]*$/.test(String(id))) push('#' + id);
-  const role = roleOf(el);
-  const name = nameOf(el);
+  const role = roleOf(target);
+  const name = nameOf(target);
   if (role && name) push('role=' + role + '[name=' + JSON.stringify(name) + ']');
   const ph = el.getAttribute ? el.getAttribute('placeholder') : null;
   if (ph && ph.trim()) push('[placeholder=' + JSON.stringify(ph.trim()) + ']');
@@ -156,30 +241,14 @@ export class DumpCollector {
           const xps = hitContext?.cacheEntry?.cache?.xpaths ?? hitContext?.cacheEntry?.xpaths;
           if (Array.isArray(xps) && typeof xps[0] === 'string' && xps[0].trim()) xpath = xps[0];
         }
-        let cx: number | undefined;
-        let cy: number | undefined;
-        const center = t.output?.element?.center;
-        if (center && typeof center.x === 'number' && typeof center.y === 'number') {
-          cx = center.x;
-          cy = center.y;
-        } else {
-          const rect = t.output?.element?.rect ?? hitContext?.locatedPixelBbox;
-          if (Array.isArray(rect) && rect.length >= 4
-            && typeof rect[0] === 'number' && typeof rect[2] === 'number') {
-            cx = rect[0] + rect[2] / 2;
-            cy = rect[1] + rect[3] / 2;
-          } else if (rect && typeof rect.x === 'number' && typeof rect.width === 'number') {
-            cx = rect.x + rect.width / 2;
-            cy = rect.y + (typeof rect.height === 'number' ? rect.height : 0) / 2;
-          }
-        }
+        const point = extractLocatePoint(t);
 
         const key = prompt.trim();
         if (typeof xpath === 'string' && xpath.trim()) {
           this.add(key, `xpath=${xpath}`);
           void this.probe(key, { xpath });
-        } else if (cx != null && cy != null) {
-          void this.probe(key, { cx, cy });
+        } else if (point) {
+          void this.probe(key, point);
         }
         // 两者皆无（异常 dump）→ 跳过，缓存文件兜底
       }
@@ -193,13 +262,17 @@ export class DumpCollector {
   }
 
   /** 异步 DOM 反查升级 selector；失败（页面跳转/上下文销毁）静默降级 xpath 兜底 */
-  private async probe(prompt: string, input: { xpath?: string; cx?: number; cy?: number }): Promise<void> {
+  private async probe(
+    prompt: string,
+    input: { xpath?: string } | { cx: number; cy: number; width: number; height: number },
+  ): Promise<void> {
     if (!this.page) return;
     const existing = this.candidates.get(prompt) ?? [];
     if (existing.some((s) => !s.startsWith('xpath='))) return; // 已有升级 selector，跳过
     const task = (async () => {
       try {
-        const sels = await this.page!.evaluate(probeSelectors, input) as string[] | null;
+        const point = 'cx' in input ? { cx: input.cx, cy: input.cy, w: input.width, h: input.height } : {};
+        const sels = await evaluateInPage(this.page!, probeSelectors, { ...input, ...point });
         if (sels && sels.length) {
           const fallback = (this.candidates.get(prompt) ?? []).filter((s) => s.startsWith('xpath='));
           const merged = [...sels, ...fallback];
@@ -209,8 +282,15 @@ export class DumpCollector {
         } else {
           logger.debug({ prompt }, 'DumpCollector 探测未命中（页面状态已变化或元素不可见），降级 xpath 兜底');
         }
-      } catch {
-        // 页面已跳转 / 执行上下文失效 → 保留 xpath 兜底
+      } catch (err) {
+        const msg = String((err as Error)?.message ?? err);
+        if (/Execution context was destroyed|navigation|Target (closed|page, context or browser has been closed)/i.test(msg)) {
+          // 页面已跳转 / 执行上下文失效 → 保留 xpath 兜底（正常降级）
+          logger.debug({ prompt, err }, 'DumpCollector DOM 反查时页面已跳转，降级 xpath 兜底');
+        } else {
+          // 非导航类异常说明探测链路自身有问题（如函数序列化后在页面内报错），必须可见，不能静默吞掉
+          logger.warn({ prompt, err }, 'DumpCollector DOM 反查异常，降级 xpath 兜底');
+        }
       }
     })();
     this.inflight.push(task);

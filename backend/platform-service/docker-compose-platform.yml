@@ -17,8 +17,12 @@ services:
       - EUREKA_INSTANCE_INSTANCE-ID=localhost:8081
       - JWT_SECRET=123456789abcdefghijklmn123456789
       - REPORT_UPLOAD_TOKEN=123456789abcdefghijklmn123456789
-      - SECURITY_COOKIE_SECURE=true
-      - GATEWAY_CORS_ALLOWED_ORIGINS=http://localhost
+      # 内网用 HTTP 访问时必须为 false：带 Secure 的 Set-Cookie 在 http:// 下会被浏览器
+      # 直接丢弃，登录看似成功但后续所有接口因缺少 token 被 Spring Security 判定未认证
+      # 而返回 403。等切到 HTTPS 后再用 SECURITY_COOKIE_SECURE=true 覆盖。
+      - SECURITY_COOKIE_SECURE=${SECURITY_COOKIE_SECURE:-false}
+      # 平台自身 CORS 白名单（Chrome 插件等跨源直连平台时用），默认放行任意来源
+      - SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS=${SECURITY_CORS_ALLOWED_ORIGIN_PATTERNS:-*}
       # Force the JVM's network stack to IPv4; JAVA_TOOL_OPTIONS is picked up
       # automatically by the Java launcher in the image.
       - JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true

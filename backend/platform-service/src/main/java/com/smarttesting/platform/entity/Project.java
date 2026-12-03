@@ -46,6 +46,10 @@ public class Project {
     @Schema(description = "Whether to publish captured browser request/response exchanges to Kafka")
     private Boolean apiExchangeKafkaEnabled;
 
+    @Size(max = 64, message = "lastEnvironmentId length must be at most 64")
+    @Schema(description = "Project current environment ID (shared by all users of the project)", maxLength = 64)
+    private String lastEnvironmentId;
+
     @Schema(description = "Creator user ID", example = "1")
     private Long createdBy;
 

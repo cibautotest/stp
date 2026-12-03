@@ -88,6 +88,36 @@ public class ProjectService extends ServiceImpl<ProjectMapper, Project> {
     }
 
     /**
+     * 按名称模糊搜索未删除项目（登录页注册选择器用，免鉴权场景）
+     *
+     * @param name 项目名称关键字（可为空，表示取最近的若干项目）
+     * @param size 返回条数上限
+     * @return 项目列表（按更新时间倒序）
+     */
+    public List<Project> searchActive(String name, int size) {
+        LambdaQueryWrapper<Project> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(Project::getDeleted, 0);
+        if (name != null && !name.isBlank()) {
+            wrapper.like(Project::getName, name.trim());
+        }
+        wrapper.orderByDesc(Project::getUpdatedAt);
+        return page(Page.of(1, size), wrapper).getRecords();
+    }
+
+    /**
+     * 按 ID 批量查询未删除项目（注册时校验项目有效性）
+     */
+    public List<Project> listActiveByIds(List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+        return lambdaQuery()
+                .eq(Project::getDeleted, 0)
+                .in(Project::getId, ids)
+                .list();
+    }
+
+    /**
      * 检查项目名是否已存在
      */
     public boolean isNameExists(String name) {

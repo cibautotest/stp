@@ -57,6 +57,8 @@ locate 缓存的 XPath 是绝对路径 + 位置索引，对 DOM 变化脆弱。�
 
 另配套 **click+fill 合并**：`click(x)` 紧跟 `fill(x)` 且 locate 相同 → 合并为单条 `stp.fill`（fill 自带定位），生成代码行数减半、形态对齐 codegen。
 
+**v1.1 修复（2026-11-29，录制脚本全部退化为 xpath）**：上线后实测生成的脚本全是 `xpath=`，DOM 反查从未生效。两个根因：① dev 模式 tsx（esbuild keepNames）会向函数体内注入 `__name(fn, "name")`，探测函数经 `page.evaluate` 序列化到浏览器后抛 `ReferenceError: __name is not defined`，被 `probe()` 的 catch 静默吞掉（`node dist/index.js` 构建产物无此问题，所以只在 dev 模式复现）；② 'Plan' 命中（首次执行、无缓存）的坐标解析按 `center.x` / `rect[0]` 取值，而 Midscene 1.12.2 实际是 `center: [x, y]` 数组、`rect: {left, top, width, height}` 对象，永远取不到坐标。修复：`evaluateInPage()` 把函数源码包一层并在浏览器内提供 `__name` 空实现（tsc 产物同样兼容）；`extractLocatePoint()` 统一解析三种形态并带上尺寸，坐标反查用尺寸校验区分「视口坐标 / 页面绝对坐标」。同时增强：缓存 xpath 常指向按钮内的文本节点（`button/span[normalize-space()="登 录"]`），探测时上溯到最近的交互元素（`button, a[href], input, select, textarea, label, summary, [role]`）再生成 role+name，形态与 codegen 的 `get_by_role("button", name="登 录")` 对齐。
+
 ### 2.3 动作映射表（Midscene action → Playwright 代码）
 
 | Midscene action | 生成代码（经 stp 包装函数） | 备注 |

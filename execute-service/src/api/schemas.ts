@@ -43,6 +43,8 @@ export const executeSyncSchema = z.object({
   }).nullish(),
   loginMethod: loginMethodSchema.nullish(),
   targetUrl: z.string().nullish(),
+  params: z.record(z.string()).nullish(),
+  cacheKey: z.string().nullish(),
 });
 
 export const executeAsyncSchema = executeSyncSchema.omit({ yamlScript: true }).extend({

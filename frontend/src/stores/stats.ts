@@ -56,9 +56,10 @@ export const useConfigStore = defineStore('config', () => {
   const updateBrowserMode = async (mode: 'headless' | 'headful') => {
     try {
       const config = { ...aiConfig.value, browserMode: mode }
+      // aiConfig.apiKey 是后端脱敏占位（****xxxx），不能回传；留空=不修改，后端保留原 key
       await saveAIConfig({
         baseUrl: config.baseUrl,
-        apiKey: config.apiKey,
+        apiKey: '',
         modelName: config.modelName,
         modelFamily: config.modelFamily,
         browserHeadless: mode === 'headless',

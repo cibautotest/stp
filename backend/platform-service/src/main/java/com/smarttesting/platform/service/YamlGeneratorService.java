@@ -40,7 +40,7 @@ public class YamlGeneratorService {
      * Midscene YAML 生成的系统提示词
      * 职责：①把口语化/非标准步骤标准化为清晰分步 ②登录步骤独立 task ③动态值自动识别并标记不可缓存
      */
-    private static final String YAML_SYSTEM_PROMPT =
+    static final String YAML_SYSTEM_PROMPT =
             "You generate executable Midscene YAML. Return ONLY valid YAML, without markdown fences. " +
             "Include web.url if the instruction contains a URL. Include exactly one tasks item and a flow of Midscene actions " +
             "(ai, aiTap, aiInput, aiAssert, aiWaitFor, aiScroll, aiHover, sleep). Preserve the user's intent exactly.\n" +
@@ -61,7 +61,8 @@ public class YamlGeneratorService {
             "2. 若某一步被用户标记为 [动态]，或其内容每次执行都会变化（图形验证码、滑块、短信验证码、当前日期/时间、随机数、一次性令牌、每次不同的数据），必须在该步骤上添加：cacheable: false。即使未标记，你也要主动识别此类动态内容。\n" +
             "3. 若某一步的内容固定不变（固定账号、固定密码、固定菜单名、固定按钮、固定查询词），不要添加 cacheable。\n" +
             "4. 断言/查询类步骤（aiAssert / aiQuery / aiBoolean）本身永不缓存，无需标记。\n" +
-            "5. 用户步骤中的 [动态] 标记只用于判定缓存，不要保留在最终 YAML 的 prompt 文本里。";
+            "5. 用户步骤中的 [动态] 标记只用于判定缓存，不要保留在最终 YAML 的 prompt 文本里。\n" +
+            "占位符规则（重要）：形如 ${name} 的占位符（美元符+花括号+名称）是参数引用，必须原样保留在生成 YAML 的 prompt / value 文本中，不得改写、翻译、拆分或替换为具体值；占位符不视为动态内容，不要因其添加 cacheable: false。";
 
     private static final Pattern URL_PATTERN = Pattern.compile(
             "https?://[^\\s，,，\\u4e00-\\u9fa5]+"

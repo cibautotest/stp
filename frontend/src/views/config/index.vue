@@ -41,7 +41,7 @@
                 v-model="formData.apiKey"
                 type="password"
                 show-password
-                placeholder="输入API Key"
+                :placeholder="apiKeyPlaceholder"
               />
             </el-form-item>
             <el-form-item label="模型名称" prop="modelName">
@@ -172,6 +172,8 @@ const browserMode = ref<'headless' | 'headful'>('headless')
 const saving = ref(false)
 const savingBrowser = ref(false)
 const formRef = ref()
+// 后端返回的 apiKey 是脱敏占位（****xxxx），不能回填到表单：留空=不修改，后端保留原 key
+const apiKeyPlaceholder = ref('输入API Key')
 
 // 加载配置
 const loadConfig = async () => {
@@ -179,7 +181,10 @@ const loadConfig = async () => {
   const config = configStore.aiConfig
 
   formData.baseUrl = config.baseUrl || ''
-  formData.apiKey = config.apiKey || ''
+  formData.apiKey = ''
+  apiKeyPlaceholder.value = config.apiKey
+    ? `已配置（${config.apiKey}），不修改请留空`
+    : '输入API Key'
   formData.modelName = config.modelName || ''
   formData.modelFamily = config.modelFamily || ''
   formData.codeScreenshotMode = config.codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR'
@@ -192,11 +197,13 @@ const handleSave = async () => {
   try {
     const success = await configStore.updateAIConfig({
       ...formData,
+      apiKey: formData.apiKey.trim(),
       browserMode: browserMode.value,
       codeScreenshotMode: formData.codeScreenshotMode
     })
     if (success) {
       ElMessage.success('配置保存成功')
+      await loadConfig()
     }
   } catch (error) {
     ElMessage.error('保存失败')
@@ -224,6 +231,7 @@ const handleSaveBrowserMode = async () => {
 const handleReset = () => {
   formData.baseUrl = ''
   formData.apiKey = ''
+  apiKeyPlaceholder.value = '输入API Key'
   formData.modelName = ''
   formData.modelFamily = ''
 }

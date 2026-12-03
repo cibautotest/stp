@@ -43,6 +43,14 @@ public class Report {
     @Schema(description = "所属项目名称")
     private String projectName;
 
+    @TableField(exist = false)
+    @Schema(description = "执行所用环境ID（来自执行记录）")
+    private String environmentId;
+
+    @TableField(exist = false)
+    @Schema(description = "执行所用环境名称；环境已删除时为 null，前端显示（已删除）")
+    private String environmentName;
+
     @Schema(description = "执行状态", example = "PASSED")
     private String status;
 

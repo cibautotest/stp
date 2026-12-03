@@ -73,6 +73,8 @@ public class InternalScriptController {
             testCase.setScriptSourceExecutionId(executionId);
         }
         testCase.setScriptRecordedAt(LocalDateTime.now());
+        // 录制脚本里也可能含 ${路径}（CODE 模式执行时会被渲染），引用索引一并重算
+        testCaseService.refreshVariableRefs(testCase);
         testCaseService.updateById(testCase);
         return ResponseEntity.ok(Map.of("success", true));
     }

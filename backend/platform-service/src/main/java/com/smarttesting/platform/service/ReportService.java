@@ -1,11 +1,16 @@
 package com.smarttesting.platform.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.smarttesting.platform.entity.Environment;
+import com.smarttesting.platform.entity.ExecutionRecord;
 import com.smarttesting.platform.entity.Report;
 import com.smarttesting.platform.entity.TestCase;
+import com.smarttesting.platform.mapper.EnvironmentMapper;
+import com.smarttesting.platform.mapper.ExecutionRecordMapper;
 import com.smarttesting.platform.mapper.ReportMapper;
 import org.springframework.stereotype.Service;
 
@@ -13,7 +18,11 @@ import javax.annotation.Resource;
 import org.springframework.beans.factory.annotation.Value;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -30,6 +39,12 @@ public class ReportService extends ServiceImpl<ReportMapper, Report> {
 
     @Resource
     private ProjectService projectService;
+
+    @Resource
+    private ExecutionRecordMapper executionRecordMapper;
+
+    @Resource
+    private EnvironmentMapper environmentMapper;
 
     public boolean canAccessReport(Report report, Long userId, String role) {
         if (report == null) return false;
@@ -53,6 +68,44 @@ public class ReportService extends ServiceImpl<ReportMapper, Report> {
      * 分页查询报告
      */
     public IPage<Report> pageReports(int pageNum, int pageSize, Long userId, String role, String projectId, String directoryId) {
+        IPage<Report> page = queryReports(pageNum, pageSize, userId, role, projectId, directoryId);
+        attachEnvironmentNames(page.getRecords());
+        return page;
+    }
+
+    /**
+     * 为报告补充执行环境（environmentId / environmentName）：按 execution_id 批量查执行记录，再查环境名。
+     * 环境已删除或记录无环境时 environmentName 为 null。
+     */
+    public void attachEnvironmentNames(List<Report> reports) {
+        if (reports == null || reports.isEmpty()) return;
+        List<String> executionIds = reports.stream()
+                .map(Report::getExecutionId)
+                .filter(id -> id != null && !id.isBlank())
+                .distinct()
+                .collect(Collectors.toList());
+        if (executionIds.isEmpty()) return;
+        List<ExecutionRecord> records = executionRecordMapper.selectList(new QueryWrapper<ExecutionRecord>()
+                .select("execution_id", "environment_id").in("execution_id", executionIds));
+        Map<String, String> envByExecution = new HashMap<>();
+        for (ExecutionRecord r : records) {
+            if (r.getExecutionId() != null && r.getEnvironmentId() != null) envByExecution.put(r.getExecutionId(), r.getEnvironmentId());
+        }
+        Map<String, String> envNames = new HashMap<>();
+        if (!envByExecution.isEmpty()) {
+            for (Environment env : environmentMapper.selectList(new QueryWrapper<Environment>()
+                    .select("id", "name").in("id", new ArrayList<>(new LinkedHashSet<>(envByExecution.values()))))) {
+                envNames.put(env.getId(), env.getName());
+            }
+        }
+        for (Report report : reports) {
+            String envId = report.getExecutionId() == null ? null : envByExecution.get(report.getExecutionId());
+            report.setEnvironmentId(envId);
+            report.setEnvironmentName(envId == null ? null : envNames.get(envId));
+        }
+    }
+
+    private IPage<Report> queryReports(int pageNum, int pageSize, Long userId, String role, String projectId, String directoryId) {
         LambdaQueryWrapper<Report> wrapper = new LambdaQueryWrapper<>();
 
         // 非 sysadmin 只返回有权限项目的报告

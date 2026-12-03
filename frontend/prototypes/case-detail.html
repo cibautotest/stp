@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>用例详情 · 设计原型 · STP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- 字体异步加载：内网不通时使用回退字体，不阻塞渲染 -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@600&display=swap" media="print" onload="this.media='all'">
+<style>
+:root{
+  --paper:#F2EFE8; --sheet:#FBFAF6; --sheet-2:#F6F4EE;
+  --ink:#15171C; --ink-2:#474C55; --ink-3:#858A93; --ink-4:#B9BDC3;
+  --rule:#DCD7CB; --rule-2:#EAE6DC;
+  --accent:#2337D0; --accent-2:#1B2AA6; --accent-tint:#E8EBF9; --accent-line:#B9C0F0;
+  --ok:#177A47; --ok-tint:#E2F0E7; --bad:#C2362B; --bad-tint:#F9E5E2; --warn:#A1650F; --warn-tint:#F8ECD6;
+  --slate:#161930; --slate-2:#20244A; --slate-line:#2C3160; --slate-text:#C8CCE8;
+  --radius:6px;
+  --shadow:0 1px 0 rgba(21,23,28,.03),0 10px 28px -16px rgba(21,23,28,.28);
+  --serif:'Fraunces','Noto Serif SC','Source Han Serif SC','Songti SC','SimSun',serif;
+  --sans:'IBM Plex Sans','Noto Sans SC','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  --mono:'JetBrains Mono','Cascadia Code','Consolas','SF Mono','Microsoft YaHei',monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font:14px/1.5 var(--sans);color:var(--ink);background-color:var(--paper);
+  background-image:linear-gradient(rgba(35,55,208,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(35,55,208,.05) 1px,transparent 1px);
+  background-size:32px 32px}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;color:inherit}
+a,button{-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+::selection{background:var(--accent);color:#fff}
+.mono{font-family:var(--mono)}
+.i{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sm-i{width:12px;height:12px}
+.grain{position:fixed;inset:0;z-index:50;pointer-events:none;opacity:.05;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+
+/* 顶栏 */
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:22px;height:54px;padding:0 28px;
+  background:rgba(242,239,232,.86);backdrop-filter:blur(12px);border-bottom:1px solid var(--rule)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px}
+.brand-mark{width:26px;height:26px;border-radius:5px;background:var(--ink);color:#fff;font:600 10px/26px var(--mono);text-align:center;letter-spacing:.05em}
+.nav{display:flex;gap:2px}
+.nav a{padding:6px 12px;border-radius:5px;color:var(--ink-2);font-size:13.5px;transition:background .15s,color .15s}
+.nav a:hover{background:rgba(21,23,28,.06);color:var(--ink)}
+.nav a.on{background:var(--ink);color:var(--sheet)}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-2)}
+.chip{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px;border:1px solid var(--rule);border-radius:999px;background:var(--sheet)}
+.chip .mono{font-size:11.5px;color:var(--ink)}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+.dot.ok{color:var(--ok);box-shadow:0 0 0 3px var(--ok-tint)}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;font-size:12px;font-weight:600;display:grid;place-items:center}
+
+/* 页头 */
+.page{max-width:1720px;margin:0 auto;padding:24px 28px 56px}
+.crumbs{display:flex;align-items:center;gap:8px;font:12px var(--mono);color:var(--ink-3)}
+.crumbs b{color:var(--ink);font-weight:500}
+.crumbs span{color:var(--ink-4)}
+.hero-row{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;margin-top:12px;padding-bottom:18px;border-bottom:1px solid var(--ink);margin-bottom:18px}
+.title{display:flex;align-items:center;gap:10px;font:600 clamp(26px,2.4vw,36px)/1.2 var(--serif);letter-spacing:-.01em}
+.pen{display:grid;place-items:center;width:30px;height:30px;border:0;border-radius:5px;background:transparent;color:var(--ink-3);cursor:pointer;opacity:0;transition:opacity .15s,background .15s}
+.title:hover .pen,.pen:focus-visible{opacity:1}
+.pen:hover{background:rgba(21,23,28,.07);color:var(--ink)}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin-top:12px;font-size:13px;color:var(--ink-2)}
+.meta label{color:var(--ink-3);margin-right:6px}
+.meta .sep{width:1px;height:12px;background:var(--rule)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(21,23,28,.06);color:var(--ink-2);transition:background .3s,color .3s}
+.pill.ok{background:var(--ok-tint);color:var(--ok)}
+.pill.bad{background:var(--bad-tint);color:var(--bad)}
+.pill.warn{background:var(--warn-tint);color:var(--warn)}
+.pill.run{background:var(--accent-tint);color:var(--accent)}
+.pill.run .dot{animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.25}}
+.hero-side{display:flex;align-items:flex-end;gap:28px;flex:none}
+.history{display:flex;flex-direction:column;align-items:flex-end;gap:7px}
+.history-bar{display:flex;gap:3px}
+.hq{width:13px;height:18px;border-radius:2px;background:var(--ok);transition:transform .15s}
+.hq.bad{background:var(--bad)}
+.hq:hover{transform:translateY(-2px)}
+.history small{font:11px var(--mono);color:var(--ink-3)}
+.actions{display:flex;align-items:center;gap:8px}
+
+.btn{--h:36px;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:var(--h);padding:0 14px;border:1px solid var(--rule);border-radius:var(--radius);
+  background:var(--sheet);color:var(--ink);font:500 13.5px var(--sans);cursor:pointer;white-space:nowrap;box-shadow:0 1px 0 rgba(21,23,28,.05);transition:border-color .15s,background .15s,transform .15s}
+.btn:hover{border-color:var(--ink-3)}
+.btn:active{transform:translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 8px 18px -10px rgba(35,55,208,.75)}
+.btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2)}
+.btn.sm{--h:30px;padding:0 10px;font-size:12.5px}
+.btn.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--ink-2)}
+.btn.ghost:hover{background:rgba(21,23,28,.06);border-color:transparent;color:var(--ink)}
+.btn.icon{width:36px;padding:0}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn[disabled]:hover{border-color:var(--rule)}
+.icon-btn{display:grid;place-items:center;width:26px;height:26px;border:0;border-radius:4px;background:transparent;color:var(--ink-3);cursor:pointer;transition:background .15s,color .15s}
+.icon-btn:hover{background:rgba(21,23,28,.07);color:var(--ink)}
+.icon-btn.danger:hover{background:var(--bad-tint);color:var(--bad)}
+.menu-wrap{position:relative}
+.menu{position:absolute;right:0;top:calc(100% + 6px);min-width:176px;padding:6px;background:var(--sheet);border:1px solid var(--rule);border-radius:var(--radius);box-shadow:0 16px 36px -14px rgba(21,23,28,.4);display:none;z-index:5}
+.menu.on{display:block;animation:rise .18s ease both}
+.menu button{display:flex;align-items:center;gap:10px;width:100%;height:34px;padding:0 10px;border:0;border-radius:4px;background:transparent;font-size:13px;cursor:pointer;text-align:left}
+.menu button:hover{background:var(--sheet-2)}
+.menu button.danger{color:var(--bad)}
+.menu hr{border:0;border-top:1px solid var(--rule-2);margin:4px 6px}
+
+/* 布局与卡片 */
+.layout{display:grid;grid-template-columns:272px minmax(0,1fr) 300px;grid-template-areas:"dossier editor console";gap:18px;align-items:start}
+.dossier{grid-area:dossier}.editor{grid-area:editor}.console{grid-area:console}
+.card{background:var(--sheet);border:1px solid var(--rule);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:46px;padding:0 16px;border-bottom:1px solid var(--rule-2)}
+.kicker{display:flex;align-items:baseline;gap:9px;font:600 11px var(--mono);letter-spacing:.1em;color:var(--ink-3)}
+.kicker b{color:var(--accent);font-weight:600}
+.stagger{animation:rise .5s cubic-bezier(.2,.7,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* 左栏：档案 */
+.dossier>*+*{margin-top:14px}
+.dl{display:grid;grid-template-columns:76px minmax(0,1fr);font-size:13px}
+.dl>dt{padding:11px 0 11px 16px;color:var(--ink-3);border-bottom:1px solid var(--rule-2)}
+.dl>dd{padding:11px 16px 11px 0;border-bottom:1px solid var(--rule-2);min-width:0}
+.dl>:nth-last-child(-n+2){border-bottom:0}
+.dl .mono{font-size:12px}
+.dl .desc{color:var(--ink-2);line-height:1.6}
+.id-row{display:flex;align-items:center;gap:6px}
+.url-link{display:inline-flex;align-items:center;gap:6px;font:12px var(--mono);color:var(--accent);border-bottom:1px solid var(--accent-line)}
+.lm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;margin:-3px 0 -3px -10px;padding:3px 0 3px 10px;border-left:2px solid var(--accent-line)}
+.lm-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lm-row b{font-weight:600}
+.lm-row .mono{font-size:11.5px;color:var(--ink-3)}
+.lm-url{grid-column:1;font:11.5px var(--mono);color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lm .link{grid-column:2;grid-row:1 / span 2;align-self:center}
+.link{border:0;background:none;color:var(--accent);font:500 12.5px var(--sans);cursor:pointer;padding:2px 6px;border-radius:4px}
+.link:hover{background:var(--accent-tint)}
+.mini{height:19px;padding:0 7px;font-size:11px}
+.last{display:flex;align-items:center;gap:16px;padding:16px}
+.stamp{display:flex;flex-direction:column;align-items:center;justify-content:center;width:88px;height:64px;flex:none;border:2px solid var(--ok);border-radius:6px;color:var(--ok);transform:rotate(-7deg);position:relative;
+  font:700 10px/1.2 var(--mono);letter-spacing:.14em;transition:border-color .3s,color .3s}
+.stamp::before{content:"";position:absolute;inset:3px;border:1px solid currentColor;border-radius:4px;opacity:.7}
+.stamp b{font:600 21px/1.15 var(--serif)}
+.stamp.bad{border-color:var(--bad);color:var(--bad)}
+.stamp.run{border-color:var(--accent);color:var(--accent)}
+.stamp.run b{font-size:18px}
+.last-info{min-width:0}
+.last-mode{font-weight:600;font-size:14px}
+.last-meta{font:12px var(--mono);color:var(--ink-2);margin-top:4px}
+.last-id{font:11px var(--mono);color:var(--ink-3);margin-top:2px}
+.last-links{display:flex;border-top:1px solid var(--rule-2)}
+.last-links a{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:40px;font-size:12.5px;color:var(--ink-2);transition:background .15s,color .15s}
+.last-links a+a{border-left:1px solid var(--rule-2)}
+.last-links a:hover{background:var(--sheet-2);color:var(--ink)}
+
+/* 中栏：脚本工作台 */
+.editor-head{display:flex;flex-wrap:wrap;align-items:stretch;border-bottom:1px solid var(--rule)}
+.pipe{display:flex;align-items:stretch;flex:1 1 auto;min-width:max-content}
+.pipe-tab{position:relative;display:flex;align-items:center;gap:8px;padding:0 12px;border:0;background:none;cursor:pointer;color:var(--ink-3);font:500 13.5px var(--sans);white-space:nowrap;transition:color .15s,background .15s}
+.pipe-tab:hover{background:var(--sheet-2);color:var(--ink-2)}
+.pipe-tab .no{width:22px;height:22px;border-radius:50%;border:1px solid var(--rule);display:grid;place-items:center;font:600 10px var(--mono);color:var(--ink-3);transition:all .2s}
+.pipe-tab .st{font:500 11px var(--mono);padding:1px 7px;border-radius:999px;background:rgba(21,23,28,.06);color:var(--ink-2)}
+.pipe-tab .st.ok{background:var(--ok-tint);color:var(--ok)}
+.pipe-tab .st.warn{background:var(--warn-tint);color:var(--warn)}
+.pipe-tab.active{color:var(--ink);font-weight:600}
+.pipe-tab.active .no{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 0 0 3px var(--accent-tint)}
+.pipe-tab.active::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;background:var(--accent)}
+.tools{display:flex;align-items:center;gap:6px;padding:0 14px;flex:none;margin-left:auto}
+.panel{display:none}
+.panel.on{display:block;animation:rise .3s ease both}
+
+.base-row{display:grid;grid-template-columns:auto minmax(0,1.6fr) auto 110px auto;gap:8px 10px;align-items:center;padding:12px 18px;background:var(--sheet-2);border-bottom:1px solid var(--rule-2);font-size:12.5px;color:var(--ink-2)}
+.input{display:flex;align-items:center;min-height:34px;padding:0 10px;border:1px solid var(--rule);border-radius:5px;background:var(--sheet);color:var(--ink);font-size:13.5px;transition:border-color .15s}
+.input:hover{border-color:var(--ink-4)}
+.input.mono{font:12.5px var(--mono)}
+
+/* 01 步骤剧本 */
+.steps{list-style:none;padding:6px 0}
+.step{display:grid;grid-template-columns:22px 34px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:48px;padding:0 16px 0 8px;border-left:3px solid transparent;border-bottom:1px solid var(--rule-2);transition:background .2s,border-color .2s}
+.step:last-child{border-bottom:0}
+.step:hover{background:rgba(35,55,208,.035)}
+.grip{color:var(--ink-4);opacity:0;font:600 13px var(--mono);transition:opacity .15s;cursor:grab}
+.step:hover .grip{opacity:1}
+.step .num{font:500 12px var(--mono);color:var(--ink-4);text-align:center;transition:color .2s;position:relative}
+.step .txt{font-size:14.5px;padding:5px 0}
+.txt .ui{font-weight:600;border-bottom:1px dotted var(--ink-4)}
+.txt .dyn{font:600 11.5px var(--mono);color:var(--warn);background:var(--warn-tint);padding:1px 6px;border-radius:3px;margin-right:4px}
+.kind{display:inline-flex;align-items:center;gap:6px;font:500 11px var(--mono);color:var(--ink-3);white-space:nowrap}
+.kind+.kind{margin-left:10px}
+.kind i{width:7px;height:7px;border-radius:2px;background:var(--c,var(--ink-4))}
+.kind.nc{padding:1px 7px;border:1px solid #E2C58C;border-radius:999px;color:var(--warn)}
+.step.running{border-left-color:var(--accent);background:var(--accent-tint)}
+.step.running .num{color:transparent}
+.step.running .num::after{content:"";position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;border:2px solid var(--accent-line);border-top-color:var(--accent);animation:spin .7s linear infinite}
+.step.done .num{color:transparent;font-weight:600}
+.step.done .num::before{content:"✓";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--ok);font:700 14px var(--sans)}
+.steps-foot{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px dashed var(--rule)}
+.add-step{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px dashed var(--rule);border-radius:5px;background:transparent;color:var(--ink-3);font-size:12.5px;cursor:pointer;transition:all .15s}
+.add-step:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-tint)}
+.steps-text{display:none;width:calc(100% - 36px);margin:16px 18px;padding:14px;border:1px solid var(--rule);border-radius:5px;background:var(--sheet);font:13px/1.8 var(--sans);color:var(--ink);resize:vertical}
+.steps-mode.text .steps{display:none}
+.steps-mode.text .steps-text{display:block}
+
+/* 02 可视化脚本 */
+.sub{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 18px;min-height:46px;border-bottom:1px solid var(--rule-2);background:var(--sheet-2)}
+.seg{display:flex;padding:3px;border:1px solid var(--rule);border-radius:6px;background:var(--sheet)}
+.seg button{height:26px;padding:0 12px;border:0;border-radius:4px;background:transparent;color:var(--ink-3);font-size:12.5px;cursor:pointer;transition:all .15s}
+.seg button.on{background:var(--ink);color:var(--sheet)}
+.form-body{padding:16px 18px 18px}
+.task{border:1px solid var(--rule);border-radius:var(--radius);background:var(--sheet);overflow:hidden}
+.task-head{display:flex;align-items:center;gap:10px;min-height:46px;padding:0 14px;cursor:pointer;background:var(--sheet-2)}
+.task-head:hover{background:#F1EEE6}
+.chev{transition:transform .2s;color:var(--ink-3)}
+.task.open .chev{transform:rotate(90deg)}
+.ord{width:24px;height:24px;border-radius:50%;background:var(--accent-tint);color:var(--accent);display:grid;place-items:center;font:700 12px var(--mono)}
+.task-name{font-weight:600;flex:1;font-size:14.5px}
+.task-stat{font:12px var(--mono);color:var(--ink-3)}
+.task-body{display:none;padding:4px 14px 16px;border-top:1px solid var(--rule-2)}
+.task.open .task-body{display:block}
+.fstep{display:flex;gap:10px;margin-top:12px}
+.fstep .rail{display:flex;flex-direction:column;align-items:center;width:14px;flex:none}
+.fstep .rail i{width:10px;height:10px;border-radius:50%;margin-top:17px;background:var(--c)}
+.fstep .rail::after{content:"";width:2px;flex:1;background:var(--rule-2);margin-top:4px}
+.fstep:has(+.chips) .rail::after{display:none}
+.fcard{flex:1;min-width:0;border:1px solid var(--rule);border-radius:5px;padding:10px 12px;background:var(--sheet)}
+.fcard-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.tbadge{padding:2px 9px;border-radius:999px;font:600 11.5px var(--mono);background:var(--c-bg);color:var(--c-fg)}
+.fhint{font-size:11.5px;color:var(--ink-3);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw{display:flex;gap:1px;margin-left:auto}
+.sw span{padding:1px 6px;border-radius:4px;font-size:11px;color:var(--ink-3);cursor:pointer;transition:all .12s}
+.sw span+span{opacity:.4}
+.sw span:hover{background:rgba(21,23,28,.07);opacity:.8}
+.sw span.on{background:var(--c-bg);color:var(--c-fg);font-weight:700;opacity:1}
+.t-ai{--c:#7C3AED;--c-bg:#EFE9FB;--c-fg:#6D28D9}
+.t-tap{--c:#2563EB;--c-bg:#E3ECFD;--c-fg:#1D4ED8}
+.t-in{--c:#EA580C;--c-bg:#FDEBDD;--c-fg:#C2410C}
+.t-as{--c:#059669;--c-bg:#D6F2E5;--c-fg:#047857}
+.t-sc{--c:#0891B2;--c-bg:#D9F3F8;--c-fg:#0E7490}
+.t-sl{--c:#D97706;--c-bg:#FBEFD2;--c-fg:#B45309}
+.pair{display:flex;gap:8px}
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:14px;padding-left:24px;font-size:12px}
+.chips span{padding:4px 12px;border:1px solid var(--c-bg);border-radius:999px;background:#fff;color:var(--c-fg);cursor:pointer;transition:all .15s}
+.chips span:hover{background:var(--c-bg);transform:translateY(-1px)}
+.chips .lbl{border:0;background:none;color:var(--ink-3);cursor:default;padding-left:0}
+.chips .lbl:hover{transform:none}
+
+/* 代码块与提示 */
+.codebox{margin:16px 18px 18px;border-radius:5px;background:var(--slate);color:var(--slate-text);overflow:auto;font:12.5px/1.8 var(--mono);padding:14px 0;counter-reset:ln}
+.codebox .line{display:block;padding-right:18px;white-space:pre;counter-increment:ln}
+.codebox .line::before{content:counter(ln,decimal-leading-zero);display:inline-block;width:54px;padding-right:18px;text-align:right;color:#454B80;user-select:none}
+.codebox .line.hl{background:rgba(240,179,106,.09);box-shadow:inset 3px 0 0 #F0B36A}
+.k{color:#8FA4FF}.s{color:#EFE7D2}.n{color:#F0B36A}.d{color:#5A6199}.c{color:#6B7199}.kw{color:#C9A6F5}.fn{color:#8FD3FF}
+.banner{display:flex;gap:10px;align-items:flex-start;margin:14px 18px 0;padding:11px 14px;border:1px solid #E7C98E;border-radius:5px;background:var(--warn-tint);color:#6E4610;font-size:13px;line-height:1.6}
+.banner .i{margin-top:3px}
+.kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 18px 0;border:1px solid var(--rule-2);border-radius:5px;overflow:hidden}
+.kv>div{padding:9px 14px;font-size:12.5px}
+.kv>div+div{border-left:1px solid var(--rule-2)}
+.kv small{display:block;color:var(--ink-3);font-size:11.5px;margin-bottom:2px}
+
+/* 右栏：运行台 */
+.console{position:sticky;top:70px;display:flex;flex-direction:column;max-height:calc(100vh - 86px);overflow:auto}
+.switch{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2);cursor:pointer}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.switch i{width:30px;height:17px;border-radius:999px;background:var(--ink-4);position:relative;transition:background .2s;flex:none}
+.switch i::after{content:"";position:absolute;left:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:transform .2s}
+.switch input:checked+i{background:var(--accent)}
+.switch input:checked+i::after{transform:translateX(13px)}
+.modes{display:grid;gap:6px;padding:12px 14px 0}
+.mode{position:relative;display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--rule-2);border-radius:6px;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
+.mode:hover{border-color:var(--ink-4)}
+.mode input{position:absolute;opacity:0;width:0;height:0}
+.radio{width:15px;height:15px;border-radius:50%;border:1.5px solid var(--ink-4);position:relative;transition:border-color .15s}
+.radio::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--accent);transform:scale(0);transition:transform .15s}
+.mode:has(input:checked){border-color:var(--accent);background:var(--accent-tint);box-shadow:inset 3px 0 0 var(--accent)}
+.mode:has(input:checked) .radio{border-color:var(--accent)}
+.mode:has(input:checked) .radio::after{transform:scale(1)}
+.mode b{display:block;font-size:13.5px;font-weight:600}
+.mode small{display:block;font-size:11.5px;color:var(--ink-3)}
+.mode .cost{font:11px var(--mono);color:var(--ink-3)}
+.mode.disabled{cursor:not-allowed;background:var(--sheet-2)}
+.mode.disabled:hover{border-color:var(--rule-2)}
+.mode.disabled b,.mode.disabled .lock{color:var(--ink-3)}
+.run-btn{display:flex;align-items:center;justify-content:center;gap:10px;height:46px;margin:12px 14px 0;border:0;border-radius:6px;background:var(--accent);color:#fff;font:600 15px var(--sans);cursor:pointer;
+  box-shadow:0 10px 22px -10px rgba(35,55,208,.8);transition:background .15s,transform .15s}
+.run-btn:hover{background:var(--accent-2);transform:translateY(-1px)}
+.run-btn .play{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.2)}
+.run-btn .busy-label{display:none;align-items:center;gap:10px}
+.run-btn .spin{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;animation:spin .7s linear infinite}
+body.running .run-btn{pointer-events:none;background:var(--ink);box-shadow:none;transform:none}
+body.running .run-btn .label{display:none}
+body.running .run-btn .busy-label{display:inline-flex}
+.env{margin:10px 14px 0;padding-top:12px;border-top:1px dashed var(--rule);display:grid;gap:6px;font-size:12px}
+.env div{display:flex;justify-content:space-between;gap:10px}
+.env span{color:var(--ink-3)}
+.env b{font-weight:500;color:var(--ink-2);display:inline-flex;align-items:center;gap:6px}
+.env .mono{font-size:11.5px}
+.term{display:flex;flex-direction:column;flex:1;min-height:250px;margin-top:14px;border-top:1px solid var(--rule);background:var(--slate);color:var(--slate-text);border-radius:0 0 var(--radius) var(--radius);overflow:hidden}
+.term-head{display:flex;align-items:center;gap:8px;height:38px;padding:0 14px;border-bottom:1px solid var(--slate-line);font:500 11px var(--mono);letter-spacing:.08em;color:#7C84C7;flex:none}
+.term-head .rec{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+body.running .term-head .rec{background:var(--bad);animation:blink 1s infinite}
+.term-head .spacer{flex:1}
+.term-head button{border:0;background:none;color:#7C84C7;font:11px var(--mono);cursor:pointer;padding:3px 6px;border-radius:3px}
+.term-head button:hover{background:var(--slate-2);color:var(--slate-text)}
+.term-body{flex:1;min-height:200px;max-height:440px;overflow:auto;padding:10px 0 14px;scrollbar-width:thin;scrollbar-color:#343A6E transparent}
+.ll{display:grid;grid-template-columns:88px 44px minmax(0,1fr);gap:8px;padding:3px 14px;font:12px/1.6 var(--mono);animation:llin .25s ease both}
+@keyframes llin{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+.ll .t{color:#5A6199}
+.ll .lv{font-weight:600;color:#7C84C7}
+.ll .lv.task{color:#8FD3FF}.ll .lv.ok{color:#7BD6A0}.ll .lv.warn{color:#F0B36A}.ll .lv.err{color:#FF7A70}
+.ll .m{white-space:pre-wrap;word-break:break-word}
+.ll.step-line{background:rgba(143,164,255,.05)}
+.ll a{color:#8FD3FF;border-bottom:1px solid rgba(143,212,255,.4)}
+
+/* 浮层 */
+.toast{position:fixed;left:50%;bottom:28px;z-index:60;max-width:min(520px,90vw);padding:11px 18px;border-radius:6px;background:var(--ink);color:var(--sheet);font-size:13px;
+  opacity:0;transform:translate(-50%,12px);pointer-events:none;transition:opacity .25s,transform .25s}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.proto{position:fixed;right:16px;bottom:16px;z-index:40;pointer-events:none;padding:5px 10px;border-radius:999px;background:var(--ink);color:rgba(251,250,246,.72);font:11px var(--mono)}
+
+/* 响应式 */
+@media (max-width:1360px){.layout{grid-template-columns:268px minmax(0,1fr) 304px}.fhint{display:none}}
+@media (max-width:1180px){
+  .layout{grid-template-columns:268px minmax(0,1fr);grid-template-areas:"dossier editor" "console editor"}
+  .console{position:static;max-height:none}
+  .hero-row{flex-direction:column;align-items:stretch}.hero-side{justify-content:space-between}.history{align-items:flex-start}
+}
+@media (max-width:860px){
+  .layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"editor" "console" "dossier"}
+  .topbar{gap:10px;padding:0 16px}.nav{display:none}
+  .page{padding:18px 16px 48px}
+  .hero-side{flex-direction:column;align-items:stretch}
+  .editor-head{flex-direction:column}.tools{padding:10px 14px;border-top:1px solid var(--rule-2);flex-wrap:wrap}
+  .base-row{grid-template-columns:auto minmax(0,1fr)}
+  .kv{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div class="grain"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M5.5 3.2v9.6l7.2-4.8z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 16 16"><path d="M11.2 2.6l2.2 2.2L5.4 12.8H3.2v-2.2zM10 3.8l2.2 2.2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 3h4v4M13 3L7.5 8.5M11.5 9.5V13h-8V5h3.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5.2a2.5 2.5 0 015 0V7"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 2.2l1.4 3.9 3.9 1.4-3.9 1.4L8 12.8 6.6 8.9 2.7 7.5l3.9-1.4zM13 11.5l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.2"/><path d="M10.5 3.5v-1h-8v8h1"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 2.5v8M4.5 7l3.5 3.5L11.5 7M3 13.5h10"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.5l6 11H2zM8 6.5v3M8 11.6v.1"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5v-1.5h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></symbol>
+  <symbol id="i-cache" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5.5" ry="2.2"/><path d="M2.5 4v8c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2V4M2.5 8c0 1.2 2.5 2.2 5.5 2.2s5.5-1 5.5-2.2"/></symbol>
+  <symbol id="i-film" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.8 5.8l3.4 2.2-3.4 2.2z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1"/></symbol>
+</defs></svg>
+
+<nav class="topbar">
+  <a class="brand" href="#"><span class="brand-mark">STP</span>智能测试中台</a>
+  <div class="nav"><a href="#">首页</a><a href="#" class="on">用例管理</a><a href="#">测试计划</a><a href="#">报告中心</a></div>
+  <div class="topbar-right">
+    <span class="chip">模型 <span class="mono">gpt-4o</span></span>
+    <span class="chip"><span class="dot ok"></span>执行机在线</span>
+    <span class="avatar">李</span>
+  </div>
+</nav>
+
+<main class="page">
+  <header class="hero">
+    <div class="crumbs">用例管理 <span>/</span> 智慧供应链 <span>/</span> 采购管理 <span>/</span> <b>TC-2026-0142</b></div>
+    <div class="hero-row">
+      <div class="hero-main">
+        <h1 class="title">登录后新建采购订单<button class="pen" title="重命名" aria-label="重命名"><i class="i" data-i="pen"></i></button></h1>
+        <div class="meta">
+          <span class="pill ok" id="topStatus"><span class="dot"></span>上次执行通过</span>
+          <span><label>登录方式</label>本地登录 · zhang.san</span>
+          <span class="sep"></span>
+          <span><label>录制脚本</label><span class="pill warn mini">已过期</span></span>
+          <span class="sep"></span>
+          <span><label>更新于</label>2 分钟前</span>
+        </div>
+      </div>
+      <div class="hero-side">
+        <div class="history" title="近 10 次执行：9 次通过，1 次失败">
+          <div class="history-bar"><i class="hq"></i><i class="hq"></i><i class="hq"></i><i class="hq bad"></i><i class="hq"></i><i class="hq"></i><i class="hq"></i><i class="hq"></i><i class="hq"></i><i class="hq"></i></div>
+          <small>近 10 次 · 9 通过 · 均 51.4s</small>
+        </div>
+        <div class="actions">
+          <div class="menu-wrap">
+            <button class="btn icon ghost" id="btnMore" aria-label="更多" aria-expanded="false"><i class="i" data-i="more"></i></button>
+            <div class="menu" id="menu">
+              <button data-act="cache"><i class="i" data-i="cache"></i>查看 Midscene 缓存</button>
+              <button data-act="tab:script"><i class="i" data-i="film"></i>录制脚本</button>
+              <button data-act="std"><i class="i" data-i="spark"></i>标准化步骤</button>
+              <hr>
+              <button class="danger"><i class="i" data-i="trash"></i>删除用例</button>
+            </div>
+          </div>
+          <button class="btn" data-act="save">保存</button>
+          <button class="btn primary" data-act="run"><i class="i" data-i="play"></i>运行</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- 左栏：用例档案 -->
+    <section class="dossier">
+      <div class="card stagger" style="animation-delay:.05s">
+        <div class="card-head"><span class="kicker"><b>01</b>用例档案</span></div>
+        <dl class="dl">
+          <dt>项目</dt><dd>智慧供应链</dd>
+          <dt>目录</dt><dd>采购管理 / 采购订单</dd>
+          <dt>用例 ID</dt><dd><span class="id-row"><span class="mono">TC-2026-0142</span><button class="icon-btn" title="复制" data-act="copy" aria-label="复制"><i class="i sm-i" data-i="copy"></i></button></span></dd>
+          <dt>登录方式</dt><dd>
+            <div class="lm">
+              <div class="lm-row"><b>本地登录</b><span class="mono">zhang.san</span><span class="pill ok mini">已缓存</span></div>
+              <button class="link" data-act="login">编辑</button>
+              <span class="lm-url">sso.example.com/login</span>
+            </div>
+          </dd>
+          <dt>目标网址</dt><dd><a class="url-link" href="#" onclick="return false">erp.example.com/purchase<i class="i sm-i" data-i="ext"></i></a></dd>
+          <dt>创建人</dt><dd>李伟 · 11-12 10:24</dd>
+          <dt>描述</dt><dd class="desc">验证采购员使用本地账号登录后，能够创建采购订单并看到成功提示。</dd>
+        </dl>
+      </div>
+
+      <div class="card stagger" style="animation-delay:.12s">
+        <div class="card-head"><span class="kicker"><b>02</b>最近一次执行</span></div>
+        <div class="last">
+          <div class="stamp" id="stamp"><span>PASS</span><b>通过</b></div>
+          <div class="last-info">
+            <div class="last-mode" id="lastMode">YAML 脚本 · 有头浏览器</div>
+            <div class="last-meta" id="lastMeta">48.2s · 14:32:01</div>
+            <div class="last-id">#9f3c2a1e</div>
+          </div>
+        </div>
+        <div class="last-links">
+          <a href="#" onclick="return false">查看报告<i class="i sm-i" data-i="ext"></i></a>
+          <a href="#" onclick="return false">Midscene 缓存<i class="i sm-i" data-i="cache"></i></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 中栏：脚本工作台 -->
+    <section class="card editor stagger" style="animation-delay:.08s">
+      <div class="editor-head">
+        <div class="pipe" role="tablist">
+          <button class="pipe-tab active" data-tab="steps" role="tab"><span class="no">01</span>测试步骤<span class="st" id="stSteps">8 步</span></button>
+          <button class="pipe-tab" data-tab="yaml" role="tab"><span class="no">02</span>YAML 脚本<span class="st ok">已生成</span></button>
+          <button class="pipe-tab" data-tab="script" role="tab"><span class="no">03</span>录制脚本<span class="st warn">已过期</span></button>
+        </div>
+        <div class="tools" id="tools"></div>
+      </div>
+
+      <div class="panel on steps-mode" id="panel-steps">
+        <div class="base-row"><span>目标网址</span><div class="input mono">https://erp.example.com/purchase</div><span>超时</span><div class="input mono">600000</div><span>ms</span></div>
+        <ol class="steps" id="steps"></ol>
+        <textarea class="steps-text" id="stepsText" rows="9" spellcheck="false" aria-label="步骤文本模式"></textarea>
+        <div class="steps-foot">
+          <button class="add-step" data-act="add"><i class="i sm-i" data-i="chev" style="transform:rotate(90deg)"></i>添加步骤</button>
+          <button class="btn ghost sm" id="btnTextMode">切换文本模式</button>
+        </div>
+      </div>
+
+      <div class="panel" id="panel-yaml">
+        <div class="sub">
+          <div class="seg" id="yamlSeg"><button class="on" data-sub="form">可视化编辑</button><button data-sub="src">YAML 源码</button></div>
+          <span class="pill ok"><span class="dot"></span>YAML 有效 · 1 条提示</span>
+        </div>
+        <div id="yaml-form"></div>
+        <div id="yaml-src" hidden></div>
+      </div>
+
+      <div class="panel" id="panel-script"></div>
+    </section>
+
+    <!-- 右栏：运行台 -->
+    <aside class="card console stagger" style="animation-delay:.16s">
+      <div class="card-head">
+        <span class="kicker"><b>03</b>运行台</span>
+        <label class="switch">有头浏览器<input type="checkbox" id="headful" checked><i></i></label>
+      </div>
+      <div class="modes" id="modes">
+        <label class="mode"><input type="radio" name="mode" value="NLP"><span class="radio"></span><span><b>NLP 描述</b><small>按自然语言逐步执行</small></span><span class="cost">~52s</span></label>
+        <label class="mode"><input type="radio" name="mode" value="YAML" checked><span class="radio"></span><span><b>YAML 脚本</b><small>按已生成的脚本回放</small></span><span class="cost">~48s</span></label>
+        <label class="mode disabled" title="录制脚本已过期，需先以 NLP/YAML 模式执行成功"><input type="radio" name="mode" value="CODE" disabled><span class="radio"></span><span><b>录制代码</b><small>需先录制可用脚本</small></span><i class="i lock" data-i="lock"></i></label>
+      </div>
+      <button class="run-btn" data-act="run" id="btnRun">
+        <span class="label"><i class="i" data-i="play"></i>运行用例</span>
+        <span class="busy-label"><span class="spin"></span><span id="busyText">执行中</span></span>
+      </button>
+      <div class="env">
+        <div><span>执行节点</span><b class="mono">10.3.71.42:3001</b></div>
+        <div><span>浏览器</span><b id="envBrowser">Chromium · 有头</b></div>
+        <div><span>登录缓存</span><b><span class="dot ok"></span>命中 · 跳过登录</b></div>
+      </div>
+      <div class="term">
+        <div class="term-head"><span class="rec"></span><span>执行终端</span><span id="termId">#9f3c2a1e</span><span class="spacer"></span><button data-act="copyLog">复制</button><button id="btnClear">清空</button></div>
+        <div class="term-body" id="log"></div>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status"></div>
+<div class="proto">静态原型 · 数据为示例</div>
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)],wait=ms=>new Promise(r=>setTimeout(r,ms));
+const p=n=>String(n).padStart(2,'0');
+
+// 图标：<i data-i="name"> → <svg><use href="#i-name">
+const icons=(r=document)=>$$('[data-i]',r).forEach(el=>{const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),u=document.createElementNS(ns,'use');
+  s.setAttribute('class',el.className);u.setAttribute('href','#i-'+el.dataset.i);s.appendChild(u);el.replaceWith(s)});
+
+// ── 测试步骤（与文本模式、执行高亮共用同一份数据）──
+const STEPS=[
+  ['打开采购订单列表页','ai','#7C3AED'],
+  ['点击左侧菜单<b class="ui">「采购管理」</b>','aiTap','#2563EB'],
+  ['点击<b class="ui">「新建采购订单」</b>按钮','aiTap','#2563EB'],
+  ['在<b class="ui">「供应商」</b>输入框中输入 华东供应商A','aiInput','#EA580C'],
+  ['<mark class="dyn">[动态]</mark>在<b class="ui">「采购日期」</b>中选择今天','ai','#7C3AED',1],
+  ['在<b class="ui">「备注」</b>中填写 首批采购','aiInput','#EA580C'],
+  ['点击<b class="ui">「提交」</b>','aiTap','#2563EB'],
+  ['断言页面提示<b class="ui">「采购订单创建成功」</b>','aiAssert','#059669'],
+];
+$('#steps').innerHTML=STEPS.map((s,i)=>`<li class="step" data-n="${i+1}"><span class="grip">⠿</span><span class="num">${p(i+1)}</span><span class="txt">${s[0]}</span><span class="kinds"><span class="kind"><i style="--c:${s[2]}"></i>${s[1]}</span>${s[3]?'<span class="kind nc">不缓存</span>':''}</span></li>`).join('');
+$('#stepsText').value=STEPS.map(s=>s[0].replace(/<\/?b[^>]*>/g,'').replace('<mark class="dyn">','')).join('\n');
+
+// ── YAML：可视化表单 ──
+const TYPES={ai:['AI','AI 交互','由模型理解并完成操作，命中缓存时直接回放'],tap:['点击','点击','点击页面元素'],in:['输入','输入','在元素中输入指定文本'],as:['断言','断言','查询类步骤，天然不缓存'],sc:['滚动','滚动','滚动或拖动页面'],sl:['等待','等待','固定等待时长']};
+const FS=[['ai','打开采购订单列表页'],['tap','点击左侧菜单「采购管理」'],['tap','点击「新建采购订单」按钮'],['in','在「供应商」输入框中输入','华东供应商A'],
+  ['ai','在「采购日期」中选择今天','dynamic'],['in','在「备注」中填写','首批采购'],['tap','点击「提交」'],['as','断言页面提示「采购订单创建成功」']];
+const sw=t=>Object.entries(TYPES).map(([k,v])=>`<span class="${k===t?'on':''}">${v[1]}</span>`).join('');
+const fcard=([t,ins,val])=>{const body=val&&val!=='dynamic'
+    ?`<div class="pair"><div class="input" style="flex:1.3">${ins}</div><div class="input" style="flex:1">${val}</div></div>`:`<div class="input">${ins}</div>`;
+  return `<div class="fstep t-${t}"><span class="rail"><i></i></span><div class="fcard"><div class="fcard-top"><span class="tbadge">${TYPES[t][0]}</span>${val==='dynamic'?'<span class="pill warn mini">[动态] 不缓存</span>':`<span class="fhint">${TYPES[t][2]}</span>`}<span class="sw">${sw(t)}</span></div>${body}</div></div>`};
+const BASE='<div class="base-row"><span>目标网址</span><div class="input mono">https://erp.example.com/purchase</div><span>超时</span><div class="input mono">600000</div><span>ms</span></div>';
+$('#yaml-form').innerHTML=BASE+`<div class="form-body"><div class="task open">
+  <div class="task-head" data-collapse><i class="i chev" data-i="chev"></i><span class="ord">1</span><span class="task-name">采购订单创建</span><span class="task-stat">8 步 · 7 步可缓存</span><button class="icon-btn danger" title="删除 Task"><i class="i" data-i="trash"></i></button></div>
+  <div class="task-body">${FS.map(fcard).join('')}<div class="chips"><span class="lbl">添加步骤</span>${Object.entries(TYPES).map(([k,v])=>`<span class="t-${k}">${v[1]}</span>`).join('')}</div></div></div>
+  <div style="text-align:center"><button class="btn ghost sm" data-act="add">＋ 添加 Task</button></div></div>`;
+
+// ── YAML：源码 ──
+const K=s=>`<span class="k">${s}</span>`,S=s=>`<span class="s">${s}</span>`,D='<span class="d">-</span>',N='<span class="n">600000</span>';
+const YL=[['',K('web')+':'],['  ',K('url')+': '+S('https://erp.example.com/purchase')],['  ',K('timeout')+': '+N],['',K('tasks')+':'],
+  ['  ',D+' '+K('name')+': '+S('采购订单创建')],['    ',K('flow')+':'],
+  ['      ',D+' '+K('ai')+': '+S('打开采购订单列表页')],['      ',D+' '+K('aiTap')+': '+S('点击左侧菜单「采购管理」')],['      ',D+' '+K('aiTap')+': '+S('点击「新建采购订单」按钮')],
+  ['      ',D+' '+K('aiInput')+':'],['          ',K('instruction')+': '+S('在「供应商」输入框中输入')],['          ',K('value')+': '+S('华东供应商A')],
+  ['      ',D+' '+K('ai')+':'],['          ',K('instruction')+': '+S('在「采购日期」中选择今天')],['          ',K('cacheable')+': <span class="n">false</span>',1],
+  ['      ',D+' '+K('aiInput')+':'],['          ',K('instruction')+': '+S('在「备注」中填写')],['          ',K('value')+': '+S('首批采购')],
+  ['      ',D+' '+K('aiTap')+': '+S('点击「提交」')],['      ',D+' '+K('aiAssert')+': '+S('页面提示「采购订单创建成功」')]];
+const box=lines=>`<div class="codebox">${lines.map(l=>`<span class="line${l[2]?' hl':''}">${l[0]}${l[1]}</span>`).join('')}</div>`;
+$('#yaml-src').innerHTML=box(YL)+`<div class="banner"><i class="i" data-i="warn"></i><span><b class="mono">L14</b>　步骤「在「采购日期」中选择今天」为动态内容，已标记 <span class="mono">cacheable: false</span>，执行时不写入缓存。</span></div>`;
+
+// ── 录制脚本 ──
+const KW=s=>`<span class="kw">${s}</span>`,CM=s=>`<span class="c">${s}</span>`,FN='run';
+const CL=[[0,KW('import')+' { type Page } '+KW('from')+' '+S("'@playwright/test'")],[0,''],
+  [0,CM('// 录制于 execution #7d21b0cc · 2026-11-20 11:02')],
+  [0,CM('// 登录阶段不录制，执行时由用例绑定的登录方式完成')],
+  [0,KW('export')+' '+KW('async')+' '+KW('function')+' <span class="fn">run</span>(page: Page) {'],
+  [2,KW('await')+' page.goto('+S("'https://erp.example.com/purchase'")+')'],
+  [2,KW('await')+" page.getByRole('link', { name: "+S("'采购管理'")+" }).click()"],
+  [2,KW('await')+" page.getByRole('button', { name: "+S("'新建采购订单'")+" }).click()"],
+  [2,KW('await')+" page.getByLabel("+S("'供应商'")+").fill("+S("'华东供应商A'")+')'],
+  [2,CM('// @ai 步骤：动态日期，执行时走 Midscene')],
+  [2,KW('await')+" stp.ai(page, "+S("'在「采购日期」中选择今天'")+')'],
+  [2,KW('await')+" page.getByLabel("+S("'备注'")+").fill("+S("'首批采购'")+')'],
+  [2,KW('await')+" page.getByRole('button', { name: "+S("'提交'")+" }).click()"],
+  [2,KW('await')+" stp.aiAssert(page, "+S("'页面提示「采购订单创建成功」'")+")"],
+  [0,'}']];
+$('#panel-script').innerHTML=`<div class="banner"><i class="i" data-i="warn"></i><span><b>录制脚本已过期</b>：步骤 / YAML 在录制后被修改。请以 NLP 或 YAML 模式执行成功以重新录制，代码模式暂不可用。</span></div>
+  <div class="kv"><div><small>录制时间</small>2026-11-20 11:02</div><div><small>源执行</small><span class="mono">#7d21b0cc</span></div><div><small>脚本大小</small><span class="mono">1.4 KB · 15 行</span></div></div>${box(CL)}`;
+
+// ── 工具栏随页签切换 ──
+const B=(act,cls,icon,text,dis,title)=>`<button class="btn ${cls}" data-act="${act}" title="${title||''}" aria-label="${title||text}"${dis?' disabled':''}><i class="i" data-i="${icon}"></i>${title?'':text}</button>`;
+const TOOLS={
+  steps:B('std','ghost icon','spark','标准化步骤',false,'标准化步骤')+B('gen','primary sm','spark','AI 生成脚本'),
+  yaml:B('copy','ghost icon','copy','复制',false,'复制 YAML')+B('dl','ghost icon','down','下载',false,'下载 YAML')+'<span class="pill ok" style="height:24px"><span class="dot"></span>YAML 有效</span>',
+  script:B('copy','ghost icon','copy','复制',false,'复制脚本')+B('none','sm','pen','保存修改',true)};
+function tab(name){$$('.pipe-tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===name));
+  $$('.panel').forEach(x=>x.classList.toggle('on',x.id==='panel-'+name));$('#tools').innerHTML=TOOLS[name];icons()}
+
+// ── 执行终端 ──
+const LOG=[[0,'INFO',''],[412,'INFO','登录阶段：命中缓存 login_8f2a（本地登录 · zhang.san），跳过登录'],[688,'TASK','01 采购订单创建'],
+  [702,'STEP','01  打开采购订单列表页',1],[1930,'STEP','02  点击左侧菜单「采购管理」',2],[3210,'STEP','03  点击「新建采购订单」按钮',3],
+  [4820,'STEP','04  在「供应商」输入框中输入 华东供应商A',4],[5400,'WARN','步骤 05 为 [动态] 内容（cacheable: false），不写入缓存'],
+  [5510,'STEP','05  在「采购日期」中选择今天',5],[9380,'STEP','06  在「备注」中填写 首批采购',6],[11240,'STEP','07  点击「提交」',7],
+  [13410,'STEP','08  断言：页面提示「采购订单创建成功」',8],[13650,'OK','断言通过 · order_created'],[13880,'OK','执行完成 · 8 步全部通过 · 报告已生成',0,1]];
+const clock=ms=>{const d=new Date(ms);return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3,'0')}`};
+const line=(l,t)=>`<div class="ll${l[3]?' step-line':''}"><span class="t">${clock(t)}</span><span class="lv ${l[1].toLowerCase()}">${l[1]}</span><span class="m">${l[2]}${l[4]?' <a href="#" onclick="return false">打开报告 ↗</a>':''}</span></div>`;
+const MODE={NLP:'NLP 描述',YAML:'YAML 脚本'};
+function paintLog(start,mode,count){const l=$('#log');l.innerHTML=LOG.slice(0,count).map(x=>line([x[0],x[1],x[0]===0?`任务出队 · ${mode} 模式 · 执行机 10.3.71.42:3001`:x[2],x[3],x[4]],start+x[0])).join('')}
+const t0=new Date();t0.setHours(14,32,1,0);paintLog(t0,'YAML');
+
+function setStatus(k){const top=$('#topStatus'),st=$('#stamp');
+  if(k==='run'){top.className='pill run';top.innerHTML='<span class="dot"></span>执行中';st.className='stamp run';st.innerHTML='<span>RUN</span><b>执行中</b>'}
+  else{top.className='pill ok';top.innerHTML='<span class="dot"></span>上次执行通过';st.className='stamp';st.innerHTML='<span>PASS</span><b>通过</b>'}}
+
+let running=false,toastTimer;
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600)}
+async function run(){if(running){toast('用例正在执行中');return}
+  const m=$('input[name=mode]:checked');if(!m){toast('录制脚本已过期：请先以 NLP / YAML 模式执行成功，重新录制后再使用代码模式');return}
+  running=true;document.body.classList.add('running');setStatus('run');$('#log').innerHTML='';
+  $$('.step').forEach(s=>s.classList.remove('running','done'));
+  const start=Date.now(),head=$('#headful').checked?'有头':'无头';let prev=0;
+  for(const x of LOG){await wait(Math.max(140,(x[0]-prev)/5));prev=x[0];
+    if(x[3]){const s=$(`.step[data-n="${x[3]}"]`);s&&s.classList.add('running');$('#busyText').textContent=`执行中 · 步骤 ${x[3]} / 8`}
+    $('#log').insertAdjacentHTML('beforeend',line([x[0],x[1],x[0]===0?`任务出队 · ${MODE[m.value]} 模式 · 执行机 10.3.71.42:3001`:x[2],x[3],x[4]],start+x[0]));
+    $('#log').scrollTop=$('#log').scrollHeight}
+  await wait(300);$$('.step').forEach(s=>{s.classList.remove('running');s.classList.add('done')});
+  running=false;document.body.classList.remove('running');setStatus('ok');
+  $('#lastMode').textContent=`${MODE[m.value]} · ${head}浏览器`;$('#lastMeta').textContent=`48.2s · ${new Date().toTimeString().slice(0,8)}`;
+  toast('执行完成：8 步全部通过（原型模拟，真实耗时约 48s）')}
+
+const ACT={run,save:()=>toast('已保存：测试步骤、YAML 脚本与执行方式（原型模拟）'),add:()=>toast('原型：在此新增一行步骤'),
+  std:()=>toast('原型：调用模型把步骤标准化为「每行一步」，动态内容自动打 [动态] 标记'),
+  gen:()=>{toast('原型：流式调用模型，由步骤生成 YAML');$('#yamlSeg [data-sub=src]').click();tab('yaml')},
+  copy:()=>toast('已复制到剪贴板'),copyLog:()=>toast('终端日志已复制'),dl:()=>toast('已下载 YAML 文件'),
+  login:()=>toast('原型：弹出「登录方式管理」弹窗（换绑 / 编辑 / 新建）'),cache:()=>toast('原型：弹出 Midscene 缓存弹窗'),
+  'tab:script':()=>tab('script')};
+
+document.addEventListener('click',e=>{
+  if(!e.target.closest('.menu-wrap')){$('#menu').classList.remove('on');$('#btnMore').setAttribute('aria-expanded','false')}
+  const tabBtn=e.target.closest('.pipe-tab');if(tabBtn)return tab(tabBtn.dataset.tab);
+  const sub=e.target.closest('#yamlSeg [data-sub]');if(sub){$$('#yamlSeg button').forEach(b=>b.classList.toggle('on',b===sub));
+    $('#yaml-form').hidden=sub.dataset.sub!=='form';$('#yaml-src').hidden=sub.dataset.sub!=='src';return}
+  if(e.target.closest('#btnMore')){const m=$('#menu');m.classList.toggle('on');$('#btnMore').setAttribute('aria-expanded',m.classList.contains('on'));return}
+  if(e.target.closest('#btnTextMode')){const on=$('#panel-steps').classList.toggle('text');e.target.textContent=on?'切换列表模式':'切换文本模式';return}
+  if(e.target.closest('#btnClear')){$('#log').innerHTML='';return}
+  const head=e.target.closest('[data-collapse]');if(head&&!e.target.closest('.icon-btn')){head.parentElement.classList.toggle('open');return}
+  const a=e.target.closest('[data-act]');if(a&&ACT[a.dataset.act])ACT[a.dataset.act]()});
+$('#headful').addEventListener('change',e=>{$('#envBrowser').textContent=e.target.checked?'Chromium · 有头':'Chromium · 无头'});
+tab('steps');icons();
+</script>
+</body>
+</html>

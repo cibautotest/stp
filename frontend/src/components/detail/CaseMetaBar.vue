@@ -1,0 +1,402 @@
+<template>
+  <header class="meta-bar">
+    <button class="back-btn" title="返回用例列表" @click="emit('back')">
+      <el-icon><ArrowLeft /></el-icon>
+    </button>
+
+    <div class="who">
+      <div class="name-row">
+        <el-input
+          v-if="editingName"
+          ref="nameInputRef"
+          v-model="nameDraft"
+          size="small"
+          class="name-input"
+          @blur="commitName"
+          @keydown.enter="commitName"
+          @keydown.esc="cancelName"
+        />
+        <h1 v-else class="case-name" title="点击修改用例名称" @click="startEditName">
+          {{ detail.name || '未命名用例' }}
+        </h1>
+      </div>
+
+      <div class="meta-row">
+        <span>项目 <b>{{ detail.project || '默认项目' }}</b></span>
+        <i class="sep" />
+        <span>创建 <b>{{ formatDateTime(detail.createdAt) }}</b></span>
+        <i class="sep" />
+        <span>最近执行</span>
+        <span class="exec-state" :class="statusClass">
+          <i class="dot" />
+          {{ statusText }}
+        </span>
+        <span class="exec-time">{{ formatDateTime(detail.executedAt) }}</span>
+        <el-tooltip :content="reportAvailable ? '查看最近执行报告' : '暂无执行报告'" placement="top">
+          <button class="eye-btn" :disabled="!reportAvailable" @click="emit('view-report')">
+            <el-icon><View /></el-icon>
+          </button>
+        </el-tooltip>
+        <i class="sep" />
+        <button
+          class="login-chip"
+          :class="{ disabled: loginDisabled }"
+          :title="loginDisabled ? '统一登录已禁用，登录由脚本自行完成（点击编辑）' : '编辑登录方式'"
+          @click="emit('edit-login')"
+        >
+          <i class="dot" :class="{ cached: loginCacheStatus === 'cached' }" />
+          {{ loginLabel }}
+        </button>
+        <i class="sep" />
+        <span class="mono id-text" :title="detail.id">{{ detail.id }}</span>
+        <button class="copy-btn" title="复制用例 ID" @click="copyId">⧉</button>
+      </div>
+    </div>
+
+    <div class="ops">
+      <el-select
+        :model-value="executionMode"
+        class="mode-select"
+        size="default"
+        @update:model-value="onModeChange"
+      >
+        <el-option label="自然语言执行" value="NLP" />
+        <el-option label="YAML 脚本执行" value="YAML" />
+        <el-option label="代码脚本执行" value="CODE" :disabled="!codeModeAvailable" />
+      </el-select>
+
+      <el-button type="primary" :loading="running" @click="emit('execute')">
+        {{ running ? '执行中' : '执行' }}
+      </el-button>
+      <el-tooltip content="查看测试地址、测试描述、脚本按当前环境替换占位符后的内容" placement="top" :show-after="300">
+        <el-button @click="emit('preview')">替换预览</el-button>
+      </el-tooltip>
+      <el-tooltip content="先核对环境、参数取值（可临时改参）再执行" placement="top" :show-after="300">
+        <el-button :disabled="running" @click="emit('confirm-execute')">确认执行</el-button>
+      </el-tooltip>
+      <el-button @click="emit('view-cache')">查看缓存</el-button>
+      <el-button :loading="saving" class="save-btn" @click="emit('save')">
+        保存
+        <i v-if="dirty" class="dirty" />
+      </el-button>
+    </div>
+
+    <div v-if="running" class="progress"><i /></div>
+  </header>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { ArrowLeft, View } from '@element-plus/icons-vue'
+import type { TestCase, CaseStatusType } from '@/types'
+import { formatDate } from '@/utils'
+
+/**
+ * 用例详情顶部元信息条
+ * - 身份：名称（内联编辑）、项目、创建时间、最近执行状态与时间、报告入口、登录方式、用例 ID
+ * - 操作：执行方式下拉、执行、查看缓存、保存
+ */
+const props = withDefaults(defineProps<{
+  detail: TestCase
+  loginLabel?: string
+  loginCacheStatus?: 'cached' | 'uncached' | ''
+  loginDisabled?: boolean
+  executionMode?: 'NLP' | 'YAML' | 'CODE'
+  codeModeAvailable?: boolean
+  running?: boolean
+  saving?: boolean
+  dirty?: boolean
+  reportAvailable?: boolean
+}>(), {
+  loginLabel: '免登录',
+  loginCacheStatus: '',
+  loginDisabled: false,
+  executionMode: 'NLP',
+  codeModeAvailable: false,
+  running: false,
+  saving: false,
+  dirty: false,
+  reportAvailable: false,
+})
+
+const emit = defineEmits<{
+  (e: 'back'): void
+  (e: 'save'): void
+  (e: 'execute'): void
+  (e: 'confirm-execute'): void
+  (e: 'preview'): void
+  (e: 'view-cache'): void
+  (e: 'view-report'): void
+  (e: 'edit-login'): void
+  (e: 'rename', name: string): void
+  (e: 'update:executionMode', mode: 'NLP' | 'YAML' | 'CODE'): void
+}>()
+
+const STATUS_TEXT: Record<CaseStatusType, string> = {
+  SUCCESS: '成功',
+  FAILED: '失败',
+  RUNNING: '执行中',
+  PENDING: '未执行',
+  UNKNOWN: '未知',
+}
+
+const statusText = computed(() => {
+  if (props.running) return '执行中'
+  return STATUS_TEXT[props.detail.status as CaseStatusType] || '未执行'
+})
+
+const statusClass = computed(() => {
+  if (props.running) return 'running'
+  const status = props.detail.status
+  if (status === 'SUCCESS') return 'success'
+  if (status === 'FAILED') return 'failed'
+  return 'idle'
+})
+
+const formatDateTime = (value?: string) => value ? formatDate(value, 'YYYY-MM-DD HH:mm') : '-'
+
+const onModeChange = (mode: unknown) => emit('update:executionMode', mode as 'NLP' | 'YAML' | 'CODE')
+
+// ── 名称内联编辑 ──
+const editingName = ref(false)
+const nameDraft = ref('')
+const nameInputRef = ref<{ focus: () => void }>()
+
+const startEditName = () => {
+  nameDraft.value = props.detail.name || ''
+  editingName.value = true
+  nextTick(() => nameInputRef.value?.focus())
+}
+
+const commitName = () => {
+  editingName.value = false
+  const next = nameDraft.value.trim()
+  if (!next || next === (props.detail.name || '')) return
+  emit('rename', next)
+}
+
+const cancelName = () => {
+  editingName.value = false
+  nameDraft.value = props.detail.name || ''
+}
+
+const copyId = async () => {
+  if (!props.detail.id) return
+  try {
+    await navigator.clipboard.writeText(props.detail.id)
+    ElMessage.success('用例 ID 已复制')
+  } catch {
+    ElMessage.warning('复制失败，请手动选择')
+  }
+}
+</script>
+
+<style scoped lang="scss">
+.meta-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 1px 26px 0;
+  height: 66px;
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: saturate(180%) blur(14px);
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.back-btn {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #fff;
+  color: #64748b;
+  cursor: pointer;
+  transition: 0.16s ease;
+
+  &:hover { border-color: #cbd5e1; color: #0f172a; }
+}
+
+.who { flex: 1; min-width: 0; }
+
+.name-row { display: flex; align-items: center; gap: 9px; }
+
+.case-name {
+  margin: 0;
+  padding: 1px 6px;
+  margin-left: -6px;
+  font-size: 17.5px;
+  font-weight: 600;
+  letter-spacing: -0.35px;
+  line-height: 1.35;
+  border-radius: 5px;
+  cursor: text;
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: 0.16s;
+
+  &:hover { background: #f8fafc; }
+}
+
+.name-input { width: 320px; }
+
+.meta-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+
+  b { font-weight: 500; color: #334155; }
+
+  .sep {
+    width: 1px;
+    height: 9px;
+    background: #e2e8f0;
+  }
+
+  .mono {
+    font-family: Consolas, 'Courier New', monospace;
+    letter-spacing: -0.2px;
+  }
+
+  .id-text {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.exec-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+  color: #059669;
+
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  &.running { color: #d97706; .dot { animation: pulse 1.4s ease-in-out infinite; } }
+  &.failed { color: #dc2626; }
+  &.idle { color: #94a3b8; }
+}
+
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+.exec-time {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.eye-btn,
+.copy-btn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  transition: 0.15s ease;
+
+  &:hover:not(:disabled) { color: #2563eb; background: #eff6ff; border-color: #bfdbfe; }
+  &:disabled { cursor: not-allowed; opacity: 0.45; }
+}
+
+.copy-btn { font-size: 11px; }
+
+.login-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  padding: 0 7px;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  background: #fff;
+  font-size: 11px;
+  color: #475467;
+  cursor: pointer;
+  transition: 0.15s ease;
+
+  &:hover { border-color: #bfdbfe; color: #2563eb; background: #eff6ff; }
+
+  .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #cbd5e1;
+    &.cached { background: #059669; }
+  }
+
+  /* 统一登录被禁用：整体降饱和，避免误以为仍会代登录 */
+  &.disabled {
+    color: #94a3b8;
+    background: #f8fafc;
+    border-style: dashed;
+
+    &:hover { border-color: #cbd5e1; color: #64748b; background: #f8fafc; }
+  }
+}
+
+.ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.mode-select { width: 148px; }
+
+.save-btn { position: relative; }
+
+.dirty {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #d97706;
+}
+
+.progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+
+  i {
+    display: block;
+    height: 100%;
+    width: 40%;
+    background: linear-gradient(90deg, #3b82f6, #22d3ee);
+    animation: slide 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(280%); }
+}
+
+@media (max-width: 1180px) {
+  .meta-row .mono,
+  .meta-row .sep:last-of-type { display: none; }
+}
+</style>
