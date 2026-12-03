@@ -1,4 +1,9 @@
-## ADDED Requirements
+# self-service-registration Specification
+
+## Purpose
+TBD - created by archiving change public-user-registration. Update Purpose after archive.
+
+## Requirements
 
 ### Requirement: 登录页自助创建用户
 
@@ -65,5 +70,8 @@
 
 ### Requirement: 注册成功后的登录引导
 
+注册成功后前端 SHALL 引导用户使用新账号登录。
+
+#### Scenario: 注册成功后引导登录
 - **WHEN** 注册接口返回成功
 - **THEN** 前端 SHALL 提示「创建成功，请使用新账号登录」、关闭弹窗并把用户名回填到登录表单

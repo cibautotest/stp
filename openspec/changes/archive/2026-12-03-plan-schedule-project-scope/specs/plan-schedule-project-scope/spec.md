@@ -2,7 +2,7 @@
 
 约束「测试计划」「定时任务」两个页面只能操作全局当前项目下的数据，取消页面级项目筛选，避免双重项目上下文与跨项目误建。
 
-## MODIFIED Requirements
+## ADDED Requirements
 
 ### Requirement: 测试计划与定时任务的项目作用域
 

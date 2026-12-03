@@ -96,8 +96,6 @@ CODE 执行中元素定位失败（selector 链全部超时/未命中）时，�
 - **WHEN** 上传到达时 `script_status = 'STALE'` 且当前内容哈希与下发时不一致（执行期间 NLP/YAML 又被修改），或无法判定（无 executionId / 记录缺失 / 旧记录无哈希）
 - **THEN** 平台拒绝覆盖（409），保留 STALE 状态
 
-## MODIFIED Requirements
-
 ### Requirement: 用例执行模式枚举
 
 `execution_mode` 合法值 SHALL 从 `NLP|YAML` 扩展为 `NLP|YAML|CODE`，全链路（Java 校验、zod/OpenAPI、前端类型、worker 分发）同步生效。
