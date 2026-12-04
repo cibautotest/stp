@@ -561,37 +561,44 @@ function formatExecTime(dateStr: string): string {
 </script>
 
 <style lang="scss" scoped>
+// 卡片统一为 1px 边框、无阴影；颜色全部引用设计变量
 .plans-view {
   .toolbar {
-    display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;
-    background: #fff; padding: 16px 20px; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;
+    background: var(--color-bg-card); padding: 16px 20px; border: 1px solid var(--color-border-lighter);
+    border-radius: var(--border-radius-large);
     .toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 12px; }
-    .project-scope { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: #303133; }
+    .project-scope {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: var(--color-text-primary);
+      .el-icon { color: var(--color-text-secondary); }
+    }
   }
   .plans-list {
     .project-group {
-      margin-bottom: 20px;
+      margin-bottom: 16px; border: 1px solid var(--color-border-lighter); border-radius: var(--border-radius-large); overflow: hidden; background: var(--color-bg-card);
       .project-group-title {
         display: flex; align-items: center; gap: 8px;
-        padding: 12px 16px; background: var(--el-color-primary-light-9);
-        border-radius: 8px 8px 0 0; font-weight: 600; color: #303133;
-        .el-icon { color: var(--el-color-primary); font-size: 18px; }
+        padding: 12px 16px; background: var(--color-bg-page);
+        font-weight: 600; color: var(--color-text-primary);
+        .el-icon { color: var(--color-text-secondary); font-size: 18px; }
       }
       .plan-collapse {
-        border-radius: 0 0 8px 8px;
+        --el-collapse-border-color: transparent;
         :deep(.el-collapse-item__header) {
-          background: #fff; padding: 8px 16px; border-bottom: 1px solid #ebeef5;
+          background: var(--color-bg-card); padding: 8px 16px; border-bottom: 1px solid var(--color-border-lighter);
+          line-height: 28px; height: auto; min-height: 44px;
+          &:hover { background: var(--color-bg-hover); }
         }
         :deep(.el-collapse-item__wrap) { border: none; }
-        :deep(.el-collapse-item__content) { padding: 12px 16px; background: #fafafa; }
+        :deep(.el-collapse-item__content) { padding: 12px 16px; background: var(--el-fill-color-lighter); }
         .plan-item:last-child :deep(.el-collapse-item__header) { border-bottom: none; }
       }
       .plan-header {
-        display: flex; align-items: center; justify-content: space-between; width: 100%; padding-right: 12px;
-        .plan-info { display: flex; align-items: center; gap: 8px;
-          .plan-icon { color: #67c23a; font-size: 16px; }
-          .plan-name { font-weight: 500; color: #303133; }
-          .execution-time { font-size: 11px; color: #909399; margin-left: 4px; }
+        display: flex; align-items: center; justify-content: space-between; width: 100%; min-width: 0; padding-right: 12px;
+        .plan-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0;
+          .plan-icon { color: var(--color-text-secondary); font-size: 16px; }
+          .plan-name { font-weight: 500; color: var(--color-text-primary); }
+          .execution-time { font-size: 12px; color: var(--color-text-secondary); margin-left: 4px; }
         }
         .plan-actions { display: flex; gap: 4px; }
       }
@@ -601,8 +608,8 @@ function formatExecTime(dateStr: string): string {
     }
   }
   .full-width { width: 100%; }
-  .project-fixed { font-size: 14px; color: #303133; }
-  .dialog-subtitle { margin: 0 0 12px; color: #606266; }
+  .project-fixed { font-size: 14px; color: var(--color-text-primary); }
+  .dialog-subtitle { margin: 0 0 12px; color: var(--color-text-regular); }
 }
 .plan-case-transfer {
   width: 100%;
@@ -615,21 +622,21 @@ function formatExecTime(dateStr: string): string {
 .add-cases-dialog {
   .dialog-header {
     display: flex; align-items: center; gap: 12px; margin-bottom: 16px;
-    font-size: 14px; color: #606266;
+    font-size: 14px; color: var(--color-text-regular);
   }
   .cases-selector {
     display: flex; gap: 16px; min-height: 360px;
     .selector-panel {
-      flex: 1; border: 1px solid #e4e7ed; border-radius: 8px;
+      flex: 1; min-width: 0; border: 1px solid var(--color-border-light); border-radius: var(--border-radius-base);
       overflow: hidden; display: flex; flex-direction: column;
-      &.left-panel { background: #fafbfc; }
-      &.right-panel { background: #f0f9eb; border-color: #b7eb8f; }
+      &.left-panel { background: var(--color-bg-card); }
+      &.right-panel { background: var(--el-color-success-light-9); border-color: var(--el-color-success-light-7); }
       .panel-head {
         display: flex; align-items: center; justify-content: space-between;
-        padding: 10px 14px; border-bottom: 1px solid #e4e7ed;
-        background: #fff;
-        .panel-title { font-size: 13px; font-weight: 600; color: #303133; }
-        .panel-count { font-size: 12px; color: #67c23a; font-weight: 600; }
+        padding: 10px 14px; border-bottom: 1px solid var(--color-border-lighter);
+        background: var(--color-bg-card);
+        .panel-title { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
+        .panel-count { font-size: 12px; color: var(--el-color-success); font-weight: 600; }
         .panel-search { width: 160px; }
       }
       .panel-body {
@@ -637,13 +644,13 @@ function formatExecTime(dateStr: string): string {
         .case-item {
           display: flex; align-items: center; gap: 8px; padding: 8px 12px;
           border-radius: 6px; cursor: pointer; transition: background .15s;
-          font-size: 13px; color: #303133;
-          &:hover { background: rgba(64,158,255,.08); }
+          font-size: 13px; color: var(--color-text-primary);
+          &:hover { background: var(--color-bg-hover); }
           &.selected { background: var(--el-color-primary-light-9); }
-          .case-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .case-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
           &.selected-item {
-            cursor: default; background: #f0f9eb;
-            .case-label { color: #303133; }
+            cursor: default; background: var(--el-color-success-light-8);
+            .case-label { color: var(--color-text-primary); }
           }
         }
       }

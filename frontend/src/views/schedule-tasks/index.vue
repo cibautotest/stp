@@ -14,7 +14,7 @@
 
     <div class="table-card">
       <el-table :data="tasks" v-loading="loading" stripe empty-text="暂无定时任务，点击右上角新建">
-        <el-table-column label="任务名称" min-width="200">
+        <el-table-column label="任务名称" min-width="170">
           <template #default="{ row }">
             <div class="task-cell">
               <span class="task-name">{{ row.name }}</span>
@@ -25,7 +25,7 @@
             <div v-if="row.description" class="task-desc">{{ row.description }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="执行对象" min-width="160">
+        <el-table-column label="执行对象" min-width="110">
           <template #default="{ row }">
             <el-link v-if="row.targetType === 'PLAN'" type="primary" @click="router.push('/plans')">
               {{ row.planName || row.planId }}
@@ -35,24 +35,24 @@
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column label="周期" min-width="150">
+        <el-table-column label="周期" min-width="120">
           <template #default="{ row }">
             <el-tooltip :content="row.cronExpression" placement="top">
               <span>{{ row.cronDescription || row.cronExpression }}</span>
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column label="环境" width="120">
+        <el-table-column label="环境" width="100">
           <template #default="{ row }">
             <span>{{ row.environmentName || '跟随用例' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="启用" width="80" align="center">
+        <el-table-column label="启用" width="70" align="center">
           <template #default="{ row }">
             <el-switch :model-value="row.enabled" @change="handleToggle(row, $event)" />
           </template>
         </el-table-column>
-        <el-table-column label="上次执行" min-width="180">
+        <el-table-column label="上次执行" min-width="150">
           <template #default="{ row }">
             <div v-if="row.lastRunAt" class="last-run">
               <el-tag size="small" :type="statusTagType(row.lastRunStatus)">{{ statusLabel(row.lastRunStatus) }}</el-tag>
@@ -62,13 +62,13 @@
             <div v-if="row.lastError" class="error-hint" :title="row.lastError">{{ row.lastError }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="下次执行" min-width="150">
+        <el-table-column label="下次执行" min-width="130">
           <template #default="{ row }">
             <span v-if="row.nextFireTimes && row.nextFireTimes.length">{{ formatTime(row.nextFireTimes[0]) }}</span>
             <span v-else class="muted">—</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="240" align="center" fixed="right">
+        <el-table-column label="操作" width="272" align="center" fixed="right">
           <template #default="{ row }">
             <el-button text size="small" type="success" @click="handleRunNow(row)">立即执行</el-button>
             <el-button text size="small" @click="showHistory(row)">历史</el-button>
@@ -658,42 +658,47 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+// 卡片统一为 1px 边框、无阴影；颜色全部引用设计变量
 .schedule-view {
   .toolbar {
-    display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;
-    background: #fff; padding: 16px 20px; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;
+    background: var(--color-bg-card); padding: 16px 20px; border: 1px solid var(--color-border-lighter);
+    border-radius: var(--border-radius-large);
     .toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 12px; }
-    .project-scope { font-size: 14px; font-weight: 500; color: #303133; }
+    .project-scope {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: var(--color-text-primary);
+      .el-icon { color: var(--color-text-secondary); }
+    }
   }
   .table-card {
-    background: #fff; border-radius: 8px; padding: 8px 4px;
-    box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    background: var(--color-bg-card); border: 1px solid var(--color-border-lighter);
+    border-radius: var(--border-radius-large); padding: 8px 4px;
   }
   .task-cell { display: flex; align-items: center; gap: 8px; }
-  .task-name { font-weight: 500; color: #303133; }
-  .task-desc { font-size: 12px; color: #909399; margin-top: 2px; }
-  .last-run { display: flex; align-items: center; gap: 6px; .time { font-size: 12px; color: #606266; } }
+  .task-name { font-weight: 500; color: var(--color-text-primary); }
+  .task-desc { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+  .last-run { display: flex; align-items: center; gap: 6px; .time { font-size: 12px; color: var(--color-text-regular); } }
   .error-hint {
-    margin-top: 2px; font-size: 12px; color: #f56c6c;
+    margin-top: 2px; font-size: 12px; color: var(--el-color-danger);
     max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .muted { color: #c0c4cc; }
+  .muted { color: var(--color-text-placeholder); }
   .full-width { width: 100%; }
-  .project-fixed { font-size: 14px; color: #303133; }
-  .form-hint { font-size: 12px; color: #909399; margin-top: 4px; &.inline { margin-left: 8px; margin-top: 0; } }
+  .project-fixed { font-size: 14px; color: var(--color-text-primary); }
+  .form-hint { font-size: 12px; color: var(--color-text-secondary); margin-top: 4px; &.inline { margin-left: 8px; margin-top: 0; } }
   .case-picker {
     width: 100%;
     :deep(.el-transfer) { display: flex; align-items: center; justify-content: center; gap: 4px; }
     :deep(.el-transfer-panel) { width: 300px; }
     :deep(.el-transfer__buttons) { padding: 0 12px; flex: 0 0 auto; }
     .order-panel {
-      margin-top: 10px; border: 1px dashed #dcdfe6; border-radius: 8px; padding: 8px 12px;
+      margin-top: 10px; border: 1px dashed var(--color-border-base); border-radius: var(--border-radius-base); padding: 8px 12px;
       max-height: 160px; overflow-y: auto;
-      .order-head { font-size: 12px; color: #909399; margin-bottom: 4px; }
+      .order-head { font-size: 12px; color: var(--color-text-secondary); margin-bottom: 4px; }
       .order-item {
-        display: flex; align-items: center; gap: 8px; font-size: 13px; color: #303133;
-        .order-index { width: 18px; color: #909399; }
-        .order-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-primary);
+        .order-index { width: 18px; color: var(--color-text-secondary); }
+        .order-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       }
     }
   }
@@ -704,22 +709,26 @@ onMounted(() => {
     .time-picker { width: 140px; }
     .weekday-select { width: 260px; }
     .month-day { width: 110px; }
-    .cron-suffix { color: #606266; }
+    .cron-suffix { color: var(--color-text-regular); }
     .cron-custom { width: 320px; }
     .cron-preview { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-    .cron-raw { font-family: Consolas, Monaco, monospace; font-size: 12px; color: #606266; background: #f5f7fa; padding: 2px 8px; border-radius: 4px; }
+    .cron-raw {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 12px; color: var(--color-text-regular); background: var(--color-bg-hover);
+      padding: 2px 8px; border-radius: var(--border-radius-small);
+    }
     .cron-next {
-      margin-top: 6px; font-size: 12px; color: #909399;
-      .next-label { color: #909399; }
-      .next-item { margin-right: 12px; color: #606266; }
+      margin-top: 6px; font-size: 12px; color: var(--color-text-secondary);
+      .next-label { color: var(--color-text-secondary); }
+      .next-item { margin-right: 12px; color: var(--color-text-regular); }
     }
   }
   .run-errors {
     margin-top: 12px;
-    .run-error-item { font-size: 12px; color: #f56c6c; line-height: 1.8; }
-    .run-error-time { color: #909399; margin-right: 8px; }
+    .run-error-item { font-size: 12px; color: var(--el-color-danger); line-height: 1.8; }
+    .run-error-time { color: var(--color-text-secondary); margin-right: 8px; }
   }
-  .ok { color: #67c23a; }
-  .fail { color: #f56c6c; }
+  .ok { color: var(--el-color-success); }
+  .fail { color: var(--el-color-danger); }
 }
 </style>
