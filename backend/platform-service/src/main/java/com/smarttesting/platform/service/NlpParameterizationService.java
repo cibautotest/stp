@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -44,11 +45,12 @@ public class NlpParameterizationService {
             "例如 贷款[0].主贷人.姓名 表示\"第 1 笔贷款的贷款人姓名\"。部分变量带当前值。\n" +
             "你的任务是把文本中\"写死的数据\"对应到变量路径，输出路径与原文片段的映射。\n" +
             "规则：\n" +
-            "1. 只输出 JSON，不要任何解释。格式：{\"mappings\":[{\"variable\":\"变量路径\",\"text\":\"原文片段\"}],\"disambiguate\":[{\"text\":\"原文片段\",\"variable\":\"变量路径\"}]}\n" +
+            "1. 只输出 JSON，不要任何解释。格式：{\"mappings\":[{\"variable\":\"变量路径\",\"text\":\"原文片段\",\"also\":[\"其它可能的变量\"]}],\"disambiguate\":[{\"text\":\"原文片段\",\"variable\":\"变量路径\",\"also\":[\"其它可能的变量\"]}]}\n" +
             "2. mappings 用于语义对应：文本中没有出现变量值、但某个描述性短语明显指代某个变量时（如\"测试环境地址\"→baseUrl、\"管理员账号\"→adminUser、\"主贷人姓名\"→贷款[0].主贷人.姓名），text 必须是原文中逐字连续存在的片段，不要包含动词等无关文字；没有这类对应就返回空数组。" +
+            "variable 是可能性最高的变量；如果还有其它说得通的变量，按可能性从高到低放进 also 数组（最多 3 个，没有就不写）。" +
             "注意：输入框/控件的名称或字段标签（如\"账号输入框\"、\"客户姓名框\"、\"输入账号 xxx\"里的\"账号\"）不是数据本身，禁止映射；同一步骤里已经写了具体值的地方，不要再把该步骤的标签映射成变量。\n" +
             "3. 变量清单中的数组只列出了第 1 组元素（下标 0），数组各元素结构相同；若文本指代的是第 2 组数据，请按同样结构输出下标为 1 的路径（如 贷款[1].贷款编号）。\n" +
-            "4. disambiguate 用于同值多变量：ambiguous 列表中每段文字对应多个候选变量，请根据上下文与路径语义选出最贴切的一个；拿不准就不要输出该项。\n" +
+            "4. disambiguate 用于同值多变量：ambiguous 列表中每段文字对应多个候选变量，请根据上下文与路径语义选出最贴切的一个，其次说得通的按可能性从高到低放进 also；拿不准就不要输出该项。\n" +
             "5. 禁止改写、翻译、补充文本中的任何其它内容；禁止输出与变量清单结构不同的路径。";
 
     @Resource
@@ -83,7 +85,57 @@ public class NlpParameterizationService {
         private String value;
         /** disambiguate 时的全部候选变量 */
         private List<String> candidates;
+        /** 模型给出的其它可能变量，按可能性从高到低（最多 3 个） */
+        private List<String> alternatives;
+        /** 当前变量是否由模型选出（false = 规则兜底） */
+        private boolean aiDecided;
         private List<Occurrence> occurrences = new ArrayList<>();
+    }
+
+    /** 按可能性排序后的一个候选变量 */
+    @Data
+    public static class RankedOption {
+        private String variable;
+        /** 变量当前值 */
+        private String value;
+        /** exact（值逐字匹配）/ ai（模型判断）/ rule（规则兜底） */
+        private String source;
+    }
+
+    /**
+     * 把候选项展开成"按可能性从高到低"的候选列表：当前使用的变量排第一；
+     * 模型给出的其它可能跟上；同值多变量里剩下的按路径浅 → 字典序。
+     */
+    public static List<RankedOption> rankOptions(Item item, Map<String, String> vars) {
+        List<RankedOption> out = new ArrayList<>();
+        if (item == null || item.getVariable() == null) return out;
+        String top = item.getVariable().trim();
+        boolean exact = KIND_EXACT.equals(item.getKind());
+        out.add(option(top, vars, exact ? "exact" : item.isAiDecided() ? "ai" : "rule"));
+        Set<String> seen = new LinkedHashSet<>();
+        seen.add(top);
+        if (!exact && item.getAlternatives() != null) {
+            for (String alt : item.getAlternatives()) {
+                if (alt != null && seen.add(alt.trim())) out.add(option(alt.trim(), vars, "ai"));
+            }
+        }
+        if (item.getCandidates() != null && item.getCandidates().size() > 1) {
+            List<String> rest = new ArrayList<>();
+            for (String c : item.getCandidates()) {
+                if (c != null && seen.add(c.trim())) rest.add(c.trim());
+            }
+            rest.sort(Comparator.comparingInt(NlpParameterizationService::depthOf).thenComparing(Comparator.naturalOrder()));
+            for (String c : rest) out.add(option(c, vars, "rule"));
+        }
+        return out;
+    }
+
+    private static RankedOption option(String variable, Map<String, String> vars, String source) {
+        RankedOption o = new RankedOption();
+        o.setVariable(variable);
+        o.setValue(vars == null ? null : vars.get(variable));
+        o.setSource(source);
+        return o;
     }
 
     @Data
@@ -490,6 +542,9 @@ public class NlpParameterizationService {
                 item.setKind(KIND_SEMANTIC);
                 item.setText(text);
                 item.setValue(vars.get(variable));
+                item.setAiDecided(true);
+                List<String> alternatives = validAlternatives(o.get("also"), variable, patterns);
+                if (!alternatives.isEmpty()) item.setAlternatives(alternatives);
                 for (int[] r : accepted) {
                     taken.add(r);
                     item.getOccurrences().add(occurrence(nlp, r[0], r[1], indexOf(nlp, text, false, r[0]), variable));
@@ -517,6 +572,12 @@ public class NlpParameterizationService {
                             && item.getCandidates() != null && item.getCandidates().contains(variable)) {
                         item.setVariable(variable);
                         item.setId(variable + "|" + text);
+                        item.setAiDecided(true);
+                        List<String> alternatives = new ArrayList<>();
+                        for (String alt : validAlternatives(o.get("also"), variable, patterns)) {
+                            if (item.getCandidates().contains(alt) && !alternatives.contains(alt)) alternatives.add(alt);
+                        }
+                        item.setAlternatives(alternatives);
                         applied = true;
                     }
                 }
@@ -533,6 +594,20 @@ public class NlpParameterizationService {
         v.setVariable(variable);
         v.setText(text);
         return v;
+    }
+
+    /** 模型给的"其它可能变量"：只保留存在、且不与首选重复的，保持模型给出的顺序 */
+    private static List<String> validAlternatives(Object raw, String chosen, List<String> patterns) {
+        List<String> out = new ArrayList<>();
+        if (!(raw instanceof JSONArray)) return out;
+        JSONArray arr = (JSONArray) raw;
+        for (int i = 0; i < arr.size() && out.size() < 3; i++) {
+            String alt = trimOrNull(arr.getStr(i));
+            if (alt == null || alt.equals(chosen) || out.contains(alt)) continue;
+            if (VariablePath.invalidReason(alt) != null || !VariablePath.matchesPattern(alt, patterns)) continue;
+            out.add(alt);
+        }
+        return out;
     }
 
     private static JSONObject parseJsonObject(String raw) {

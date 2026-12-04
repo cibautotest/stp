@@ -26,6 +26,30 @@ export interface NlpOptimizeStep {
   segments?: NlpOptimizeSegment[]
 }
 
+/** 推测替换的一个候选变量（按可能性排序，第一个是当前使用的） */
+export interface NlpOptimizeOption {
+  variable: string
+  /** 变量在所选环境里的当前值 */
+  value?: string | null
+  /** exact（值逐字匹配）/ ai（模型判断）/ rule（规则兜底）/ custom（用户自定义，仅前端） */
+  source?: 'exact' | 'ai' | 'rule' | 'custom'
+}
+
+/** 一处推测出来的参数替换；用户可点击换成其它候选或自定义变量 */
+export interface NlpOptimizeCandidate {
+  id: string
+  /** ambiguous（多个变量同值）/ semantic（按语义推测） */
+  kind: 'ambiguous' | 'semantic'
+  /** 被替换的原文片段 */
+  text: string
+  /** 当前使用的变量 */
+  variable: string
+  /** 按可能性从高到低的候选 */
+  options: NlpOptimizeOption[]
+  /** 用户已确认（前端状态） */
+  confirmed?: boolean
+}
+
 export interface NlpOptimizeResult {
   /** full：步骤优化 + 参数化；rewrite：仅步骤优化 */
   mode: NlpOptimizeMode
@@ -37,8 +61,12 @@ export interface NlpOptimizeResult {
   parameters: string[]
   /** full 模式下已自动替换为 ${变量} 的变量名 */
   appliedParameters: string[]
-  /** 需要人工判断是否参数化的建议 */
+  /** 需要人工判断是否参数化的建议（仅限优化后文本里已找不到片段、没能替换的项） */
   suggestions: string[]
+  /** 按推测直接替换的变量（非精确匹配），对应步骤标为待确认 */
+  guessedParameters?: string[]
+  /** 推测替换的候选：当前变量 + 按可能性排序的其它候选 */
+  candidates?: NlpOptimizeCandidate[]
   warnings: string[]
   summary: string
 }

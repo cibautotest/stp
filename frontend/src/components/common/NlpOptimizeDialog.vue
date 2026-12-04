@@ -26,8 +26,8 @@
         <span class="result-title">优化后的步骤</span>
         <span class="result-summary">{{ meta.summary || `${steps.length} 步` }}</span>
       </div>
-      <StepBubbles v-model="steps" />
-      <OptimizeNotes :result="meta" :steps="steps" />
+      <StepBubbles v-model="steps" :picker="pick.picker" />
+      <OptimizeNotes :result="meta" :steps="steps" :guessed="pick.guessedNames.value" />
     </template>
 
     <el-empty v-else :image-size="60" description="本次没有拿到优化结果">
@@ -49,6 +49,7 @@ import StepBubbles from './StepBubbles.vue'
 import OptimizeNotes from './OptimizeNotes.vue'
 import { optimizeNlp, type NlpOptimizeResult } from '@/api/nlp'
 import { resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
+import { useParameterCandidates } from '@/composables/useParameterCandidates'
 
 /**
  * AI 优化弹窗：打开即调用统一 NLP 优化服务（full 模式），结果以可编辑的步骤气泡展示，
@@ -70,8 +71,10 @@ const emit = defineEmits<{
 
 const optimizing = ref(false)
 const elapsed = ref(0)
-const meta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'suggestions' | 'warnings' | 'summary'> | null>(null)
+const meta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'summary'> | null>(null)
 const steps = ref<BubbleStep[]>([])
+/** 推测参数的候选：最可能的结果已直接替换，用户可点击换成其它候选或自定义 */
+const pick = useParameterCandidates(steps)
 let timer: number | null = null
 /** 每次打开 +1；弹窗关闭后返回的结果因序号对不上而被丢弃 */
 let seq = 0
@@ -87,6 +90,7 @@ const reset = () => {
   elapsed.value = 0
   meta.value = null
   steps.value = []
+  pick.reset(null)
 }
 
 const run = async () => {
@@ -101,8 +105,10 @@ const run = async () => {
     const result = await optimizeNlp({ nlp, projectId: props.projectId || null, environmentId: props.environmentId || null, mode: 'full' })
     if (mine !== seq) return
     steps.value = resultToSteps(result)
+    pick.reset(result.candidates)
     meta.value = {
       appliedParameters: result.appliedParameters || [],
+      guessedParameters: result.guessedParameters || [],
       suggestions: result.suggestions || [],
       warnings: result.warnings || [],
       summary: result.summary || '',

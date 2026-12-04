@@ -15,6 +15,7 @@ import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +27,7 @@ import java.util.regex.Pattern;
  * 设计要点（openspec/changes/nlp-optimize-service/design.md）：
  * - 步骤改写交给模型；参数化、{@code ${}} 占位符保护、【动态】标记由程序层保证
  * - 占位符丢失 / 空指令 / 漏步 → 该原始步骤回退为原文并标记 manual_review，不影响其他步骤
- * - full 模式只自动应用参数化的精确匹配；语义推断的候选仅作为建议
+ * - full 模式：精确匹配直接替换；同值多变量 / 语义推测把最可能的结果直接替换并标为待确认，候选按可能性排序返回
  * - 模型不可用或输出不可解析 → 抛异常，不做"未优化内容当成功"的降级
  */
 @Slf4j
@@ -152,14 +153,14 @@ public class NlpOptimizeService {
         result.setSteps(steps);
         result.setNlp(joinInstructions(steps));
         if (MODE_FULL.equals(m) && !vars.isEmpty()) {
-            applyExactParameterization(result, vars);
+            applyParameterization(result, vars);
         }
         fillDerivedFields(result);
-        log.info("[NlpOptimize] mode={}, steps={}, needsConfirmation={}, manualReview={}, applied={}, costMs={}",
+        log.info("[NlpOptimize] mode={}, steps={}, needsConfirmation={}, manualReview={}, applied={}, guessed={}, costMs={}",
                 m, result.getSteps().size(),
                 result.getSteps().stream().filter(s -> NlpOptimizeResult.STATUS_NEEDS_CONFIRMATION.equals(s.getStatus())).count(),
                 result.getSteps().stream().filter(s -> NlpOptimizeResult.STATUS_MANUAL_REVIEW.equals(s.getStatus())).count(),
-                result.getAppliedParameters().size(), (System.nanoTime() - startedAt) / 1_000_000);
+                result.getAppliedParameters().size(), result.getGuessedParameters().size(), (System.nanoTime() - startedAt) / 1_000_000);
         return result;
     }
 
@@ -277,22 +278,39 @@ public class NlpOptimizeService {
 
     // ── 参数化（full 模式） ──
 
-    private void applyExactParameterization(NlpOptimizeResult result, Map<String, String> vars) {
+    /**
+     * full 模式的参数化。精确匹配（值逐字等于某个变量）是可信的，直接替换；
+     * 同值多变量 / 语义推测的项把最可能的结果直接替换掉并标为待确认，同时把按可能性排序的候选返回给前端，
+     * 用户点一下即可换成其它候选或自定义变量。文本里已找不到的项只能作为文字建议。
+     */
+    private void applyParameterization(NlpOptimizeResult result, Map<String, String> vars) {
         String nlp = result.getNlp();
         NlpParameterizationService.Proposal proposal = parameterizationService.propose(nlp, vars);
         List<ParameterizeSelection> selections = new ArrayList<>();
+        // 推测项按变量合并：同一变量的多处替换，用户切换时一起换
+        Map<String, NlpOptimizeResult.Candidate> guessed = new LinkedHashMap<>();
         for (NlpParameterizationService.Item item : proposal.getItems()) {
             if (item == null || item.getVariable() == null || item.getText() == null) continue;
-            boolean exact = "exact".equals(item.getKind()) && item.getOccurrences() != null && !item.getOccurrences().isEmpty();
-            if (!exact) {
+            boolean hasOccurrence = item.getOccurrences() != null && !item.getOccurrences().isEmpty();
+            boolean exact = "exact".equals(item.getKind()) && hasOccurrence;
+            if (!hasOccurrence) {
                 result.getSuggestions().add("「" + item.getText() + "」可能与环境变量 " + item.getVariable() + " 相关，是否参数化请人工确认");
                 continue;
+            }
+            if (!exact) {
+                NlpOptimizeResult.Candidate candidate = new NlpOptimizeResult.Candidate();
+                candidate.setId(item.getVariable() + "|" + item.getText());
+                candidate.setKind("disambiguate".equals(item.getKind()) ? "ambiguous" : "semantic");
+                candidate.setText(item.getText());
+                candidate.setVariable(item.getVariable());
+                candidate.setOptions(optionsOf(item, vars));
+                guessed.putIfAbsent(item.getVariable(), candidate);
             }
             List<Integer> indexes = new ArrayList<>();
             for (NlpParameterizationService.Occurrence occ : item.getOccurrences()) {
                 indexes.add(occ.getIndex());
             }
-            selections.add(new ParameterizeSelection(item.getVariable(), item.getText(), "exact", indexes));
+            selections.add(new ParameterizeSelection(item.getVariable(), item.getText(), item.getKind(), indexes));
         }
         if (selections.isEmpty()) return;
 
@@ -300,6 +318,9 @@ public class NlpOptimizeService {
         List<String> lines = splitLines(applied == null ? null : applied.getNlp());
         if (lines.size() != result.getSteps().size()) {
             result.getWarnings().add("参数化导致步骤行数变化，已放弃本次自动替换");
+            for (NlpOptimizeResult.Candidate c : guessed.values()) {
+                result.getSuggestions().add("「" + c.getText() + "」可能与环境变量 " + c.getVariable() + " 相关，是否参数化请人工确认");
+            }
             return;
         }
         for (int i = 0; i < lines.size(); i++) {
@@ -307,10 +328,34 @@ public class NlpOptimizeService {
         }
         result.setNlp(joinInstructions(result.getSteps()));
         for (ParameterizeSelection sel : selections) {
-            if (!result.getAppliedParameters().contains(sel.getVariable())) {
-                result.getAppliedParameters().add(sel.getVariable());
+            List<String> target = "exact".equals(sel.getKind()) ? result.getAppliedParameters() : result.getGuessedParameters();
+            if (!target.contains(sel.getVariable())) {
+                target.add(sel.getVariable());
             }
         }
+        result.getCandidates().addAll(guessed.values());
+        for (Step step : result.getSteps()) {
+            for (String name : PlaceholderScanner.names(step.getInstruction())) {
+                if (!guessed.containsKey(name)) continue;
+                if (!NlpOptimizeResult.STATUS_MANUAL_REVIEW.equals(step.getStatus())) {
+                    step.setStatus(NlpOptimizeResult.STATUS_NEEDS_CONFIRMATION);
+                }
+                step.getIssues().add("参数 ${" + name + "} 是推测结果，点击可更换");
+            }
+        }
+    }
+
+    /** 参数化服务排好序的候选 → 返回给前端的候选（变量名 + 当前值 + 来源） */
+    private static List<NlpOptimizeResult.Option> optionsOf(NlpParameterizationService.Item item, Map<String, String> vars) {
+        List<NlpOptimizeResult.Option> out = new ArrayList<>();
+        for (NlpParameterizationService.RankedOption ranked : NlpParameterizationService.rankOptions(item, vars)) {
+            NlpOptimizeResult.Option option = new NlpOptimizeResult.Option();
+            option.setVariable(ranked.getVariable());
+            option.setValue(ranked.getValue());
+            option.setSource(ranked.getSource());
+            out.add(option);
+        }
+        return out;
     }
 
     // ── 派生字段 ──
@@ -331,6 +376,7 @@ public class NlpOptimizeService {
         if (needsConfirmation > 0) summary.append("，").append(needsConfirmation).append(" 步需要确认");
         if (manualReview > 0) summary.append("，").append(manualReview).append(" 步需要人工检查");
         if (!result.getAppliedParameters().isEmpty()) summary.append("，自动参数化 ").append(result.getAppliedParameters().size()).append(" 项");
+        if (!result.getGuessedParameters().isEmpty()) summary.append("，推测参数化 ").append(result.getGuessedParameters().size()).append(" 项（请确认）");
         result.setSummary(summary.toString());
     }
 

@@ -45,7 +45,57 @@
         >
           <template v-if="step.instruction">
             <template v-for="(seg, si) in tokenize(step.instruction)" :key="si">
-              <mark v-if="seg.type === 'parameter'" class="bubble-param">{{ seg.text }}</mark>
+              <template v-if="seg.type === 'parameter' && seg.name">
+                <!-- 推测出来的参数：点击弹出按可能性排序的候选，最后一项是自定义 -->
+                <el-popover
+                  v-if="picker && picker.optionsFor(seg.name)"
+                  :visible="pickName === seg.name"
+                  trigger="click"
+                  placement="bottom-start"
+                  :width="320"
+                  @update:visible="(v: boolean) => onPickToggle(seg.name, v)"
+                >
+                  <template #reference>
+                    <mark
+                      class="bubble-param"
+                      :class="{ 'is-pickable': true, 'is-guessed': picker.isGuessed(seg.name) }"
+                      :title="picker.isGuessed(seg.name) ? '推测结果，点击换成其它候选或自定义变量' : '点击更换变量'"
+                      @click.stop
+                    >{{ seg.text }}<el-icon class="param-caret"><ArrowDown /></el-icon></mark>
+                  </template>
+                  <div v-if="pickName === seg.name" class="param-pick" @click.stop>
+                    <div class="pick-title">
+                      把 <code>{{ seg.text }}</code> 换成
+                      <span class="pick-hint">（按可能性从高到低）</span>
+                    </div>
+                    <div class="pick-list">
+                      <button
+                        v-for="opt in picker.optionsFor(seg.name)"
+                        :key="opt.variable"
+                        type="button"
+                        class="pick-option"
+                        :class="{ 'is-current': opt.variable === seg.name }"
+                        @click="choose(seg.name, opt.variable)"
+                      >
+                        <span class="pick-var">{{ opt.variable }}</span>
+                        <span v-if="opt.value" class="pick-value" :title="opt.value">{{ opt.value }}</span>
+                        <span class="pick-source">{{ sourceLabel(opt.source, opt.variable === seg.name) }}</span>
+                      </button>
+                    </div>
+                    <div class="pick-custom">
+                      <el-input
+                        v-model="customInput"
+                        size="small"
+                        placeholder="其它变量：输入变量名，如 customer.name"
+                        @keyup.enter="chooseCustom(seg.name)"
+                      />
+                      <el-button size="small" type="primary" plain @click="chooseCustom(seg.name)">确定</el-button>
+                    </div>
+                    <div v-if="pickError" class="pick-error">{{ pickError }}</div>
+                  </div>
+                </el-popover>
+                <mark v-else class="bubble-param">{{ seg.text }}</mark>
+              </template>
               <template v-else>{{ seg.text }}</template>
             </template>
           </template>
@@ -63,18 +113,23 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { ElMessage } from 'element-plus'
 import { ArrowUp, ArrowDown, Delete } from '@element-plus/icons-vue'
 import { tokenizeInstruction, normalizeInstruction, moveStep, isDynamicInstruction, type BubbleStep } from '@/utils/stepBubbles'
+import type { ParameterPicker } from '@/composables/useParameterCandidates'
 
 /**
  * 结构化步骤的气泡列表：每个气泡一个逻辑操作，展示 Midscene 操作类型，参数变量高亮。
  * 可编辑（改指令 / 上下移 / 删除 / 新增），编辑结果通过 v-model 回传；
  * 气泡里的指令就是 NLP 文本里的一行，调用方用 stepsToNlp 合成文本。
+ * 传入 picker 后，推测出来的参数可以点击换成其它候选或自定义变量。
  */
 const props = withDefaults(defineProps<{
   modelValue: BubbleStep[]
   editable?: boolean
   emptyText?: string
+  /** 推测参数的候选（不传则参数只高亮、不可切换） */
+  picker?: ParameterPicker
 }>(), {
   editable: true,
   emptyText: '暂无步骤',
@@ -87,6 +142,46 @@ let addSeq = 0
 
 const tokenize = tokenizeInstruction
 const isDynamic = isDynamicInstruction
+
+// ── 推测参数的候选下拉 ──
+const pickName = ref<string | null>(null)
+const customInput = ref('')
+const pickError = ref('')
+
+const onPickToggle = (name: string | undefined, open: boolean) => {
+  pickName.value = open && name ? name : null
+  if (open) {
+    customInput.value = ''
+    pickError.value = ''
+  }
+}
+
+const sourceLabel = (source: string | undefined, current: boolean) => {
+  if (current) return '当前'
+  if (source === 'ai') return '模型判断'
+  if (source === 'rule') return '规则推荐'
+  if (source === 'custom') return '自定义'
+  return ''
+}
+
+const applyPick = (from: string | undefined, to: string) => {
+  if (!props.picker || !from) return
+  const error = props.picker.rebind(from, to)
+  if (error) {
+    pickError.value = error
+    return
+  }
+  pickName.value = null
+  ElMessage.success(to === from ? `已确认使用 \${${from}}` : `已把 \${${from}} 换成 \${${to}}（所有步骤同步更新）`)
+}
+
+const choose = (from: string | undefined, to: string) => applyPick(from, to)
+
+const chooseCustom = (from: string | undefined) => {
+  const to = customInput.value.trim()
+  if (!to) { pickError.value = '请输入变量名'; return }
+  applyPick(from, to)
+}
 
 const applyEdit = (id: string, text: string) => {
   emit('update:modelValue', props.modelValue.map(s => (s.id === id ? { ...s, instruction: normalizeInstruction(text) } : s)))
@@ -221,6 +316,26 @@ const add = () => {
     border-radius: 4px;
     padding: 0 4px;
     font-weight: 500;
+
+    &.is-pickable {
+      display: inline-flex;
+      align-items: center;
+      gap: 1px;
+      cursor: pointer;
+      border-bottom: 1px dashed var(--el-color-primary-light-3);
+
+      .param-caret { font-size: 10px; opacity: 0.7; }
+      &:hover { background: var(--el-color-primary-light-5); }
+
+      /* 推测结果：暖色 + 虚线下划线，提示需要确认 */
+      &.is-guessed {
+        background: var(--el-color-warning-light-8);
+        color: var(--el-color-warning-dark-2);
+        border-bottom-color: var(--el-color-warning);
+
+        &:hover { background: var(--el-color-warning-light-5); }
+      }
+    }
   }
 
   .bubble-blank {
@@ -238,6 +353,91 @@ const add = () => {
 
   .bubble-add {
     align-self: flex-start;
+  }
+}
+</style>
+
+<!-- 候选下拉挂在页面根节点下，样式不能 scoped -->
+<style lang="scss">
+.param-pick {
+  font-size: 13px;
+  color: var(--color-text-regular);
+
+  .pick-title {
+    margin-bottom: 8px;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+
+    code {
+      padding: 0 4px;
+      border-radius: var(--border-radius-small);
+      background: var(--el-color-warning-light-8);
+      color: var(--el-color-warning-dark-2);
+      font-weight: 600;
+    }
+    .pick-hint { margin-left: 4px; }
+  }
+
+  .pick-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 240px;
+    overflow: auto;
+  }
+
+  .pick-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--color-border-lighter);
+    border-radius: var(--border-radius-base);
+    background: var(--color-bg-card);
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+    transition: 0.15s;
+
+    &:hover { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
+
+    &.is-current {
+      border-color: var(--el-color-primary-light-5);
+      background: var(--el-color-primary-light-9);
+      cursor: default;
+    }
+
+    .pick-var { font-weight: 600; color: var(--color-text-primary); word-break: break-all; }
+    .pick-value {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--color-text-secondary);
+      font-family: ui-monospace, SFMono-Regular, Consolas, 'Courier New', monospace;
+      font-size: 12px;
+    }
+    .pick-source {
+      flex: none;
+      font-size: 12px;
+      color: var(--color-text-placeholder);
+    }
+  }
+
+  .pick-custom {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--color-border-lighter);
+  }
+
+  .pick-error {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--el-color-danger);
   }
 }
 </style>

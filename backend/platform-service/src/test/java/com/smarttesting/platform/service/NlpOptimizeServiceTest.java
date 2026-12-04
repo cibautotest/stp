@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -278,6 +279,123 @@ class NlpOptimizeServiceTest {
             // 气泡指令与分段取自参数化后的最终文本
             assertThat(r.getSteps().get(0).getInstruction()).isEqualTo("在账号框输入 ${客户.账号}");
             assertThat(r.getSteps().get(0).getSegments()).extracting("type").containsExactly("text", "parameter");
+        }
+
+        @Test
+        @DisplayName("同值多变量：最可能的结果直接替换并标为待确认，候选按可能性排序返回")
+        void ambiguousItemAppliedAsGuess() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(
+                    step(1, "aiInput", "在账号框输入 admin01"),
+                    step(2, "aiTap", "打开 http://a.com/home")));
+            Environment env = new Environment();
+            env.setVariables("{\"客户.账号\":\"admin01\",\"baseUrl\":\"http://a.com\",\"BaseUrl\":\"http://a.com\"}");
+            when(environmentService.resolveEffective("p1", "e1")).thenReturn(env);
+            when(parameterizationService.propose(anyString(), ArgumentMatchers.<Map<String, String>>any())).thenAnswer(inv -> {
+                NlpParameterizationService.Proposal p = new NlpParameterizationService.Proposal();
+                NlpParameterizationService.Item exact = new NlpParameterizationService.Item();
+                exact.setVariable("客户.账号");
+                exact.setKind("exact");
+                exact.setText("admin01");
+                exact.setOccurrences(occ(0));
+                NlpParameterizationService.Item ambiguous = new NlpParameterizationService.Item();
+                ambiguous.setVariable("baseUrl");
+                ambiguous.setKind("disambiguate");
+                ambiguous.setText("http://a.com");
+                ambiguous.setCandidates(new ArrayList<>(List.of("BaseUrl", "baseUrl")));
+                ambiguous.setOccurrences(occ(0));
+                p.setItems(List.of(exact, ambiguous));
+                return p;
+            });
+            when(parameterizationService.apply(anyString(), isNull(), any())).thenAnswer(inv -> {
+                NlpParameterizationService.ApplyResult r = new NlpParameterizationService.ApplyResult();
+                r.setNlp("在账号框输入 ${客户.账号}\n打开 ${baseUrl}/home");
+                r.setNlpReplaced(2);
+                return r;
+            });
+
+            NlpOptimizeResult r = service.optimize("输入 admin01\n打开 http://a.com/home", "p1", "e1", "full");
+
+            assertThat(r.getNlp()).isEqualTo("在账号框输入 ${客户.账号}\n打开 ${baseUrl}/home");
+            // 精确匹配是可信的；推测的单独列出，不混进 appliedParameters
+            assertThat(r.getAppliedParameters()).containsExactly("客户.账号");
+            assertThat(r.getGuessedParameters()).containsExactly("baseUrl");
+            assertThat(r.getSuggestions()).isEmpty();
+            // 候选：当前选择排第一（模型没给选择时是规则兜底），其余按路径浅 → 字典序
+            assertThat(r.getCandidates()).hasSize(1);
+            NlpOptimizeResult.Candidate candidate = r.getCandidates().get(0);
+            assertThat(candidate.getKind()).isEqualTo("ambiguous");
+            assertThat(candidate.getText()).isEqualTo("http://a.com");
+            assertThat(candidate.getVariable()).isEqualTo("baseUrl");
+            assertThat(candidate.getOptions()).extracting("variable", "source").containsExactly(
+                    org.assertj.core.groups.Tuple.tuple("baseUrl", "rule"), org.assertj.core.groups.Tuple.tuple("BaseUrl", "rule"));
+            // 推测落到的步骤标为待确认，并说明原因
+            assertThat(r.getSteps().get(0).getStatus()).isEqualTo("optimized");
+            assertThat(r.getSteps().get(1).getStatus()).isEqualTo("needs_confirmation");
+            assertThat(r.getSteps().get(1).getIssues()).anyMatch(i -> i.contains("baseUrl") && i.contains("推测"));
+            assertThat(r.getSummary()).contains("推测参数化 1 项");
+        }
+
+        @Test
+        @DisplayName("语义推测的映射同样直接替换并标为待确认，候选带当前值")
+        void semanticItemAppliedAsGuess() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(step(1, "aiTap", "打开测试环境地址")));
+            Environment env = new Environment();
+            env.setVariables("{\"baseUrl\":\"http://a.com\"}");
+            when(environmentService.resolveEffective("p1", "e1")).thenReturn(env);
+            when(parameterizationService.propose(anyString(), ArgumentMatchers.<Map<String, String>>any())).thenAnswer(inv -> {
+                NlpParameterizationService.Proposal p = new NlpParameterizationService.Proposal();
+                NlpParameterizationService.Item semantic = new NlpParameterizationService.Item();
+                semantic.setVariable("baseUrl");
+                semantic.setKind("semantic");
+                semantic.setText("测试环境地址");
+                semantic.setOccurrences(occ(0));
+                p.setItems(List.of(semantic));
+                return p;
+            });
+            when(parameterizationService.apply(anyString(), isNull(), any())).thenAnswer(inv -> {
+                NlpParameterizationService.ApplyResult r = new NlpParameterizationService.ApplyResult();
+                r.setNlp("打开 ${baseUrl}");
+                r.setNlpReplaced(1);
+                return r;
+            });
+
+            NlpOptimizeResult r = service.optimize("打开测试环境地址", "p1", "e1", "full");
+
+            assertThat(r.getNlp()).isEqualTo("打开 ${baseUrl}");
+            assertThat(r.getGuessedParameters()).containsExactly("baseUrl");
+            assertThat(r.getCandidates().get(0).getKind()).isEqualTo("semantic");
+            assertThat(r.getCandidates().get(0).getOptions()).extracting("variable", "value")
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple("baseUrl", "http://a.com"));
+            assertThat(r.getSteps().get(0).getStatus()).isEqualTo("needs_confirmation");
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<List<com.smarttesting.platform.model.ParameterizeSelection>> sel = ArgumentCaptor.forClass(List.class);
+            verify(parameterizationService).apply(anyString(), isNull(), sel.capture());
+            assertThat(sel.getValue().get(0).getKind()).isEqualTo("semantic");
+        }
+
+        @Test
+        @DisplayName("推测项在优化后的文本里找不到出现位置 → 不替换，仍只给文字建议")
+        void guessWithoutOccurrenceStaysSuggestion() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(step(1, "aiTap", "点击登录")));
+            Environment env = new Environment();
+            env.setVariables("{\"baseUrl\":\"http://a.com\"}");
+            when(environmentService.resolveEffective("p1", "e1")).thenReturn(env);
+            NlpParameterizationService.Proposal p = new NlpParameterizationService.Proposal();
+            NlpParameterizationService.Item semantic = new NlpParameterizationService.Item();
+            semantic.setVariable("baseUrl");
+            semantic.setKind("semantic");
+            semantic.setText("测试环境地址");
+            p.setItems(List.of(semantic));
+            when(parameterizationService.propose(anyString(), ArgumentMatchers.<Map<String, String>>any())).thenReturn(p);
+
+            NlpOptimizeResult r = service.optimize("点击登录", "p1", "e1", "full");
+
+            assertThat(r.getNlp()).isEqualTo("点击登录");
+            assertThat(r.getGuessedParameters()).isEmpty();
+            assertThat(r.getCandidates()).isEmpty();
+            assertThat(r.getSuggestions()).hasSize(1);
+            assertThat(r.getSteps().get(0).getStatus()).isEqualTo("optimized");
+            verify(parameterizationService, never()).apply(anyString(), any(), any());
         }
 
         @Test

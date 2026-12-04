@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -241,6 +242,54 @@ class NlpParameterizationServiceTest {
             NlpParameterizationService.Proposal p = service.propose("输入 张三", vars("custName", "张三"));
             assertThat(p.getAiSkipped()).isNull();
             assertThat(p.getItems()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("semantic 映射可带 also：其它可能的变量按可能性从高到低保留；不存在或与首选重复的丢弃")
+        void semanticAlternatives() {
+            when(aiClient.complete(anyString(), anyString())).thenReturn(
+                    "{\"mappings\":[{\"variable\":\"baseUrl\",\"text\":\"测试环境地址\",\"also\":[\"homeUrl\",\"nope\",\"baseUrl\"]}],\"disambiguate\":[]}");
+            NlpParameterizationService.Proposal p = service.propose("打开测试环境地址",
+                    vars("baseUrl", "http://a.com", "homeUrl", "http://a.com/home"));
+            assertThat(p.getItems()).hasSize(1);
+            assertThat(p.getItems().get(0).getAlternatives()).containsExactly("homeUrl");
+        }
+
+        @Test
+        @DisplayName("rankOptions：同值多变量时当前选择排第一，其余候选按路径浅 → 字典序跟上，并标注来源")
+        void rankOptionsAmbiguous() {
+            Map<String, String> vars = vars("adminUser", "zhangsan", "backupUser", "zhangsan", "a.b.c", "zhangsan");
+            NlpParameterizationService.Item item = new NlpParameterizationService.Item();
+            item.setKind(NlpParameterizationService.KIND_DISAMBIGUATE);
+            item.setVariable("backupUser");
+            item.setCandidates(List.of("adminUser", "backupUser", "a.b.c"));
+
+            item.setAiDecided(true);
+            assertThat(NlpParameterizationService.rankOptions(item, vars)).extracting("variable", "value", "source").containsExactly(
+                    tuple("backupUser", "zhangsan", "ai"), tuple("adminUser", "zhangsan", "rule"), tuple("a.b.c", "zhangsan", "rule"));
+
+            item.setAiDecided(false);
+            assertThat(NlpParameterizationService.rankOptions(item, vars)).extracting("variable", "source").containsExactly(
+                    tuple("backupUser", "rule"), tuple("adminUser", "rule"), tuple("a.b.c", "rule"));
+        }
+
+        @Test
+        @DisplayName("rankOptions：semantic 映射是 AI 的选择在前、also 跟后；精确匹配只有一个")
+        void rankOptionsSemantic() {
+            Map<String, String> vars = vars("baseUrl", "http://a.com", "homeUrl", "http://a.com/home", "custName", "张三");
+            NlpParameterizationService.Item item = new NlpParameterizationService.Item();
+            item.setKind(NlpParameterizationService.KIND_SEMANTIC);
+            item.setVariable("baseUrl");
+            item.setAiDecided(true);
+            item.setAlternatives(List.of("homeUrl"));
+            assertThat(NlpParameterizationService.rankOptions(item, vars)).extracting("variable", "source").containsExactly(
+                    tuple("baseUrl", "ai"), tuple("homeUrl", "ai"));
+
+            NlpParameterizationService.Item exact = new NlpParameterizationService.Item();
+            exact.setKind(NlpParameterizationService.KIND_EXACT);
+            exact.setVariable("custName");
+            assertThat(NlpParameterizationService.rankOptions(exact, vars)).extracting("variable", "source").containsExactly(
+                    tuple("custName", "exact"));
         }
     }
 

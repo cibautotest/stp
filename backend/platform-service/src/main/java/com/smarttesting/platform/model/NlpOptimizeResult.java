@@ -35,8 +35,14 @@ public class NlpOptimizeResult {
     @Schema(description = "Environment variables auto-applied in this run (exact matches only)")
     private List<String> appliedParameters = new ArrayList<>();
 
-    @Schema(description = "Parameterization suggestions that need human confirmation")
+    @Schema(description = "Parameterization suggestions that need human confirmation (only for candidates whose text no longer appears in the optimized text)")
     private List<String> suggestions = new ArrayList<>();
+
+    @Schema(description = "Variables applied by best guess (ambiguous / semantic) rather than exact value match; the step is flagged needs_confirmation")
+    private List<String> guessedParameters = new ArrayList<>();
+
+    @Schema(description = "Guessed replacements, each with alternative variables ordered by likelihood (the first one is currently applied)")
+    private List<Candidate> candidates = new ArrayList<>();
 
     @Schema(description = "Warnings produced during optimization")
     private List<String> warnings = new ArrayList<>();
@@ -88,6 +94,38 @@ public class NlpOptimizeResult {
 
         @Schema(description = "Instruction split into text / parameter segments for highlighting")
         private List<Segment> segments = new ArrayList<>();
+    }
+
+    @Data
+    @Schema(description = "One guessed parameter replacement")
+    public static class Candidate {
+        @Schema(description = "variable|text")
+        private String id;
+
+        @Schema(description = "ambiguous (several variables share the value) / semantic (inferred from wording)")
+        private String kind;
+
+        @Schema(description = "Literal text that was replaced")
+        private String text;
+
+        @Schema(description = "Variable currently applied")
+        private String variable;
+
+        @Schema(description = "Alternative variables, most likely first")
+        private List<Option> options = new ArrayList<>();
+    }
+
+    @Data
+    @Schema(description = "One alternative variable")
+    public static class Option {
+        @Schema(description = "Variable path")
+        private String variable;
+
+        @Schema(description = "Current value of the variable in the selected environment")
+        private String value;
+
+        @Schema(description = "exact (value matched) / ai (model judgement) / rule (deterministic fallback)")
+        private String source;
     }
 
     @Data

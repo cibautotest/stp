@@ -131,8 +131,8 @@
           <span class="result-summary">{{ optimizeMeta?.summary || `${steps.length} 步` }}</span>
           <el-button link size="small" @click="undoOptimize">撤销优化</el-button>
         </div>
-        <StepBubbles v-model="steps" />
-        <OptimizeNotes :result="optimizeMeta" :steps="steps" />
+        <StepBubbles v-model="steps" :picker="pick.picker" />
+        <OptimizeNotes :result="optimizeMeta" :steps="steps" :guessed="pick.guessedNames.value" />
       </div>
 
       <div class="action-buttons">
@@ -155,7 +155,7 @@
         <span class="meta-item"><span class="meta-label">环境</span>{{ currentEnv?.name || '不使用环境' }}</span>
         <span class="meta-item"><span class="meta-label">登录</span>{{ accountLabelForConfirm }}</span>
       </div>
-      <StepBubbles v-model="steps" />
+      <StepBubbles v-model="steps" :picker="pick.picker" />
       <template #footer>
         <el-button @click="confirmVisible = false">返回修改</el-button>
         <el-button type="primary" :loading="creating" @click="confirmCreate">确认创建</el-button>
@@ -190,6 +190,7 @@ import {
 } from '@/api/cases'
 import { optimizeNlp, type NlpOptimizeMode, type NlpOptimizeResult } from '@/api/nlp'
 import { resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
+import { useParameterCandidates } from '@/composables/useParameterCandidates'
 import {
   NO_LOGIN_ACCOUNT, NEW_LOGIN_ACCOUNT,
   isNoLoginAccount, isNewLoginAccount, needsTargetUrl,
@@ -370,9 +371,11 @@ const { variables } = usePlaceholderSuggestions(currentProjectId, caseEnvId)
 
 // ── AI 优化：统一 NLP 优化服务，结果以步骤气泡展示并可修改 ──
 const steps = ref<BubbleStep[]>([])
+/** 推测参数的候选：最可能的结果已直接替换并标为待确认，点击可换成其它候选或自定义 */
+const pick = useParameterCandidates(steps)
 /** 气泡显示期间，NLP 文本由气泡合成；用户直接改 NLP 文本则气泡失效 */
 const stepsVisible = ref(false)
-const optimizeMeta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'suggestions' | 'warnings' | 'summary'> | null>(null)
+const optimizeMeta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'summary'> | null>(null)
 const nlpBeforeOptimize = ref('')
 const optimizing = ref(false)
 const optimizingMode = ref<NlpOptimizeMode>('rewrite')
@@ -394,6 +397,7 @@ watch(nlpInstruction, text => {
     stepsVisible.value = false
     steps.value = []
     optimizeMeta.value = null
+    pick.reset(null)
   }
 })
 
@@ -419,8 +423,10 @@ const runOptimize = async (mode: NlpOptimizeMode): Promise<boolean> => {
     })
     if (!stepsVisible.value) nlpBeforeOptimize.value = nlp
     steps.value = resultToSteps(result)
+    pick.reset(result.candidates)
     optimizeMeta.value = {
       appliedParameters: result.appliedParameters || [],
+      guessedParameters: result.guessedParameters || [],
       suggestions: result.suggestions || [],
       warnings: result.warnings || [],
       summary: result.summary || '',
@@ -446,6 +452,7 @@ const undoOptimize = () => {
   stepsVisible.value = false
   steps.value = []
   optimizeMeta.value = null
+  pick.reset(null)
   if (nlpBeforeOptimize.value) {
     syncingFromSteps = true
     nlpInstruction.value = nlpBeforeOptimize.value
@@ -536,6 +543,7 @@ const handleClear = () => {
   stepsVisible.value = false
   steps.value = []
   optimizeMeta.value = null
+  pick.reset(null)
   nlpBeforeOptimize.value = ''
 }
 </script>

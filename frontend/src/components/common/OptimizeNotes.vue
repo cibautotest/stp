@@ -20,8 +20,10 @@ import type { BubbleStep } from '@/utils/stepBubbles'
  * 只负责展示；哪一步待确认由 steps 的状态决定，文案规则与创建页、详情页共用。
  */
 const props = defineProps<{
-  result?: Pick<NlpOptimizeResult, 'appliedParameters' | 'suggestions' | 'warnings'> | null
+  result?: Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings'> | null
   steps?: BubbleStep[]
+  /** 尚未确认的推测参数（由候选状态实时给出；不传时退回优化结果里的原始列表） */
+  guessed?: string[]
 }>()
 
 interface Note {
@@ -35,6 +37,10 @@ const notes = computed<Note[]>(() => {
   const r = props.result
   const out: Note[] = []
   if (r?.appliedParameters?.length) out.push({ label: '已参数化', warn: false, tags: r.appliedParameters })
+  const guessed = props.guessed ?? (r?.guessedParameters ?? [])
+  if (guessed.length) {
+    out.push({ label: '待确认参数', warn: true, tags: guessed, text: '是推测结果，点击步骤里的变量可换成其它候选或自定义' })
+  }
   if (r?.suggestions?.length) {
     out.push({ label: '建议确认', warn: true, text: `以下数据可能需要改成参数，如需请在步骤中手动写为 \${变量名}：${r.suggestions.join('；')}` })
   }
