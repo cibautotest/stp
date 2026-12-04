@@ -4,6 +4,7 @@ import com.smarttesting.platform.entity.LoginMethod;
 import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.model.ExecuteRequest;
 import com.smarttesting.platform.model.FinalScriptPreview;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,6 +15,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.lang.reflect.Method;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 /**
@@ -36,6 +39,15 @@ class CaseExecutionServiceTest {
 
     @Mock
     private ProjectExecutionSettingsService projectExecutionSettingsService;
+
+    @Mock
+    private EnvironmentService environmentService;
+
+    @BeforeEach
+    void passthroughLoginResolution() {
+        // 本类只关心登录负载的组装：用例直绑账户原样透传（环境默认账户的回退见 CaseExecutionDefaultLoginTest）
+        lenient().when(environmentService.resolveCaseLoginMethodId(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+    }
 
     /** 反射调用 private 方法 */
     private String invokeStringMethod(String name, String arg) throws Exception {

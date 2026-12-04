@@ -252,9 +252,11 @@ public class CaseExecutionService {
         }
 
         // 登录方式：非免登录且未被禁用时注入登录负载（执行已有用例同样需要登录阶段，否则 NLP 模式浏览器停在空白页）
+        // 账户解析：用例直绑 > 所属环境默认账户 > 无
         LoginMethod loginMethod = null;
-        if (testCase.getLoginMethodId() != null && !testCase.getLoginMethodId().isBlank()) {
-            loginMethod = loginMethodService.getById(testCase.getLoginMethodId());
+        String loginMethodId = environmentService.resolveCaseLoginMethodId(testCase.getLoginMethodId(), testCase.getEnvironmentId());
+        if (loginMethodId != null && !loginMethodId.isBlank()) {
+            loginMethod = loginMethodService.getById(loginMethodId);
             if (loginMethod != null && !isLoginEnabled(loginMethod)) {
                 // 禁用统一登录：不注入登录负载，登录由用例自身的描述/脚本完成（NLP 登录前缀也不剥离）
                 log.info("[CaseExecution] Login method disabled, skip unified login: id={}", loginMethod.getId());

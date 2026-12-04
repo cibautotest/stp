@@ -5,9 +5,11 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smarttesting.platform.entity.Environment;
+import com.smarttesting.platform.entity.LoginMethod;
 import com.smarttesting.platform.entity.Project;
 import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.mapper.EnvironmentMapper;
+import com.smarttesting.platform.mapper.LoginMethodMapper;
 import com.smarttesting.platform.mapper.ProjectMapper;
 import com.smarttesting.platform.mapper.TestCaseMapper;
 import com.smarttesting.platform.util.VariablePath;
@@ -34,6 +36,9 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
     @Resource
     private TestCaseMapper testCaseMapper;
 
+    @Resource
+    private LoginMethodMapper loginMethodMapper;
+
     public List<Environment> listByProject(String projectId) {
         return baseMapper.selectList(new QueryWrapper<Environment>().eq("project_id", projectId).orderByAsc("created_at"));
     }
@@ -50,6 +55,7 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
             throw new IllegalArgumentException("环境名称已存在: " + env.getName());
         }
         env.setVariables(normalizeVariables(env.getVariables()));
+        env.setDefaultLoginMethodId(requireOwnedLogin(env.getProjectId(), env.getDefaultLoginMethodId()));
         env.setId(null);
         env.setDeleted(0);
         save(env);
@@ -72,8 +78,51 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
         if (patch.getDescription() != null) existing.setDescription(patch.getDescription());
         if (patch.getBaseUrl() != null) existing.setBaseUrl(patch.getBaseUrl().trim());
         if (patch.getVariables() != null) existing.setVariables(normalizeVariables(patch.getVariables()));
+        // 默认登录账户：null = 不改；空串 = 清除；非空 = 校验后覆盖
+        String previousDefaultLogin = existing.getDefaultLoginMethodId();
+        if (patch.getDefaultLoginMethodId() != null) {
+            existing.setDefaultLoginMethodId(requireOwnedLogin(existing.getProjectId(), patch.getDefaultLoginMethodId()));
+        }
         updateById(existing);
+        // updateById 忽略 null 字段：清除默认账户必须显式置空才能落库
+        if (previousDefaultLogin != null && existing.getDefaultLoginMethodId() == null) {
+            baseMapper.update(null, new UpdateWrapper<Environment>()
+                    .eq("id", existing.getId())
+                    .set("default_login_method_id", null));
+        }
         return existing;
+    }
+
+    /**
+     * 校验并规范化环境的默认登录账户：空白 → null；非空 → 必须存在且属于该项目，否则 IllegalArgumentException（→ 400）。
+     */
+    private String requireOwnedLogin(String projectId, String loginMethodId) {
+        if (loginMethodId == null || loginMethodId.isBlank()) return null;
+        String id = loginMethodId.trim();
+        LoginMethod login = loginMethodMapper.selectById(id);
+        if (login == null || !projectId.equals(login.getProjectId())) {
+            throw new IllegalArgumentException("登录账户不存在或不属于该项目: " + id);
+        }
+        return id;
+    }
+
+    /**
+     * 用例执行时的登录账户：用例直绑账户（test_cases.login_method_id）> 用例所属环境的默认账户 > null（不注入登录负载）。
+     * 环境不存在或已删除 → null，不阻断执行。
+     */
+    public String resolveCaseLoginMethodId(String caseLoginMethodId, String caseEnvironmentId) {
+        if (caseLoginMethodId != null && !caseLoginMethodId.isBlank()) return caseLoginMethodId;
+        if (caseEnvironmentId == null || caseEnvironmentId.isBlank()) return null;
+        Environment env = getById(caseEnvironmentId.trim());
+        String defaultId = env == null ? null : env.getDefaultLoginMethodId();
+        return defaultId == null || defaultId.isBlank() ? null : defaultId;
+    }
+
+    /** 登录账户被删除时，清空各环境对该账户的默认账户引用 */
+    public void clearDefaultLogin(String loginMethodId) {
+        baseMapper.update(null, new UpdateWrapper<Environment>()
+                .eq("default_login_method_id", loginMethodId)
+                .set("default_login_method_id", null));
     }
 
     /** 删除环境；引用它的用例（environment_id）与项目当前环境一并置空 */

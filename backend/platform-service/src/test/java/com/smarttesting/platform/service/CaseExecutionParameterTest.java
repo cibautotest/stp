@@ -47,6 +47,13 @@ class CaseExecutionParameterTest {
     @InjectMocks
     private CaseExecutionService service;
 
+    @org.junit.jupiter.api.BeforeEach
+    void passthroughLoginResolution() {
+        // 本类只关心参数分片：用例直绑账户原样透传（环境默认账户的回退见 CaseExecutionDefaultLoginTest）
+        org.mockito.Mockito.lenient().when(environmentService.resolveCaseLoginMethodId(any(), any()))
+                .thenAnswer(inv -> inv.getArgument(0));
+    }
+
     private static TestCase tc(String id, String nlp) {
         TestCase t = new TestCase();
         t.setId(id);

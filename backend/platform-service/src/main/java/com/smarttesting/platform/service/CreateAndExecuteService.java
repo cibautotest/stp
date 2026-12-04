@@ -49,6 +49,9 @@ public class CreateAndExecuteService {
     @Resource
     private CaseExecutionService caseExecutionService;
 
+    @Resource
+    private EnvironmentService environmentService;
+
     /**
      * 创建用例并触发异步执行
      *
@@ -112,9 +115,13 @@ public class CreateAndExecuteService {
         }
         projectExecutionSettingsService.apply(request.getProjectId(), executeRequest);
 
-        // 登录方式：非免登录时注入登录负载（存量用例无 loginMethodId 时按免登录兼容）
-        if (request.getLoginMethodId() != null && !request.getLoginMethodId().isBlank()) {
-            LoginMethod lm = loginMethodService.getById(request.getLoginMethodId());
+        // 登录方式：非免登录时注入登录负载；请求未指定账户时回退到请求指定环境的默认账户（存量用例无账户时按免登录兼容）
+        String loginMethodId = request.getLoginMethodId();
+        if (loginMethodId == null || loginMethodId.isBlank()) {
+            loginMethodId = environmentService.resolveCaseLoginMethodId(null, request.getEnvironmentId());
+        }
+        if (loginMethodId != null && !loginMethodId.isBlank()) {
+            LoginMethod lm = loginMethodService.getById(loginMethodId);
             if (lm != null && !"none".equals(lm.getType()) && CaseExecutionService.isLoginEnabled(lm)) {
                 ExecuteRequest.LoginMethodPayload payload = new ExecuteRequest.LoginMethodPayload();
                 payload.setId(lm.getId());

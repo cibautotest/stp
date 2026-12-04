@@ -46,6 +46,10 @@ const REQUIRED = [
   ['test_plans', null], ['test_plan_cases', null],
   ['case_directories', null], ['login_methods', null], ['root_cause_analysis', null],
   ['api_exchange', null], ['api_exchange', 'report_id'], ['api_exchange', 'request_body_base64'],
+  ['environments', null], ['environments', 'base_url'], ['environments', 'variables'], ['environments', 'default_login_method_id'],
+  ['projects', 'last_environment_id'], ['test_cases', 'environment_id'], ['login_methods', 'yaml_script'],
+  ['case_caches', null], ['scheduled_task_run', null], ['scheduled_task_cases', null],
+  ['scheduled_tasks', null], ['scheduled_tasks', 'environment_id'], ['QRTZ_JOB_DETAILS', null],
 ];
 
 function mergeSql() {
