@@ -132,22 +132,7 @@
           <el-button link size="small" @click="undoOptimize">撤销优化</el-button>
         </div>
         <StepBubbles v-model="steps" />
-        <div v-if="optimizeMeta?.appliedParameters?.length" class="result-note">
-          <span class="note-label">已参数化</span>
-          <el-tag v-for="name in optimizeMeta.appliedParameters" :key="name" size="small" type="primary" effect="plain">{{ name }}</el-tag>
-        </div>
-        <div v-if="optimizeMeta?.suggestions?.length" class="result-note is-warn">
-          <span class="note-label">建议确认</span>
-          <span>以下数据可能需要改成参数，如需请在步骤中手动写为 ${变量名}：{{ optimizeMeta.suggestions.join('；') }}</span>
-        </div>
-        <div v-if="optimizeMeta?.warnings?.length" class="result-note is-warn">
-          <span class="note-label">提示</span>
-          <span>{{ optimizeMeta.warnings.join('；') }}</span>
-        </div>
-        <div v-if="hasConfirmStep" class="result-note is-warn">
-          <span class="note-label">待确认</span>
-          <span>有 {{ confirmStepCount }} 步存在信息缺口，请核对后再创建</span>
-        </div>
+        <OptimizeNotes :result="optimizeMeta" :steps="steps" />
       </div>
 
       <div class="action-buttons">
@@ -192,7 +177,7 @@
 import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MagicStick, Plus, Loading } from '@element-plus/icons-vue'
-import { PlaceholderInput, ResolvedPreview, StepBubbles } from '@/components/common'
+import { PlaceholderInput, ResolvedPreview, StepBubbles, OptimizeNotes } from '@/components/common'
 import { PlaceholderEditor } from '@/components/code'
 import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
 import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
@@ -393,9 +378,6 @@ const optimizing = ref(false)
 const optimizingMode = ref<NlpOptimizeMode>('rewrite')
 const optimizeElapsed = ref(0)
 let elapsedTimer: number | null = null
-
-const confirmStepCount = computed(() => steps.value.filter(s => s.status === 'needs_confirmation' || s.status === 'manual_review').length)
-const hasConfirmStep = computed(() => confirmStepCount.value > 0)
 
 let syncingFromSteps = false
 watch(steps, next => {
@@ -639,30 +621,6 @@ const handleClear = () => {
     .result-title { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
     .result-summary { font-size: 12px; color: var(--color-text-secondary); }
     .el-button { margin-left: auto; }
-  }
-
-  .result-note {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 10px;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--color-text-regular);
-
-    &.is-warn { color: var(--el-color-warning-dark-2); }
-
-    .note-label {
-      flex: none;
-      font-weight: 500;
-      padding: 0 6px;
-      border-radius: var(--border-radius-small);
-      background: var(--el-fill-color);
-      color: var(--color-text-secondary);
-    }
-
-    &.is-warn .note-label { background: var(--el-color-warning-light-9); }
   }
 
   .action-buttons {

@@ -22,30 +22,33 @@
       </div>
 
       <div class="meta-row">
-        <span>项目 <b>{{ detail.project || '默认项目' }}</b></span>
-        <i class="sep" />
-        <span>创建 <b>{{ formatDateTime(detail.createdAt) }}</b></span>
-        <i class="sep" />
-        <span>最近执行</span>
-        <span class="exec-state" :class="statusClass">
-          <i class="dot" />
-          {{ statusText }}
+        <!-- 空间不足时先省略"项目 / 创建"，执行状态和登录标识保持可见 -->
+        <span class="meta-lead">
+          <span class="meta-shrink">项目 <b>{{ detail.project || '默认项目' }}</b></span>
+          <i class="sep" />
+          <span class="meta-shrink">创建 <b>{{ formatDateTime(detail.createdAt) }}</b></span>
+          <i class="sep" />
+          <span>最近执行</span>
+          <span class="exec-state" :class="statusClass">
+            <i class="dot" />
+            {{ statusText }}
+          </span>
+          <span class="exec-time">{{ formatDateTime(detail.executedAt) }}</span>
+          <el-tooltip :content="reportAvailable ? '查看最近执行报告' : '暂无执行报告'" placement="top">
+            <button class="eye-btn" :disabled="!reportAvailable" @click="emit('view-report')">
+              <el-icon><View /></el-icon>
+            </button>
+          </el-tooltip>
         </span>
-        <span class="exec-time">{{ formatDateTime(detail.executedAt) }}</span>
-        <el-tooltip :content="reportAvailable ? '查看最近执行报告' : '暂无执行报告'" placement="top">
-          <button class="eye-btn" :disabled="!reportAvailable" @click="emit('view-report')">
-            <el-icon><View /></el-icon>
-          </button>
-        </el-tooltip>
         <i class="sep" />
         <button
           class="login-chip"
           :class="{ disabled: loginDisabled }"
-          :title="loginDisabled ? '统一登录已禁用，登录由脚本自行完成（点击编辑）' : '编辑登录方式'"
+          :title="`${loginLabel}（点击${loginDisabled ? '编辑；统一登录已禁用，登录由脚本自行完成' : '编辑登录方式'}）`"
           @click="emit('edit-login')"
         >
           <i class="dot" :class="{ cached: loginCacheStatus === 'cached' }" />
-          {{ loginLabel }}
+          <span class="login-text">{{ loginLabel }}</span>
         </button>
         <i class="sep" />
         <span class="mono id-text" :title="detail.id">{{ detail.id }}</span>
@@ -256,6 +259,24 @@ const copyId = async () => {
   font-size: 11.5px;
   color: #94a3b8;
   white-space: nowrap;
+  /* 左侧区域被右侧按钮挤压时在行内截断，而不是溢出到按钮下面 */
+  overflow: hidden;
+
+  .meta-lead {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .meta-shrink {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 
   b { font-weight: 500; color: #334155; }
 
@@ -322,6 +343,7 @@ const copyId = async () => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex: none;
   height: 21px;
   padding: 0 7px;
   border: 1px solid #e2e8f0;
@@ -335,11 +357,20 @@ const copyId = async () => {
   &:hover { border-color: #bfdbfe; color: #2563eb; background: #eff6ff; }
 
   .dot {
+    flex: none;
     width: 5px;
     height: 5px;
     border-radius: 50%;
     background: #cbd5e1;
     &.cached { background: #059669; }
+  }
+
+  /* 标识可能带"环境默认 ·"前缀；正常不收缩，完整内容也在 title 里 */
+  .login-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* 统一登录被禁用：整体降饱和，避免误以为仍会代登录 */

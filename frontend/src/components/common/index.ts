@@ -3,5 +3,6 @@ export { default as AiScriptGeneratorDialog } from './AiScriptGeneratorDialog.vu
 export { default as ExecuteConfirmDialog } from './ExecuteConfirmDialog.vue'
 export { default as PlaceholderInput } from './PlaceholderInput.vue'
 export { default as ResolvedPreview } from './ResolvedPreview.vue'
-export { default as ParameterizeDialog } from './ParameterizeDialog.vue'
 export { default as StepBubbles } from './StepBubbles.vue'
+export { default as OptimizeNotes } from './OptimizeNotes.vue'
+export { default as NlpOptimizeDialog } from './NlpOptimizeDialog.vue'

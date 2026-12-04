@@ -37,7 +37,7 @@
               v-model="testUrl"
               class="url-input"
               :disabled="urlLocked"
-              placeholder="https://example.com/page（必填，执行时优先作为目标地址；可用 ${baseUrl} 引用环境地址）"
+              :placeholder="urlPlaceholder"
               clearable
               :variables="variables"
               :resolution="resolution"
@@ -47,9 +47,12 @@
             <el-tag v-if="urlLocked" size="small" type="success" effect="plain" class="url-tag">
               取自登录缓存
             </el-tag>
-            <el-tag v-else-if="!testUrl.trim()" size="small" type="danger" effect="plain" class="url-tag">
+            <el-tag v-else-if="urlRequired && !testUrl.trim()" size="small" type="danger" effect="plain" class="url-tag">
               必填
             </el-tag>
+            <el-tooltip v-else-if="!urlRequired" content="有用例自己的登录账户（或环境默认账户）时以登录网址为入口，目标网址可以留空" placement="top">
+              <el-tag size="small" type="info" effect="plain" class="url-tag">可选</el-tag>
+            </el-tooltip>
           </div>
 
           <!-- 执行环境：用例自己的环境（仅对该用例生效），随用例保存；不选 = 不使用环境 -->
@@ -77,11 +80,7 @@
           <div class="desc-foot">
             <span class="stat">{{ nlpLineCount }} 行 · {{ nlpText.length }} 字符</span>
             <div class="grow" />
-            <el-tooltip :disabled="Boolean(caseEnvId)" content="请先选择执行环境" placement="top">
-              <span class="desc-foot-btn">
-                <el-button link type="primary" :disabled="!caseEnvId || !nlpText.trim()" @click="openParameterize">✦ AI 参数化</el-button>
-              </span>
-            </el-tooltip>
+            <el-button link type="primary" :disabled="!nlpText.trim()" @click="openOptimize">✦ AI 优化</el-button>
             <el-button
               link
               type="primary"
@@ -130,16 +129,19 @@
       </div>
     </el-dialog>
 
-    <!-- AI 参数化：把描述里写死的数据换成 ${环境变量}，确认后同时写回 NLP 与 YAML 草稿（随保存提交） -->
-    <ParameterizeDialog
-      v-model="parameterizeVisible"
+    <!-- AI 优化：统一优化服务 full 模式（步骤优化 + 参数化），结果以可编辑的步骤气泡展示，应用后写回描述草稿 -->
+    <NlpOptimizeDialog
+      v-model="optimizeVisible"
+      :nlp="nlpText"
       :project-id="detail.projectId"
       :environment-id="caseEnvId"
-      :nlp="nlpText"
-      :yaml="yamlContent"
-      @apply="onParameterizeApply"
+      :environment-name="caseEnvName"
+      @apply="onOptimizeApply"
     />
     </div>
+
+    <!-- 运行日志：提交 → 引擎实时进度 → 结论；默认收起，执行时自动展开 -->
+    <ExecutionTerminal :logs="runLogs" :status="runStatus" />
 
     <!-- 缓存查看（无缓存时不打开，由 viewCache 决定） -->
     <CacheDialog
@@ -163,7 +165,7 @@
       <el-form label-width="92px" label-position="left">
         <el-form-item label="绑定登录方式">
           <el-select v-model="loginSelectedId" style="width:100%" placeholder="选择登录方式">
-            <el-option value="" label="免登录（不执行登录阶段）" />
+            <el-option value="" :label="unbindLoginLabel" />
             <el-option v-for="m in bindableLoginMethods" :key="m.id" :value="m.id" :label="m.username || m.name">
               <span>{{ m.type === 'cas' ? 'CAS 登录' : '本地登录' }} · {{ m.username || m.name }}</span>
               <el-tag size="small" :type="m.cacheStatus === 'cached' ? 'success' : 'warning'" style="margin-left:8px">
@@ -261,23 +263,25 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CaseMetaBar, ScriptPanel, CacheDialog } from '@/components/detail'
-import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, ResolvedPreview, ParameterizeDialog } from '@/components/common'
+import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, ResolvedPreview, NlpOptimizeDialog, ExecutionTerminal } from '@/components/common'
 import { PlaceholderEditor } from '@/components/code'
 import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
 import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
 import { useExecutionPoller } from '@/composables/useExecutionPoller'
+import { useExecutionRunLog } from '@/composables/useExecutionRunLog'
 import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable } from '@/utils/placeholder'
 import { useCaseStore, useConfigStore } from '@/stores'
 import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
 import { getCase, getCaseCaches, updateCase, streamNlpToYaml, getEnvironments } from '@/api'
 import { getLoginMethods, createLoginMethod, updateLoginMethod, deleteLoginMethod, getExecutionStatus, type LoginMethod, type LoginMethodType } from '@/api/cases'
-import type { CaseCacheShard, TestCase } from '@/types'
+import type { CaseCacheShard, Environment, TestCase } from '@/types'
 
 /**
  * 用例详情工作台
  * - 顶部：元信息 + 执行方式 + 执行 / 查看缓存 / 保存
  * - 左栏：原始描述（撑满列高）
  * - 右栏：YAML 原始内容与 Playwright IDE 互斥切换
+ * - 底部：运行日志（执行过程实时展示，默认收起）
  */
 const route = useRoute()
 const router = useRouter()
@@ -306,13 +310,16 @@ const confirmVisible = ref(false)
 /** 替换预览弹窗（顶部"替换预览"按钮打开）：测试地址 / 描述 / YAML / 录制脚本按当前环境解析结果展示 */
 const previewVisible = ref(false)
 const previewHasPlaceholder = computed(() => placeholderNamesOf([testUrl.value, nlpText.value, yamlContent.value, scriptDraft.value]).length > 0)
-/** AI 参数化弹窗（描述区底部按钮打开）：候选计算在后端，应用结果写回 NLP 与 YAML 草稿 */
-const parameterizeVisible = ref(false)
-const openParameterize = () => { if (nlpText.value.trim()) parameterizeVisible.value = true }
-const onParameterizeApply = ({ nlp, yaml }: { nlp: string; yaml: string | null; yamlReplaced: number }) => {
+/** AI 优化弹窗（描述区底部按钮打开）：统一优化服务 full 模式，应用后把优化结果写回描述草稿 */
+const optimizeVisible = ref(false)
+const openOptimize = () => { if (nlpText.value.trim()) optimizeVisible.value = true }
+const onOptimizeApply = ({ nlp }: { nlp: string }) => {
   nlpText.value = nlp
-  if (yaml !== null) yamlContent.value = yaml
+  ElMessage.success(yamlContent.value.trim() ? '测试描述已更新；YAML 脚本需根据新描述重新生成' : '测试描述已更新，保存后生效')
 }
+
+// ── 运行日志：过程日志来自引擎实时进度流，结论来自状态轮询 ──
+const { logs: runLogs, status: runStatus, live: runLive, streamEnded: runStreamEnded, add: addRunLog, start: startRunLog, finish: finishRunLog, follow: followRunLog } = useExecutionRunLog()
 
 
 // ── 缓存查看 ──
@@ -348,13 +355,22 @@ const dirty = computed(() =>
 
 
 
-/** 测试地址必填校验（保存与执行前统一拦截） */
+/**
+ * 目标网址是否必填：没有生效的登录账户时必须填（与创建页一致）；
+ * 有账户时以登录网址为入口，可以留空（登录后停在当前页，由描述里的第一步自行导航）。
+ */
+const urlRequired = computed(() => {
+  const m = currentLoginMethod.value
+  return !m || (m.enabled ?? 1) === 0
+})
+const urlPlaceholder = computed(() => (urlRequired.value
+  ? 'https://example.com/page（必填，执行时优先作为目标地址；可用 ${baseUrl} 引用环境地址）'
+  : '可选，留空则登录后停在当前页；可用 ${baseUrl} 引用环境地址'))
+
+/** 目标网址校验（保存与执行前统一拦截） */
 const requireUrl = (): boolean => {
   const url = testUrl.value.trim()
-  if (!url) {
-    ElMessage.warning('请填写测试地址（必填）')
-    return false
-  }
+  if (!url) return !urlRequired.value
   // 以占位符开头（如 ${baseUrl}/order）也合法：协议与域名在执行时由环境变量补出
   if (!isTestUrlAcceptable(url)) {
     ElMessage.warning('测试地址需以 http:// 或 https:// 开头，或以占位符开头（如 ${baseUrl}/order）')
@@ -388,6 +404,7 @@ const fetchCaseDetail = async () => {
       : (savedMode === 'CODE' && res?.scriptStatus === 'RECORDED' ? 'CODE' : 'NLP')
     if (res?.projectId) {
       try { loginMethods.value = await getLoginMethods(res.projectId) as unknown as LoginMethod[] } catch { loginMethods.value = [] }
+      try { environments.value = await getEnvironments(res.projectId) as unknown as Environment[] } catch { environments.value = [] }
     }
   } catch {
     ElMessage.error('获取用例详情失败')
@@ -417,25 +434,50 @@ const refreshExecutionResult = async () => {
 const executionPoller = useExecutionPoller(getExecutionStatus)
 
 const startPolling = async (executionId: string) => {
-  const outcome = await executionPoller.run(executionId)
+  const outcome = await executionPoller.run(executionId, {
+    // 实时进度连不上时，用轮询到的状态补过程日志
+    onUpdate: (status) => {
+      if (runLive.value) return
+      if (status.status === 'queued') addRunLog('任务排队中…')
+      else if (status.status === 'running') addRunLog('执行机正在执行…')
+    },
+  })
   if (outcome.kind === 'aborted') return
   executing.value = false
   await refreshExecutionResult()
+  // 实时流已经记过终态时，这里不再重复补结论行（提示与状态照常更新）
+  const logged = runStreamEnded.value
   switch (outcome.kind) {
     case 'completed':
+      if (!logged) {
+        addRunLog('执行完成', 'success')
+        if (outcome.reportUrl) addRunLog(`HTML 报告: ${outcome.reportUrl}`)
+      }
+      finishRunLog('success')
       ElMessage.success('执行完成')
       break
     case 'failed':
+      if (!logged) {
+        addRunLog(`执行失败: ${outcome.error || '执行机返回失败'}`, 'error')
+        if (outcome.reportUrl) addRunLog(`HTML 报告: ${outcome.reportUrl}`)
+      }
+      finishRunLog('failed')
       ElMessage.error(outcome.error || '执行失败')
       break
     case 'cancelled':
+      if (!logged) addRunLog(`执行已取消: ${outcome.error || '执行机返回已取消'}`, 'warning')
+      finishRunLog('failed')
       ElMessage.error(outcome.error || '执行已取消')
       break
     case 'timeout':
+      if (!logged) addRunLog('执行超时，请稍后到报告中心查看结果', 'error')
+      finishRunLog('failed')
       ElMessage.warning(`${outcome.error}，请稍后在报告中心查看结果`)
       break
     default:
       // expired：任务不存在或已过期；network_error：连续查询失败
+      if (!logged) addRunLog(`执行失败: ${outcome.error}`, 'error')
+      finishRunLog('failed')
       ElMessage.error(outcome.error)
   }
 }
@@ -485,7 +527,10 @@ const doExecute = async (payload: { environmentId: string | null; params: Record
       ElMessage.error(res?.errorDetail || res?.response?.data?.error || '执行提交失败')
       return
     }
-    ElMessage.success('执行任务已提交')
+    // 运行日志：先记录提交，再接引擎实时进度；结论由状态轮询给出
+    startRunLog()
+    addRunLog(`执行任务已提交，任务 ID: ${executionId}`)
+    void followRunLog(executionId)
     startPolling(executionId)
   } catch (e: any) {
     executing.value = false
@@ -651,9 +696,25 @@ const confirmGeneratedScript = async ({ nlp, yaml }: { nlp: string; yaml: string
 
 // ── 登录方式（换绑 / 编辑 / 新建 / 删除） ──
 const loginMethods = ref<LoginMethod[]>([])
-const currentLoginMethod = computed(() =>
+/** 用例所属项目的环境列表：用来找所选环境的默认登录账户 */
+const environments = ref<Environment[]>([])
+const caseEnv = computed(() => environments.value.find(e => e.id === caseEnvId.value) || null)
+const caseEnvName = computed(() => caseEnv.value?.name || '')
+/** 用例直接绑定的账户 */
+const directLoginMethod = computed(() =>
   loginMethods.value.find(m => m.id === detail.value.loginMethodId),
 )
+/**
+ * 生效的登录账户：用例直绑 > 所选环境的默认账户 > 无（与后端执行时的解析顺序一致）。
+ * 页面上的登录标识、目标网址是否必填、地址锁定都按它算。
+ */
+const currentLoginMethod = computed(() => {
+  const direct = directLoginMethod.value
+  if (direct) return direct
+  const envDefaultId = caseEnv.value?.defaultLoginMethodId
+  return envDefaultId ? loginMethods.value.find(m => m.id === envDefaultId) : undefined
+})
+const usesEnvDefaultLogin = computed(() => !directLoginMethod.value && !!currentLoginMethod.value)
 /** 统一登录是否被禁用（缺省视为启用，与后端 isLoginEnabled 语义一致） */
 const loginDisabled = computed(() => {
   const m = currentLoginMethod.value
@@ -663,8 +724,15 @@ const loginLabel = computed(() => {
   const m = currentLoginMethod.value
   if (!m) return '免登录'
   const base = `${m.type === 'cas' ? 'CAS 登录' : '本地登录'} · ${m.username || m.name}`
-  return loginDisabled.value ? `${base}（已禁用）` : base
+  const label = usesEnvDefaultLogin.value ? `环境默认 · ${base}` : base
+  return loginDisabled.value ? `${label}（已禁用）` : label
 })
+/** 登录方式弹窗里"不绑定"一项的含义：所选环境有默认账户时，不绑定 = 使用环境默认账户 */
+const unbindLoginLabel = computed(() => (
+  caseEnv.value?.defaultLoginMethodId
+    ? '不直接绑定（使用所选环境的默认登录账户）'
+    : '免登录（不执行登录阶段）'
+))
 
 /**
  * 测试地址锁定规则：绑定的登录方式已启用且缓存就绪时，地址取该登录方式的登录地址并禁止编辑；
@@ -778,7 +846,7 @@ const applyLoginChanges = async () => {
     try {
       const updated = await updateCase(String(caseId), { loginMethodId: '' }) as unknown as TestCase
       detail.value = { ...detail.value, ...(updated || {}), loginMethodId: '' }
-      ElMessage.success('已解绑，该用例将免登录执行')
+      ElMessage.success(caseEnv.value?.defaultLoginMethodId ? '已解绑，该用例将使用所选环境的默认登录账户' : '已解绑，该用例将免登录执行')
       loginDialog.value = false
     } catch (e: any) { ElMessage.error(e?.response?.data?.error || e?.message || '解绑失败') } finally { loginSaving.value = false }
     return

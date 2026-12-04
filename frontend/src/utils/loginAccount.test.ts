@@ -6,6 +6,8 @@ import {
   isNewLoginAccount,
   isSavedAccount,
   needsTargetUrl,
+  loginTypeOf,
+  resolveDefaultAccount,
 } from './loginAccount'
 
 /**
@@ -47,5 +49,35 @@ describe('loginAccount 哨兵值', () => {
     expect(needsTargetUrl('')).toBe(true)
     expect(needsTargetUrl('2128834917638832129')).toBe(false)
     expect(needsTargetUrl(NEW_LOGIN_ACCOUNT)).toBe(false)
+  })
+})
+
+describe('环境弹窗：登录类型与默认账户', () => {
+  const accounts = [
+    { id: 'a-cas', type: 'cas' as const },
+    { id: 'a-local-1', type: 'local' as const },
+    { id: 'a-local-2', type: 'local' as const },
+  ]
+
+  it('loginTypeOf：环境的登录类型就是默认账户的类型，没有默认账户即免登录', () => {
+    expect(loginTypeOf(null)).toBe('none')
+    expect(loginTypeOf(undefined)).toBe('none')
+    expect(loginTypeOf({ type: 'cas' })).toBe('cas')
+    expect(loginTypeOf({ type: 'local' })).toBe('local')
+    expect(loginTypeOf({ type: 'none' })).toBe('none')
+  })
+
+  it('切到免登录时清空默认账户', () => {
+    expect(resolveDefaultAccount('a-local-1', 'none', accounts)).toBe('')
+  })
+
+  it('切换登录类型时：当前账户仍是该类型则保留，否则取该类型的第一个账户', () => {
+    expect(resolveDefaultAccount('a-local-1', 'local', accounts)).toBe('a-local-1')
+    expect(resolveDefaultAccount('a-local-1', 'cas', accounts)).toBe('a-cas')
+    expect(resolveDefaultAccount('', 'local', accounts)).toBe('a-local-1')
+  })
+
+  it('该类型下没有账户时回落为空（不保留其它类型的账户）', () => {
+    expect(resolveDefaultAccount('a-cas', 'local', [accounts[0]])).toBe('')
   })
 })

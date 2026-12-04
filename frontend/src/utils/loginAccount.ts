@@ -24,3 +24,29 @@ export function isSavedAccount(id: string | null | undefined): boolean {
 export function needsTargetUrl(id: string | null | undefined): boolean {
   return isNoLoginAccount(id)
 }
+
+export type EnvLoginType = 'none' | 'cas' | 'local'
+
+/**
+ * 环境的登录类型 = 其默认账户的类型；没有默认账户即免登录。
+ * 环境本身不单独保存登录类型（后端只存默认账户引用），这里只是把账户类型翻译成界面上的单选项。
+ */
+export function loginTypeOf(method: { type?: string | null } | null | undefined): EnvLoginType {
+  return method?.type === 'cas' || method?.type === 'local' ? method.type : 'none'
+}
+
+/**
+ * 环境弹窗里切换登录类型后，默认账户该落成谁：
+ * - 切到免登录 → 清空
+ * - 当前账户仍属于新类型 → 保留用户的选择
+ * - 否则取该类型下的第一个账户；该类型下没有账户则清空
+ */
+export function resolveDefaultAccount(
+  currentId: string | null | undefined,
+  nextType: EnvLoginType,
+  accounts: { id: string; type?: string | null }[],
+): string {
+  if (nextType === 'none') return ''
+  if (accounts.some(a => a.id === currentId && loginTypeOf(a) === nextType)) return currentId as string
+  return accounts.find(a => loginTypeOf(a) === nextType)?.id ?? ''
+}

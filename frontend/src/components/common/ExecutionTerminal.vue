@@ -19,8 +19,9 @@
       <div class="terminal-header">
         <span class="terminal-title">
           <el-icon><Monitor /></el-icon>
-          执行日志
+          {{ title }}
         </span>
+        <span class="terminal-count">{{ logs.length }} 行</span>
         <div class="terminal-actions">
           <el-button size="small" text @click="toggleCollapse">
             <el-icon><ArrowUp /></el-icon>
@@ -38,6 +39,7 @@
             :key="index"
             class="log-line"
             :class="log.type"
+            :title="log.detail || undefined"
           >
             <span class="log-time">{{ log.time }}</span>
             <span class="log-message">{{ log.message }}</span>
@@ -49,7 +51,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import {
   Monitor,
   Loading,
@@ -64,25 +66,34 @@ interface LogEntry {
   time: string
   message: string
   type: 'info' | 'success' | 'error' | 'warning'
+  /** 文案被截断时的完整内容 */
+  detail?: string
 }
 
 const props = withDefaults(
   defineProps<{
     logs?: LogEntry[]
     status?: 'idle' | 'running' | 'success' | 'failed'
+    title?: string
   }>(),
   {
     logs: () => [],
-    status: 'idle'
+    status: 'idle',
+    title: '执行日志'
   }
 )
 
-const isCollapsed = ref(true)
+/** 默认收起；执行开始时自动展开，之后由用户自己决定 */
+const isCollapsed = ref(props.status === 'idle')
 const logContainer = ref<HTMLElement>()
 
 const toggleCollapse = () => {
   isCollapsed.value = !isCollapsed.value
 }
+
+watch(() => props.status, (status) => {
+  if (status === 'running') isCollapsed.value = false
+})
 
 // 计算状态
 const isRunning = computed(() => props.status === 'running')
@@ -111,16 +122,11 @@ const scrollToBottom = () => {
   }
 }
 
-// 暴露方法
-defineExpose({
-  addLog: (log: Omit<LogEntry, 'time'>) => {
-    // 外部控制 logs
-  },
-  setStatus: (status: 'idle' | 'running' | 'success' | 'failed') => {
-    // 外部控制 status
-  },
-  scrollToBottom
-})
+// 有新日志时贴到底部
+watch(() => props.logs.length, async () => {
+  await nextTick()
+  scrollToBottom()
+}, { flush: 'post' })
 </script>
 
 <style lang="scss" scoped>
@@ -206,6 +212,12 @@ defineExpose({
         color: #d4d4d4;
         font-size: 13px;
         font-weight: 500;
+      }
+
+      .terminal-count {
+        margin-left: auto;
+        color: #808080;
+        font-size: 12px;
       }
 
       .terminal-actions {

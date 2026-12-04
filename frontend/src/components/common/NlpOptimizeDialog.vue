@@ -1,0 +1,189 @@
+<template>
+  <el-dialog
+    :model-value="modelValue"
+    title="AI 优化"
+    width="720px"
+    append-to-body
+    :close-on-click-modal="false"
+    class="optimize-dialog"
+    @update:model-value="emit('update:modelValue', $event)"
+  >
+    <p class="optimize-hint">步骤优化 + 参数识别。优化后的步骤可以直接修改，应用后写回测试描述。</p>
+    <div class="optimize-meta">
+      <span class="meta-label">环境</span>
+      <span>{{ environmentName || '未选择环境' }}</span>
+      <span v-if="!environmentId" class="meta-tip">（只优化步骤，不做参数化）</span>
+    </div>
+
+    <div v-if="optimizing" class="optimizing">
+      <el-icon class="is-loading"><Loading /></el-icon>
+      <span>AI 正在优化步骤并识别参数，已等待 {{ elapsed }} 秒</span>
+      <span class="optimize-tip">通常需要 1~2 分钟，可以关闭弹窗，结果不会应用</span>
+    </div>
+
+    <template v-else-if="meta">
+      <div class="result-head">
+        <span class="result-title">优化后的步骤</span>
+        <span class="result-summary">{{ meta.summary || `${steps.length} 步` }}</span>
+      </div>
+      <StepBubbles v-model="steps" />
+      <OptimizeNotes :result="meta" :steps="steps" />
+    </template>
+
+    <el-empty v-else :image-size="60" description="本次没有拿到优化结果">
+      <el-button type="primary" @click="run">重试</el-button>
+    </el-empty>
+
+    <template #footer>
+      <el-button @click="emit('update:modelValue', false)">取消</el-button>
+      <el-button type="primary" :disabled="optimizing || !meta || !stepsToNlp(steps).trim()" @click="apply">应用到测试描述</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup lang="ts">
+import { ref, watch, onBeforeUnmount } from 'vue'
+import { ElMessage } from 'element-plus'
+import { Loading } from '@element-plus/icons-vue'
+import StepBubbles from './StepBubbles.vue'
+import OptimizeNotes from './OptimizeNotes.vue'
+import { optimizeNlp, type NlpOptimizeResult } from '@/api/nlp'
+import { resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
+
+/**
+ * AI 优化弹窗：打开即调用统一 NLP 优化服务（full 模式），结果以可编辑的步骤气泡展示，
+ * 用户点"应用到测试描述"后把气泡合成的一步一行文本交还给调用方。未应用则不改变任何内容。
+ */
+const props = defineProps<{
+  modelValue: boolean
+  /** 待优化的描述（打开时取调用方当前的草稿） */
+  nlp: string
+  projectId?: string | null
+  environmentId?: string | null
+  environmentName?: string | null
+}>()
+
+const emit = defineEmits<{
+  (e: 'update:modelValue', v: boolean): void
+  (e: 'apply', payload: { nlp: string }): void
+}>()
+
+const optimizing = ref(false)
+const elapsed = ref(0)
+const meta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'suggestions' | 'warnings' | 'summary'> | null>(null)
+const steps = ref<BubbleStep[]>([])
+let timer: number | null = null
+/** 每次打开 +1；弹窗关闭后返回的结果因序号对不上而被丢弃 */
+let seq = 0
+
+const stopTimer = () => {
+  if (timer !== null) { window.clearInterval(timer); timer = null }
+}
+
+const reset = () => {
+  stopTimer()
+  seq += 1
+  optimizing.value = false
+  elapsed.value = 0
+  meta.value = null
+  steps.value = []
+}
+
+const run = async () => {
+  const nlp = props.nlp.trim()
+  if (!nlp) { ElMessage.warning('请先填写测试描述'); return }
+  const mine = ++seq
+  optimizing.value = true
+  elapsed.value = 0
+  stopTimer()
+  timer = window.setInterval(() => { elapsed.value += 1 }, 1000)
+  try {
+    const result = await optimizeNlp({ nlp, projectId: props.projectId || null, environmentId: props.environmentId || null, mode: 'full' })
+    if (mine !== seq) return
+    steps.value = resultToSteps(result)
+    meta.value = {
+      appliedParameters: result.appliedParameters || [],
+      suggestions: result.suggestions || [],
+      warnings: result.warnings || [],
+      summary: result.summary || '',
+    }
+  } catch (e: any) {
+    if (mine !== seq) return
+    const timedOut = e?.code === 'ECONNABORTED' || /timeout/i.test(e?.message || '')
+    ElMessage.error(timedOut ? 'AI 优化超时，请稍后重试' : (e?.response?.data?.error || e?.message || 'AI 优化失败'))
+  } finally {
+    if (mine === seq) {
+      stopTimer()
+      optimizing.value = false
+    }
+  }
+}
+
+const apply = () => {
+  const nlp = stepsToNlp(steps.value)
+  emit('apply', { nlp })
+  emit('update:modelValue', false)
+}
+
+watch(() => props.modelValue, (open) => {
+  if (open) {
+    reset()
+    void run()
+  } else {
+    reset()
+  }
+})
+
+onBeforeUnmount(stopTimer)
+</script>
+
+<style lang="scss" scoped>
+.optimize-hint {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.optimize-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--color-text-regular);
+
+  .meta-label {
+    padding: 0 6px;
+    border-radius: var(--border-radius-small);
+    background: var(--el-fill-color);
+    color: var(--color-text-secondary);
+  }
+
+  .meta-tip { color: var(--color-text-secondary); }
+}
+
+.optimizing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px;
+  border-radius: var(--border-radius-base);
+  background: var(--el-color-primary-light-9);
+  color: var(--color-text-regular);
+  font-size: 14px;
+
+  .el-icon { color: var(--color-primary); }
+  .optimize-tip { margin-left: auto; font-size: 12px; color: var(--color-text-secondary); }
+}
+
+.result-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+
+  .result-title { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
+  .result-summary { font-size: 12px; color: var(--color-text-secondary); }
+}
+</style>
