@@ -61,9 +61,9 @@ Chrome 插件：测试用例可视化插件-v1.92（MV3，原生 JS，无构建�
 
 ## 七、环境与排障手册（Windows + PowerShell）
 
-- **JDK 11 强制**：enforcer 要求 `[11,12)`，本机 JDK 11 安装在 `D:\jdk-11`（Temurin zip 免安装）。所有 mvn 命令前必须 `$env:JAVA_HOME = "D:\jdk-11"`（系统默认 java 是 17，不设会被 enforcer 拦截）；`start-platform.bat` 已内置该设置。
+- **JDK 11 强制**：enforcer 要求 `[11,12)`，本机 JDK 11 安装在 `C:\Users\JakeTang\Java\jdk-11`（Temurin zip 免安装，用户级环境变量 `JAVA_HOME_11` 指向该目录）。所有 mvn 命令前必须 `$env:JAVA_HOME = $env:JAVA_HOME_11`（系统默认 JAVA_HOME 是 17，不设会被 enforcer 拦截）；`start-platform.bat` 已内置该设置。
 - **.bat 文件编码必须保持 GBK**：cmd 按 GBK 解析 bat，编辑工具默认存 UTF-8 会导致中文乱码甚至解析异常。编辑 `.bat` 后必须转回 GBK（`[System.IO.File]::WriteAllText($p, $text, [System.Text.Encoding]::GetEncoding(936))`）；同理 `.sql` 文件注意 BOM 问题。
-- 重启 Platform：杀 8081 进程 → 带 `JAVA_HOME=D:\jdk-11`、`SPRING_DATASOURCE_USERNAME/PASSWORD`、`JWT_SECRET`、`REPORT_UPLOAD_TOKEN` 启动 `mvn -pl platform-service spring-boot:run -DskipTests`，日志重定向 `logs/`。
+- 重启 Platform：杀 8081 进程 → 带 `JAVA_HOME=C:\Users\JakeTang\Java\jdk-11`、`SPRING_DATASOURCE_USERNAME/PASSWORD`、`JWT_SECRET`、`REPORT_UPLOAD_TOKEN` 启动 `mvn -pl platform-service spring-boot:run -DskipTests`，日志重定向 `logs/`。
 - PowerShell 调含中文的 JSON 接口：`Invoke-RestMethod` 的 body 用 `[System.Text.Encoding]::UTF8.GetBytes($json)`，否则 400（误判为代码问题的高发坑）。
 - 排障顺序：端口监听 → `logs/` 服务日志 → DB 数据（mysql.exe 直查）→ 直连 `POST http://localhost:3001/execute/async` 隔离验证执行引擎 → 再怀疑代码。
 - 一键启停：`start-platform.bat` / `start-platform.bat stop`。

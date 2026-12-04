@@ -21,8 +21,8 @@ set MYSQL_USER=root
 set MYSQL_PASS=cib@1234
 set DB_NAME=uitest
 
-rem JDK 11（enforcer 强制要求 [11,12)，安装于 D 盘，勿改用其他版本）
-set JAVA_HOME=D:\jdk-11
+rem JDK 11（enforcer 强制要求 [11,12)，安装于 C:\Users\JakeTang\Java，勿改用其他版本）
+set JAVA_HOME=C:\Users\JakeTang\Java\jdk-11
 
 rem Maven JVM 堆限制（低内存机器防 malloc 失败，应用堆在各启动命令行单独指定）
 set MAVEN_OPTS=-Xmx256m
