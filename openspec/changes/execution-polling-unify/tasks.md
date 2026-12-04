@@ -7,7 +7,7 @@
 - [x] 3. `api/cases.ts`：`getExecutionStatus`（`skipErrorToast`）
 - [x] 4. 详情页 `views/detail/index.vue` 接入统一实现，移除 `setInterval` 版本
 - [x] 5. 创建并执行 `stores/cases.ts` `runCaseAsync` 接入统一实现
-- [x] 6. 创建页调试 `views/create/index.vue` `handleDebug` 接入统一实现
+- [x] 6. 创建页调试 `views/create/index.vue` `handleDebug` 接入统一实现（该入口随后在 `create-page-simplify` 变更中随创建页重写移除）
 
 ## 测试
 
