@@ -29,7 +29,9 @@ export const executeSyncSchema = z.object({
   headless: z.boolean().nullish(),
   cacheContent: z.string().nullish(),
   nlp: z.string().min(1, 'nlp instruction must not be empty'),
-  executionMode: z.enum(['NLP', 'YAML']).optional(),
+  executionMode: z.enum(['NLP', 'YAML', 'CODE']).optional(),
+  script: z.string().nullish(),
+  screenshotMode: z.enum(['ERROR', 'ALL']).nullish(),
   trafficTaggingEnabled: z.boolean().nullish(),
   kafkaConfig: z.object({
     enabled: z.boolean().optional(),
@@ -41,6 +43,8 @@ export const executeSyncSchema = z.object({
   }).nullish(),
   loginMethod: loginMethodSchema.nullish(),
   targetUrl: z.string().nullish(),
+  params: z.record(z.string()).nullish(),
+  cacheKey: z.string().nullish(),
 });
 
 export const executeAsyncSchema = executeSyncSchema.omit({ yamlScript: true }).extend({

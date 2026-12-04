@@ -10,7 +10,7 @@ import type { ReportManager } from '../reports/manager.js';
 import { WorkerPool } from './worker-pool.js';
 import { getConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
-import { ValidationError } from '../utils/errors.js';
+import { NotFoundError, ValidationError } from '../utils/errors.js';
 
 export class Orchestrator {
   private workerPool: WorkerPool;
@@ -55,10 +55,14 @@ export class Orchestrator {
       cacheContent: input.cacheContent,
       reportFileName: this.reportFileName(input.name),
       executionMode: input.executionMode ?? 'NLP',
+      script: input.script,
+      screenshotMode: input.screenshotMode,
       trafficTaggingEnabled: input.trafficTaggingEnabled ?? config.OBSERVABILITY_ENABLED,
       kafkaConfig: input.kafkaConfig,
       loginMethod: input.loginMethod,
       targetUrl: input.targetUrl,
+      params: input.params,
+      cacheKey: input.cacheKey,
     });
 
     const position = await this.queue.getPosition(executionId);
@@ -99,10 +103,14 @@ export class Orchestrator {
       cacheContent: input.cacheContent,
       reportFileName: this.reportFileName(input.name),
       executionMode: input.executionMode ?? 'NLP',
+      script: input.script,
+      screenshotMode: input.screenshotMode,
       trafficTaggingEnabled: input.trafficTaggingEnabled ?? config.OBSERVABILITY_ENABLED,
       kafkaConfig: input.kafkaConfig,
       loginMethod: input.loginMethod,
       targetUrl: input.targetUrl,
+      params: input.params,
+      cacheKey: input.cacheKey,
     });
 
     // 4. 推送 queued
@@ -123,7 +131,9 @@ export class Orchestrator {
   async getStatus(executionId: string): Promise<Partial<ExecutionRecord>> {
     const record = this.store.get(executionId);
     if (!record) {
-      throw new ValidationError(`执行记录不存在: ${executionId}`);
+      // 执行记录是内存态，服务重启后必然丢失；用 404 语义让调用方（平台）能区分
+      //「任务已不存在，无需继续轮询」和「引擎内部错误，可稍后重试」。
+      throw new NotFoundError(`执行记录不存在: ${executionId}`);
     }
 
     const position = await this.queue.getPosition(executionId);

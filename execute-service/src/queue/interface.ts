@@ -12,11 +12,19 @@ export interface QueueTask {
   headless: boolean;
   cacheContent?: string;
   reportFileName: string;
-  executionMode?: 'NLP' | 'YAML';
+  executionMode?: 'NLP' | 'YAML' | 'CODE';
+  /** CODE 模式：录制脚本内容 */
+  script?: string;
+  /** CODE 模式步骤截图模式：ERROR=仅失败/AI兜底步骤（默认），ALL=全步骤截图 */
+  screenshotMode?: 'ERROR' | 'ALL';
   trafficTaggingEnabled?: boolean;
   kafkaConfig?: KafkaConfig;
   loginMethod?: LoginMethodPayload;
   targetUrl?: string;
+  /** 平台解析好的参数值表（原始文本在 worker 入口渲染；原始文本保留给录制器做占位符还原） */
+  params?: Record<string, string>;
+  /** 缓存分片标识；缺省沿用 caseId */
+  cacheKey?: string;
 }
 
 // ── 队列接口 ──

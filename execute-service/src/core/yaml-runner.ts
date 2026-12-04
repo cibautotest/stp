@@ -12,6 +12,9 @@ import fs from 'node:fs/promises';
 import type { ApiExchangeProducer } from '../observability/kafka.js';
 import { NetworkObserver } from '../observability/network-observer.js';
 import { getConfig } from '../config.js';
+import { hasDynamicContent, stripDynamicTag } from '../utils/dynamic-content.js';
+import { DumpCollector, registerCollector } from '../recorder/dump-collector.js';
+import { cacheIdFor, loginCacheIdFor } from './placeholder.js';
 
 /**
  * YAML 脚本执行器
@@ -33,10 +36,13 @@ export class YamlRunner {
     reportFileName?: string, producer?: ApiExchangeProducer, trafficTaggingEnabled = false,
     loginMethod?: LoginMethodPayload,
     targetUrl?: string,
+    cacheKey?: string,
   ): Promise<ExecutionResult> {
+    // 缓存 id：含占位符的用例按环境分片（caseId__{cacheKey}），否则沿用 caseId
+    const cacheId = cacheIdFor(caseId, cacheKey);
     const cacheDir = path.resolve('midscene_run/cache');
     await fs.mkdir(cacheDir, { recursive: true });
-    if (cacheContent) await fs.writeFile(path.join(cacheDir, `${caseId}.cache.yaml`), cacheContent, 'utf8');
+    if (cacheContent) await fs.writeFile(path.join(cacheDir, `${cacheId}.cache.yaml`), cacheContent, 'utf8');
     const browser = await chromium.launch({ headless, channel: 'chrome', args: ['--ignore-certificate-errors'] });
     const context = await browser.newContext({ ignoreHTTPSErrors: true }); const observer = this.createNetworkObserver(executionId, caseId, producer, trafficTaggingEnabled);
     await observer?.install(context); const page = await context.newPage();
@@ -44,7 +50,7 @@ export class YamlRunner {
     // 登录阶段：非免登录方式时先执行登录（独立缓存 ID，浏览器不中断）
     if (loginMethod && loginMethod.type && loginMethod.type !== 'none') {
       progressBus.emit(executionId, { type: 'step_progress', subTask: '正在执行登录阶段...' });
-      await this.runLoginStage(page, executionId, loginMethod);
+      await this.runLoginStage(page, executionId, loginMethod, cacheKey);
     }
 
     // NLP 模式目标页面导航：NLP 本身不含网址时，先打开目标页（登录后跳转到业务地址；
@@ -54,7 +60,11 @@ export class YamlRunner {
       await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
     }
 
-    const agent = new PlaywrightAgent(page, { generateReport: true, reportFileName: reportFileName || executionId, cache: { id: caseId } });
+    const agent = new PlaywrightAgent(page, { generateReport: true, reportFileName: reportFileName || executionId, cache: { id: cacheId } });
+    // 录制：业务阶段执行期间收集每步 Locate 命中信息，并在执行当时的 DOM 上反查生成升级 selector
+    const dumpCollector = new DumpCollector(page);
+    agent.addDumpUpdateListener(dumpCollector.listener);
+    registerCollector(executionId, dumpCollector);
     try {
       if (cancelManager.isCancelled(executionId)) return this.cancelledResult(executionId);
       progressBus.emit(executionId, { type: 'step_progress', subTask: 'Executing natural-language test instruction with Midscene...' });
@@ -62,14 +72,14 @@ export class YamlRunner {
       // 普通步骤照常读写缓存（提速）。多步指令按行拆分执行：动态行 cacheable:false，普通行正常缓存。
       // 剥离动态标签（标签只用于缓存判定，不能发给 AI——否则会被当成内容的一部分，
       // 例如 AI 把【动态】翻译成“记录不缓存”塞进输入值里）
-      const cleanLine = (l: string) => l.replace(/[【\[]动态[】\]]\s*/g, '').trim();
+      const cleanLine = stripDynamicTag;
       const lines = nlp.split('\n').map(cleanLine).filter(Boolean);
       const fileState: { lastDownloadPath?: string } = {};
       if (lines.length <= 1) {
         // 单步指令：优先识别自定义文件步骤，否则整条按动态与否决定缓存
         const handled = await this.tryCustomFileStep(page, agent, lines[0] || nlp, progressBus, executionId, fileState);
         if (!handled) {
-          const dynamic = this.hasDynamicContent(nlp);
+          const dynamic = hasDynamicContent(nlp);
           if (dynamic) {
             logger.info({ executionId, caseId }, '单步指令含动态内容，本步禁用 plan 缓存');
           }
@@ -78,15 +88,17 @@ export class YamlRunner {
       } else {
         // 多步指令：逐行执行（文件步骤自定义处理；动态行禁缓存；普通行正常缓存）
         for (let li = 0; li < lines.length; li++) {
+          logger.info(li, "====================" +lines[li]+"=========================");
           const rawLine = nlp.split('\n').map(l => l.trim()).filter(Boolean)[li] || lines[li];
           const line = lines[li];
           progressBus.emit(executionId, { type: 'step_progress', subTask: `执行步骤: ${line.slice(0, 60)}` });
           const handled = await this.tryCustomFileStep(page, agent, line, progressBus, executionId, fileState);
           if (handled) continue;
-          const dynamic = this.hasDynamicContent(rawLine);
+          const dynamic = hasDynamicContent(rawLine);
           if (dynamic) {
             logger.info({ executionId, caseId }, '步骤含动态内容，该步禁用 plan 缓存: %s', line.slice(0, 60));
           }
+          logger.info("=============== start ai act ======================");
           await agent.aiAct(line, dynamic ? { cacheable: false } : undefined);
         }
       }
@@ -109,10 +121,14 @@ export class YamlRunner {
     cacheContent?: string,
     reportFileName?: string, producer?: ApiExchangeProducer, trafficTaggingEnabled = false,
     loginMethod?: LoginMethodPayload,
+    targetUrl?: string,
+    cacheKey?: string,
   ): Promise<ExecutionResult> {
+    // 缓存 id：含占位符的用例按环境分片（caseId__{cacheKey}），否则沿用 caseId
+    const cacheId = cacheIdFor(caseId, cacheKey);
     const cacheDir = path.resolve('midscene_run/cache');
     await fs.mkdir(cacheDir, { recursive: true });
-    const cachePath = path.join(cacheDir, `${caseId}.cache.yaml`);
+    const cachePath = path.join(cacheDir, `${cacheId}.cache.yaml`);
     if (cacheContent) await fs.writeFile(cachePath, cacheContent, 'utf8');
     // 1. 解析 YAML
     const rawDoc = yaml.load(yamlScript) as YamlDoc;
@@ -143,7 +159,7 @@ export class YamlRunner {
         type: 'step_progress',
         subTask: '正在执行登录阶段...',
       });
-      await this.runLoginStage(page, executionId, loginMethod);
+      await this.runLoginStage(page, executionId, loginMethod, cacheKey);
     }
 
     // 3. 从 YAML agent 段提取 Agent 初始化配置
@@ -158,11 +174,15 @@ export class YamlRunner {
       replanningCycleLimit: agentConfig.replanningCycleLimit,
       aiActContext: agentConfig.aiActContext,
       cache: {
-        id: caseId,
+        id: cacheId,
       },
     };
 
     const agent = new PlaywrightAgent(page, agentOpts);
+    // 录制：业务阶段执行期间收集每步 Locate 命中信息，并在执行当时的 DOM 上反查生成升级 selector
+    const dumpCollector = new DumpCollector(page);
+    agent.addDumpUpdateListener(dumpCollector.listener);
+    registerCollector(executionId, dumpCollector);
 
     try {
       // 4. 检查取消
@@ -170,21 +190,22 @@ export class YamlRunner {
         return this.cancelledResult(executionId);
       }
 
-      // 5. 导航到目标 URL（登录阶段已完成且目标 URL 即登录页时跳过，避免跳回登录页导致业务步骤失败）
-      const skipGoto =
-        !!loginMethod?.loginUrl &&
-        !!rawDoc.web?.url &&
-        this.urlsEqual(rawDoc.web.url, loginMethod.loginUrl);
+      // 5. 导航到目标 URL：用例测试地址（targetUrl）优先，回退 YAML 的 web.url；
+      //    若与登录页相同则跳过，避免登录阶段后跳回登录页导致业务步骤失败
+      const navUrl = targetUrl?.trim() || rawDoc.web?.url;
+      const skipGoto = !!loginMethod?.loginUrl && !!navUrl && this.urlsEqual(navUrl, loginMethod.loginUrl);
 
-      if (skipGoto) {
-        logger.info({ executionId, url: rawDoc.web!.url }, '目标 URL 即登录页，登录阶段后跳过重复导航');
+      if (!navUrl) {
+        logger.info({ executionId }, '未提供目标地址，跳过前置导航');
+      } else if (skipGoto) {
+        logger.info({ executionId, url: navUrl }, '目标 URL 即登录页，登录阶段后跳过重复导航');
       } else {
         progressBus.emit(executionId, {
           type: 'step_progress',
-          subTask: `正在打开 ${rawDoc.web?.url}`,
+          subTask: `正在打开 ${navUrl}`,
         });
 
-        await page.goto(rawDoc.web!.url, {
+        await page.goto(navUrl, {
           waitUntil: 'domcontentloaded',
           timeout: 30000,
         });
@@ -448,28 +469,18 @@ export class YamlRunner {
   }
 
   /**
-   * 动态内容检测：显式标签（【动态】/[动态]）或动态关键词（验证码/滑块/点选/随机数/当前日期等）。
+   * 动态内容检测（共享工具，与录制器保持一致判定）：
    * 命中即禁用本次 aiAct 的 plan 缓存——plan 缓存固化的是 AI 规划时识别的具体值
    * （如验证码文本 "Na 47Jg"），重放必然过期；禁用后 AI 每次执行重新识别。
    */
   private hasDynamicContent(text: string): boolean {
-    if (!text) return false;
-    if (/[【\[]动态[】\]]/.test(text)) return true;
-    const dynamicKeyword = new RegExp(
-      '验证码|captcha|滑块|滑动验证|点选|图形码|' +
-      '短信.{0,4}(码|验证)|邮箱.{0,4}(码|验证)|邮件.{0,4}(码|验证)|' +
-      '动态(密码|口令|值)|一次性(密码|口令|验证)|' +
-      '随机(数|码|值)|验证字符|' +
-      '当前日期|今天日期|当日日期|当前时间|时间戳|uuid',
-      'i',
-    );
-    return dynamicKeyword.test(text.replace(/\s+/g, ''));
+    return hasDynamicContent(text);
   }
 
   /**
-   * URL 规范化比较：忽略协议差异、末尾斜杠与 hash
+   * URL 规范化比较：忽略协议差异、末尾斜杠与 hash（CODE runner 复用）
    */
-  private urlsEqual(a: string, b: string): boolean {
+  urlsEqual(a: string, b: string): boolean {
     const normalize = (u: string) =>
       u.trim().replace(/^https?:\/\//i, '').replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
     return normalize(a) === normalize(b);
@@ -478,13 +489,16 @@ export class YamlRunner {
   /**
    * 登录阶段：以独立缓存 ID 执行登录 YAML（首次 AI 生成缓存，后续命中），
    * 执行完成后浏览器保持打开，供后续业务步骤继续使用。
+   * （public：CODE 模式 runner 复用同一登录阶段，保持登录缓存语义）
    */
-  private async runLoginStage(
+  async runLoginStage(
     page: Page,
     executionId: string,
     lm: LoginMethodPayload,
+    cacheKey?: string,
   ): Promise<void> {
-    const loginCacheId = `login_${lm.id}`;
+    // 登录缓存 id：含占位符的登录方式按环境分片（login_{id}__{cacheKey}），否则沿用 login_{id}
+    const loginCacheId = loginCacheIdFor(lm.id, cacheKey);
     logger.info({ executionId, loginMethodId: lm.id, type: lm.type, cacheId: loginCacheId }, '开始登录阶段');
 
     const loginAgent = new PlaywrightAgent(page, {
@@ -633,7 +647,7 @@ export class YamlRunner {
     };
   }
 
-  private createNetworkObserver(
+  createNetworkObserver(
     executionId: string,
     caseId: string,
     producer?: ApiExchangeProducer,
