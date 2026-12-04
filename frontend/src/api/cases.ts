@@ -1,5 +1,6 @@
 import request from './axios'
 import type { TestCase, BatchExecuteResult, BatchProgress, CaseCacheShard, PlaceholderResolution } from '@/types'
+import type { ExecutionStatus } from '@/utils/executionPolling'
 
 // 获取所有用例 - 后端直接返回数组
 export const getCases = () => {
@@ -144,6 +145,11 @@ export const debugExecute = (data: { projectId: string; name?: string; nlp: stri
   return request.post<{ executionId: string; status: string }>('/platform/execute/debug', data)
 }
 export const cancelDebugExecute = (executionId: string) => request.post(`/platform/execute/debug/${encodeURIComponent(executionId)}/cancel`)
+
+// 查询执行状态（平台转发到实际执行机）。轮询期间失败不弹全局提示，由轮询器统一给出结论。
+export const getExecutionStatus = (executionId: string) => {
+  return request.get<ExecutionStatus>(`/platform/execute/${encodeURIComponent(executionId)}/status`, { skipErrorToast: true })
+}
 
 // 批量执行用例（可指定环境；空 → 各用例项目的当前环境）
 export const batchExecuteCases = (caseIds: string[], environmentId?: string | null) => {

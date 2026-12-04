@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { TestCase } from '@/types'
-import { getCases, createCase, deleteCase, executeCase, createAndExecute, request, type ExecutionMode, type ExecuteOptions } from '@/api'
+import { getCases, createCase, deleteCase, executeCase, createAndExecute, request, getExecutionStatus, type ExecutionMode, type ExecuteOptions } from '@/api'
+import { pollExecution } from '@/utils/executionPolling'
 
 export type CaseStatus = 'all' | 'SUCCESS' | 'FAILED' | 'RUNNING' | 'PENDING'
 
@@ -124,49 +125,45 @@ export const useCaseStore = defineStore('cases', () => {
       }
 
       // 3) 通过平台轮询状态。平台会按 execution_record 中保存的地址请求实际执行机。
-      const maxPolls = 100
-      const pollInterval = 3000 // ms
+      //    轮询规则（终态、超时、失败容忍）统一在 utils/executionPolling。
+      const outcome = await pollExecution(
+        () => getExecutionStatus(executionId),
+        {
+          onUpdate: status => onStatusUpdate?.(status.status, status.reportUrl, status.queuePosition, status.error),
+        },
+      )
 
-      for (let i = 0; i < maxPolls; i++) {
-        await new Promise(resolve => setTimeout(resolve, pollInterval))
-
-        const statusRes = await request.get<{
-          status: string
-          reportUrl?: string
-          error?: string
-          queuePosition?: number
-        }>(`/platform/execute/${encodeURIComponent(executionId)}/status`)
-
-        const { status, reportUrl, error, queuePosition } = statusRes
-
-        onStatusUpdate?.(status, reportUrl, queuePosition, error)
-
-        if (status === 'completed') {
-          // 4) 回调后端更新 TestCase 记录
-          await request.post('/callback/execution-result', {
-            caseId,
-            executionId,
-            status: 'SUCCESS',
-            reportUrl: reportUrl || ''
-          })
-          return { caseId, executionId, success: true }
-        }
-
-        if (status === 'failed') {
-          await request.post('/callback/execution-result', {
-            caseId,
-            executionId,
-            status: 'FAILED',
-            reportUrl: reportUrl || '',
-            error: error || 'Execution failed'
-          })
-          return { caseId, executionId, success: false, errorType: 'execution_failed', errorDetail: error }
-        }
+      if (outcome.kind === 'completed') {
+        // 4) 回调后端更新 TestCase 记录
+        await request.post('/callback/execution-result', {
+          caseId,
+          executionId,
+          status: 'SUCCESS',
+          reportUrl: outcome.reportUrl || ''
+        })
+        return { caseId, executionId, success: true }
       }
 
-      // 超时
-      onStatusUpdate?.('failed', undefined, undefined, `执行超时：已等待 ${maxPolls * pollInterval / 1000} 秒（${maxPolls} 次轮询），任务未在预期时间内完成`)
-      return { caseId, executionId, success: false, errorType: 'timeout', errorDetail: `执行超时：已等待 ${maxPolls * pollInterval / 1000} 秒（${maxPolls} 次轮询）` }
+      if (outcome.kind === 'failed' || outcome.kind === 'cancelled') {
+        await request.post('/callback/execution-result', {
+          caseId,
+          executionId,
+          status: 'FAILED',
+          reportUrl: outcome.kind === 'failed' ? outcome.reportUrl || '' : '',
+          error: outcome.error || 'Execution failed'
+        })
+        return { caseId, executionId, success: false, errorType: 'execution_failed', errorDetail: outcome.error }
+      }
+
+      // 超时 / 查询失败 / 任务已过期：用例已保存，执行未得到结果
+      if (outcome.kind === 'timeout') {
+        onStatusUpdate?.('failed', undefined, undefined, outcome.error)
+      }
+      // 本方法不传中止信号，理论上不会出现 aborted；兜底按网络错误处理
+      if (outcome.kind === 'aborted') {
+        return { caseId, executionId, success: false, errorType: 'network_error', errorDetail: '执行状态查询已中止' }
+      }
+      return { caseId, executionId, success: false, errorType: outcome.kind, errorDetail: outcome.error }
     } catch (error) {
       console.error('runCaseAsync failed:', error)
       const errMsg = (error as any)?.message || '未知网络错误'

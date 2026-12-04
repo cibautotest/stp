@@ -232,7 +232,8 @@ import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestio
 import { placeholderNames as placeholderNamesOf } from '@/utils/placeholder'
 import { useProjectStore, useCaseStore, useConfigStore } from '@/stores'
 import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
-import { nlpToActions, debugExecute, cancelDebugExecute, getCaseDirectories, streamNlpToYaml, getLoginMethods, createLoginMethod, type CaseDirectory, type LoginMethod, type LoginMethodType } from '@/api/cases'
+import { nlpToActions, debugExecute, cancelDebugExecute, getCaseDirectories, streamNlpToYaml, getLoginMethods, createLoginMethod, getExecutionStatus, type CaseDirectory, type LoginMethod, type LoginMethodType } from '@/api/cases'
+import { pollExecution } from '@/utils/executionPolling'
 import yamlLib from 'js-yaml'
 import { request } from '@/api'
 import type { YamlConfig, FlowStepType } from '@/types'
@@ -629,27 +630,29 @@ const handleDebug = async (headless: boolean) => {
     debugExecutionId.value = result.executionId
     addLog(`调试任务已提交，任务 ID: ${result.executionId}`, 'info')
     ElMessage.success('调试任务已提交；该操作不会创建测试用例')
-    for (let attempt = 0; attempt < 100; attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 3000))
-      const status = await request.get<{ status: string; reportUrl?: string; error?: string }>(
-        `/platform/execute/${encodeURIComponent(result.executionId)}/status`
-      )
-      if (status.status === 'completed') {
-        addLog('调试执行完成', 'success')
-        if (status.reportUrl) addLog(`HTML 报告: ${status.reportUrl}`, 'info')
-        executionStatus.value = 'success'
-        debugExecutionId.value = ''
-        return
-      }
-      if (status.status === 'failed' || status.status === 'cancelled') {
-        addLog(`调试执行失败: ${status.error || '执行机返回失败'}`, 'error')
-        executionStatus.value = 'failed'
-        debugExecutionId.value = ''
-        return
-      }
-      addLog(status.status === 'running' ? '正在调试执行…' : '调试任务排队中…')
+    // 轮询规则（终态、超时、失败容忍）统一在 utils/executionPolling
+    const outcome = await pollExecution(() => getExecutionStatus(result.executionId), {
+      onUpdate: status => {
+        if (status.status !== 'completed' && status.status !== 'failed' && status.status !== 'cancelled') {
+          addLog(status.status === 'running' ? '正在调试执行…' : '调试任务排队中…')
+        }
+      },
+    })
+    if (outcome.kind === 'completed') {
+      addLog('调试执行完成', 'success')
+      if (outcome.reportUrl) addLog(`HTML 报告: ${outcome.reportUrl}`, 'info')
+      executionStatus.value = 'success'
+      debugExecutionId.value = ''
+      return
     }
-    addLog('调试执行超时，请稍后查看执行机日志', 'error')
+    if (outcome.kind === 'failed' || outcome.kind === 'cancelled') {
+      addLog(`调试执行失败: ${outcome.error || '执行机返回失败'}`, 'error')
+    } else if (outcome.kind === 'timeout') {
+      addLog('调试执行超时，请稍后查看执行机日志', 'error')
+    } else if (outcome.kind !== 'aborted') {
+      // expired：任务不存在或已过期；network_error：连续查询失败
+      addLog(`调试执行失败: ${outcome.error}`, 'error')
+    }
     executionStatus.value = 'failed'
     debugExecutionId.value = ''
   } catch (error: any) {
@@ -781,6 +784,10 @@ const handleExecuteAndSave = async () => {
         addLog(result.errorDetail || '执行状态查询失败：无法连接到执行服务', 'error')
         executionStatus.value = 'failed'
         ElMessage.error('执行服务连接失败')
+      } else if (result.errorType === 'expired') {
+        addLog(result.errorDetail || '执行任务不存在或已过期', 'error')
+        executionStatus.value = 'failed'
+        ElMessage.warning('用例保存成功，但执行任务已失效')
       } else if (result.errorType === 'execution_failed') {
         addLog(result.errorDetail || '测试执行失败', 'error')
         executionStatus.value = 'failed'

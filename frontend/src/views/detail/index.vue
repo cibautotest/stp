@@ -257,7 +257,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CaseMetaBar, ScriptPanel, CacheDialog } from '@/components/detail'
@@ -265,11 +265,12 @@ import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, Resolv
 import { PlaceholderEditor } from '@/components/code'
 import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
 import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
+import { useExecutionPoller } from '@/composables/useExecutionPoller'
 import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable } from '@/utils/placeholder'
 import { useCaseStore, useConfigStore } from '@/stores'
 import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
-import { getCase, getCaseCaches, updateCase, streamNlpToYaml, request, getEnvironments } from '@/api'
-import { getLoginMethods, createLoginMethod, updateLoginMethod, deleteLoginMethod, type LoginMethod, type LoginMethodType } from '@/api/cases'
+import { getCase, getCaseCaches, updateCase, streamNlpToYaml, getEnvironments } from '@/api'
+import { getLoginMethods, createLoginMethod, updateLoginMethod, deleteLoginMethod, getExecutionStatus, type LoginMethod, type LoginMethodType } from '@/api/cases'
 import type { CaseCacheShard, TestCase } from '@/types'
 
 /**
@@ -412,42 +413,31 @@ const refreshExecutionResult = async () => {
   } catch { /* 刷新失败不阻断 */ }
 }
 
-// ── 执行 ──
-let pollTimer: number | null = null
-let pollCount = 0
+// ── 执行状态轮询：规则统一在 utils/executionPolling，组件卸载时自动中止 ──
+const executionPoller = useExecutionPoller(getExecutionStatus)
 
-const stopPolling = () => {
-  if (pollTimer !== null) { window.clearInterval(pollTimer); pollTimer = null }
-  pollCount = 0
-}
-
-const startPolling = (executionId: string) => {
-  stopPolling()
-  pollTimer = window.setInterval(async () => {
-    pollCount += 1
-    try {
-      const res = await request.get<{ status: string; reportUrl?: string; error?: string }>(
-        `/platform/execute/${encodeURIComponent(executionId)}/status`,
-      ) as unknown as { status: string; reportUrl?: string; error?: string }
-      if (res?.status === 'completed') {
-        stopPolling(); executing.value = false
-        await refreshExecutionResult()
-        ElMessage.success('执行完成')
-        return
-      }
-      if (res?.status === 'failed') {
-        stopPolling(); executing.value = false
-        await refreshExecutionResult()
-        ElMessage.error(res.error || '执行失败')
-        return
-      }
-    } catch { /* 单次查询失败继续轮询 */ }
-
-    if (pollCount >= 100) {
-      stopPolling(); executing.value = false
-      ElMessage.warning('执行状态轮询超时，请稍后在报告中心查看结果')
-    }
-  }, 3000)
+const startPolling = async (executionId: string) => {
+  const outcome = await executionPoller.run(executionId)
+  if (outcome.kind === 'aborted') return
+  executing.value = false
+  await refreshExecutionResult()
+  switch (outcome.kind) {
+    case 'completed':
+      ElMessage.success('执行完成')
+      break
+    case 'failed':
+      ElMessage.error(outcome.error || '执行失败')
+      break
+    case 'cancelled':
+      ElMessage.error(outcome.error || '执行已取消')
+      break
+    case 'timeout':
+      ElMessage.warning(`${outcome.error}，请稍后在报告中心查看结果`)
+      break
+    default:
+      // expired：任务不存在或已过期；network_error：连续查询失败
+      ElMessage.error(outcome.error)
+  }
 }
 
 /** 执行前校验：测试地址、YAML / 录制脚本可用性；通过返回 true */
@@ -858,8 +848,6 @@ onMounted(async () => {
   await caseStore.fetchCases()
   await fetchCaseDetail()
 })
-
-onBeforeUnmount(stopPolling)
 </script>
 
 <style scoped lang="scss">
