@@ -64,9 +64,7 @@ const initChart = () => {
         name: '成功率范围',
         type: 'boxplot',
         data: boxData,
-        boxWidth: ['40%', '60%'],
         itemStyle: { color: '#409eff', borderColor: '#2a6eb0' },
-        lineStyle: { width: 2 },
         tooltip: { show: false }
       },
       {

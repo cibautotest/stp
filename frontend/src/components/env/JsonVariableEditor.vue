@@ -16,7 +16,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { EditorView, basicSetup } from 'codemirror'
 import { EditorState } from '@codemirror/state'
 import { json, jsonParseLinter } from '@codemirror/lang-json'
@@ -46,7 +46,8 @@ const emit = defineEmits<{
 
 const containerRef = ref<HTMLElement>()
 const error = ref<string | null>(null)
-const parsed = ref<JsonValue | null>(null)
+// 递归类型 JsonValue 经 ref 深度解包会触发 TS2589，这里只在整体替换时更新，使用 shallowRef
+const parsed = shallowRef<JsonValue | null>(null)
 let view: EditorView | null = null
 
 const summary = computed(() => {

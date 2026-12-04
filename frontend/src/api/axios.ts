@@ -1,4 +1,4 @@
-import axios from 'axios'
+import axios, { type AxiosRequestConfig } from 'axios'
 import { ElMessage, ElNotification } from 'element-plus'
 import router from '@/router'
 
@@ -9,8 +9,19 @@ declare module 'axios' {
   }
 }
 
+/**
+ * 已解包的 HTTP 客户端类型：响应拦截器已把 AxiosResponse 解包为 response.data，
+ * 因此各方法的泛型 T 直接表示业务数据，调用方无需再取 .data。
+ */
+export interface HttpClient {
+  get<T = any>(url: string, config?: AxiosRequestConfig): Promise<T>
+  delete<T = any>(url: string, config?: AxiosRequestConfig): Promise<T>
+  post<T = any>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T>
+  put<T = any>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T>
+}
+
 // 创建 axios 实例
-const service = axios.create({
+const rawService = axios.create({
   baseURL: '/api',
   timeout: 60000,
   headers: {
@@ -19,7 +30,7 @@ const service = axios.create({
 })
 
 // 请求拦截器 — 自动添加 JWT Token
-service.interceptors.request.use(
+rawService.interceptors.request.use(
   (config) => {
     return config
   },
@@ -29,7 +40,7 @@ service.interceptors.request.use(
 )
 
 // 响应拦截器
-service.interceptors.response.use(
+rawService.interceptors.response.use(
   (response) => {
     const res = response.data
     if (res.success === false) {
@@ -82,5 +93,8 @@ service.interceptors.response.use(
   }
 )
 
-export default service
-export { service as request }
+// 拦截器已把响应解包为 data，此处把实例类型收窄为 HttpClient
+const client = rawService as unknown as HttpClient
+
+export default client
+export { client as request }

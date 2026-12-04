@@ -146,7 +146,7 @@ const caseStore = useCaseStore()
 const trendProjectId = ref('')
 const currentPage = ref(1)
 
-const pcasesByProjectId = (pid: string) => caseStore.cases.filter(c => (c as any).projectId === pid)
+const pcasesByProjectId = (pid: string | undefined) => caseStore.cases.filter(c => (c as any).projectId === pid)
 const pnameById = (pid: string) => projectStore.projects.find(p => p.id === pid)?.name || pid
 
 const stats = computed(() => {
