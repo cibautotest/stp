@@ -38,6 +38,7 @@
   var _state = STATE.UNAUTHENTICATED;
   var _authToken = null;
   var _currentUser = null;
+  var _loginBusy = false; // 登录请求进行中（防重入 + 控制按钮 loading 态）
 
   // ═══════════════════════════════════════════════════════════
   //  步骤日志系统（按项目维度分组持久化）
@@ -104,13 +105,6 @@
         if (list[j].status === 'failure') return; // 最近一条已是失败（同一失败已处理）
       }
     }
-  }
-
-  function clearStepLog(projectId) {
-    if (!projectId) return;
-    var all = readStepLogAll();
-    delete all[projectId];
-    writeStepLogAll(all);
   }
 
   // ─── 当前页面 URL 跟踪 ─────────────────────────────────────
@@ -991,19 +985,31 @@
     renderStepList(steps);
   }
 
-  // ─── 清空历史：删除该项目全部本地数据（步骤日志 + 已生成指纹） ──
+  // ─── 清空：只删除「历史录制的步骤」（所有项目的步骤日志 + 已生成用例指纹） ──
+  // 红线：绝不动登录态与连接配置（midscene_auth_token / midscene_auth_username /
+  //       midscene_platform_url / midscene_project_list / midscene_project_id 等），
+  //       也不调用 localStorage.clear()，避免用户清步骤后被踢回登录页。
+  // 注意：入口在侧边栏顶部工具栏，与"当前项目"无关，因此按全项目维度清空；
+  // 只清 DOM 不写回 localStorage 的话，重开面板历史会复活，所以必须落盘清空。
   function handleClearHistory() {
-    if (!confirm('确定清空当前项目的全部本地记录吗？\n（包含步骤日志与"已生成用例"标记，不影响平台上的用例数据）')) return;
-    var projectId = getCurrentProjectId();
-    // 清步骤日志
-    clearStepLog(projectId);
-    // 清已生成指纹
+    if (!confirm('确定清除历史录制的步骤吗？\n（清除所有项目的步骤日志与"已生成用例"标记；登录信息、平台地址、项目选择均保留，平台已同步的用例不受影响）')) return;
+    // 1) 步骤日志（全项目维度）
+    writeStepLogAll({});
+    // 2) 已生成用例指纹（全项目维度）
     try {
-      var all = JSON.parse(localStorage.getItem(EXPORTED_KEY) || '{}');
-      delete all[projectId];
-      localStorage.setItem(EXPORTED_KEY, JSON.stringify(all));
+      localStorage.setItem(EXPORTED_KEY, '{}');
     } catch (e) {}
+    // 3) 重设执行结果监听基线：页面中已有的对话/失败文本不当作新步骤被重新记录
+    var bubbles = document.querySelectorAll('.user-message-bubble');
+    _lastSeenBubbleText = bubbles.length
+        ? (bubbles[bubbles.length - 1].textContent || '').trim() : '';
+    _baselineFailSigs = snapshotFailSigs();
+    _lastSettleText = '';
+    _stableCount = 0;
+    if (_settleTimer) { clearTimeout(_settleTimer); _settleTimer = null; }
+    // 4) 同步清空导出弹窗中的步骤列表与计数
     renderStepList([]);
+    console.log('[STP-DIAG] 已清除历史录制步骤（登录信息与平台地址保留）');
   }
 
   // ─── Form validation ───────────────────────────────────────
@@ -1107,10 +1113,34 @@
 
   // ─── Platform API integration ──────────────────────────────
   var DEFAULT_PLATFORM_URL = 'http://10.3.71.229:8081';
+  var PLATFORM_URL_KEY = 'midscene_platform_url';
+
+  /**
+   * 读取用户配置的平台地址（不回落默认值）
+   * 空字符串表示“未配置”，登录页据此禁用登录按钮
+   */
+  function getStoredPlatformUrl() {
+    try {
+      return (localStorage.getItem(PLATFORM_URL_KEY) || '').trim();
+    } catch (e) { return ''; }
+  }
+
+  /** 归一化地址：去空白、去尾部斜杠；缺协议时补 http://（允许输入 ip:port） */
+  function normalizePlatformUrl(raw) {
+    var value = (raw || '').trim();
+    if (!value) return '';
+    if (value.indexOf('://') < 0) value = 'http://' + value;
+    // 去尾部斜杠，避免拼出 //api/platform/... 被网关判成 404
+    return value.replace(/\/+$/, '');
+  }
+
+  function savePlatformUrl(url) {
+    try { localStorage.setItem(PLATFORM_URL_KEY, url); } catch (e) {}
+  }
 
   function getPlatformUrl() {
     try {
-      return localStorage.getItem('midscene_platform_url') || DEFAULT_PLATFORM_URL;
+      return localStorage.getItem(PLATFORM_URL_KEY) || DEFAULT_PLATFORM_URL;
     } catch (e) { return DEFAULT_PLATFORM_URL; }
   }
 
@@ -1435,6 +1465,36 @@
   }
 
   // ─── Auth overlay ──────────────────────────────────────────
+  /**
+   * 按“平台地址是否已配置”同步登录按钮与提示
+   * 注意：地址为空时按钮**不禁用**——禁用会让用户点下去毫无反馈；
+   * 改为点击后由 handleLogin 给出明确提示并聚焦地址框。仅登录请求进行中才禁用。
+   */
+  function syncAuthLoginButton() {
+    var urlEl = document.getElementById('midscene-auth-platform-url');
+    var btn = document.getElementById('midscene-auth-login-btn');
+    var hint = document.getElementById('midscene-auth-url-hint');
+    var hasUrl = !!(urlEl && normalizePlatformUrl(urlEl.value));
+
+    if (btn) btn.disabled = !!_loginBusy;
+    if (hint) {
+      if (hasUrl) hint.classList.remove('show');
+      else hint.classList.add('show');
+    }
+  }
+
+  /**
+   * 用已保存地址回填登录页地址框
+   * @param {boolean} force true=强制覆盖（地址弹窗保存后）；默认仅填空框，避免打断用户正在输入
+   */
+  function hydrateAuthPlatformUrl(force) {
+    var urlEl = document.getElementById('midscene-auth-platform-url');
+    if (urlEl && (force || !urlEl.value.trim())) {
+      urlEl.value = getStoredPlatformUrl();
+    }
+    syncAuthLoginButton();
+  }
+
   function showAuthOverlay() {
     var overlay = document.getElementById('midscene-auth-overlay');
     if (overlay) overlay.classList.add('active');
@@ -1442,8 +1502,11 @@
     if (errorEl) errorEl.classList.remove('show');
     var usernameEl = document.getElementById('midscene-auth-username');
     var passwordEl = document.getElementById('midscene-auth-password');
+    var platformUrlEl = document.getElementById('midscene-auth-platform-url');
     if (usernameEl) usernameEl.value = '';
     if (passwordEl) passwordEl.value = '';
+    if (platformUrlEl) platformUrlEl.value = '';
+    hydrateAuthPlatformUrl();
   }
 
   function hideAuthOverlay() {
@@ -1451,47 +1514,94 @@
     if (overlay) overlay.classList.remove('active');
   }
 
+  /** 统一展示登录错误（同时用于清空） */
+  function setLoginError(text) {
+    var errorEl = document.getElementById('midscene-auth-error');
+    if (!errorEl) return;
+    if (text) {
+      errorEl.textContent = text;
+      errorEl.classList.add('show');
+    } else {
+      errorEl.textContent = '';
+      errorEl.classList.remove('show');
+    }
+  }
+
   async function handleLogin() {
+    if (_loginBusy) return;
+
     var usernameEl = document.getElementById('midscene-auth-username');
     var passwordEl = document.getElementById('midscene-auth-password');
-    var errorEl = document.getElementById('midscene-auth-error');
+    var urlEl = document.getElementById('midscene-auth-platform-url');
     var btn = document.getElementById('midscene-auth-login-btn');
+
+    // 平台地址必填：给出明确提示并聚焦，不做"静默无反应"
+    var platformUrl = normalizePlatformUrl(urlEl ? urlEl.value : '');
+    if (!platformUrl) {
+      setLoginError('请先填写平台服务地址（如 http://10.3.71.237:8081），再点登录');
+      syncAuthLoginButton();
+      if (urlEl) urlEl.focus();
+      return;
+    }
+    // 地址合法即落库，保证登录请求与后续接口使用同一台平台
+    savePlatformUrl(platformUrl);
+    if (urlEl) urlEl.value = platformUrl;
 
     var username = usernameEl ? usernameEl.value.trim() : '';
     var password = passwordEl ? passwordEl.value : '';
 
     if (!username || !password) {
-      if (errorEl) { errorEl.textContent = '请输入账号和密码'; errorEl.classList.add('show'); }
+      setLoginError('请输入账号和密码');
+      var focusEl = username ? passwordEl : usernameEl;
+      if (focusEl) focusEl.focus();
       return;
     }
 
-    if (btn) btn.disabled = true;
+    // loading 态：按钮禁用 + 文案变化，让点击有即时反馈
+    _loginBusy = true;
+    setLoginError('');
+    var originalText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '登录中...'; }
 
-    var result = await MidsceneAuth.login(username, password);
-    if (result.success) {
-      _authToken = result.token;
-      _currentUser = result.user;
-      try {
-        localStorage.setItem('midscene_auth_token', result.token);
-        localStorage.setItem('midscene_auth_username', result.user.username);
-        localStorage.removeItem('midscene_project_list');
-        localStorage.removeItem('midscene_project_id');
-        localStorage.removeItem('midscene_project_name');
-      } catch (e) {}
-      _state = STATE.PROJECT_SELECT;
-      hideAuthOverlay();
-      showProjectDialog();
-    } else {
-      // 网络错误 → 弹出平台地址配置（可能平台地址不对或平台未启动）
-      if (result.error && result.error.indexOf('网络错误') >= 0) {
-        if (errorEl) { errorEl.textContent = result.error; errorEl.classList.add('show'); }
-        openUrlConfigDialog();
-      } else {
-        if (errorEl) { errorEl.textContent = result.error || '账号/密码错误，请重新输入'; errorEl.classList.add('show'); }
+    try {
+      if (!window.MidsceneAuth || typeof window.MidsceneAuth.login !== 'function') {
+        setLoginError('认证模块未加载，请关闭侧边栏后重新打开插件（或在扩展管理页重新加载插件）');
+        return;
       }
-    }
 
-    if (btn) btn.disabled = false;
+      var result = await MidsceneAuth.login(username, password);
+      if (result && result.success) {
+        _authToken = result.token;
+        _currentUser = result.user;
+        try {
+          localStorage.setItem('midscene_auth_token', result.token);
+          localStorage.setItem('midscene_auth_username', result.user.username);
+          localStorage.removeItem('midscene_project_list');
+          localStorage.removeItem('midscene_project_id');
+          localStorage.removeItem('midscene_project_name');
+        } catch (e) {}
+        setLoginError('');
+        _state = STATE.PROJECT_SELECT;
+        hideAuthOverlay();
+        showProjectDialog();
+        return;
+      }
+
+      var errMsg = (result && result.error) || '登录失败，请稍后重试';
+      setLoginError(errMsg);
+      // 网络/地址类问题（不通、超时、网关错误、被拒）→ 弹出地址配置，引导修正后自动重试
+      if (/网络错误|超时|无法连接|平台响应异常|拒绝访问/.test(errMsg)) {
+        openUrlConfigDialog();
+      }
+    } catch (e) {
+      // MidsceneAuth 缺失或内部异常兜底，保证按钮一定恢复可点
+      console.error('[STP] 登录异常', e);
+      setLoginError('登录异常：' + ((e && e.message) || '未知错误'));
+    } finally {
+      _loginBusy = false;
+      if (btn) { btn.textContent = originalText || '登录'; btn.disabled = false; }
+      syncAuthLoginButton();
+    }
   }
 
   // ─── 平台地址配置弹窗（连接失败时引导用户修正地址） ────────
@@ -1515,14 +1625,14 @@
   function handleUrlConfigSave() {
     var inputEl = document.getElementById('midscene-urlconfig-input');
     if (!inputEl) return;
-    var raw = (inputEl.value || '').trim();
-    if (!raw) return;
-
     // 允许输入 "ip:port" 简写，自动补 http:// 前缀
-    var url = raw.indexOf('://') >= 0 ? raw : 'http://' + raw;
+    var url = normalizePlatformUrl(inputEl.value);
+    if (!url) return;
 
-    try { localStorage.setItem('midscene_platform_url', url); } catch (e) {}
+    savePlatformUrl(url);
     closeUrlConfigDialog();
+    // 强制同步登录页地址框与按钮状态（用户此时通常正停在登录页）
+    hydrateAuthPlatformUrl(true);
 
     // 修正后自动重试登录（保留账号，密码重填）
     var errorEl = document.getElementById('midscene-auth-error');
@@ -1740,6 +1850,9 @@
 
   // ─── Token restoration on startup ──────────────────────────
   async function tryRestoreAuth() {
+    // 未配置平台地址时不猜默认地址发起请求，直接视为未登录（展示登录页让用户先填地址）
+    if (!getStoredPlatformUrl()) return false;
+
     var savedToken, savedUsername;
     try {
       savedToken = localStorage.getItem('midscene_auth_token');
@@ -1816,7 +1929,7 @@
       const btn = document.getElementById('midscene-export-btn');
       const closeBtns = document.querySelectorAll('#midscene-modal-close, #midscene-modal-close-btn');
       const copyBtn = document.getElementById('midscene-modal-copy-btn');
-      const clearHistoryBtn = document.getElementById('midscene-clear-history-btn');
+      const clearHistoryBtn = document.getElementById('midscene-clear-btn');
 
       bindOnce(btn, 'stpExport', 'click', handleExport);
       closeBtns.forEach(function(el) {
@@ -1873,6 +1986,14 @@
       });
 
       // Auth overlay events
+      var authUrlInput = document.getElementById('midscene-auth-platform-url');
+      bindOnce(authUrlInput, 'stpAuthUrlInput', 'input', syncAuthLoginButton);
+      bindOnce(authUrlInput, 'stpAuthUrlBlur', 'blur', function () {
+        var normalized = normalizePlatformUrl(this.value);
+        if (normalized) this.value = normalized;
+        syncAuthLoginButton();
+      });
+      hydrateAuthPlatformUrl();
       bindOnce(document.getElementById('midscene-auth-login-btn'), 'stpLogin', 'click', handleLogin);
       bindOnce(document.getElementById('midscene-auth-password'), 'stpAuthKey', 'keydown', function (e) {
         if (e.key === 'Enter') handleLogin();

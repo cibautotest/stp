@@ -33,26 +33,67 @@
    */
   async function login(username, password) {
     var platformUrl = getPlatformUrl();
+    // 12 秒超时：地址填错（如填成不通的 IP）时不让用户无限等待
+    var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 12000) : null;
     try {
       var resp = await fetch(platformUrl + '/api/platform/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: username, password: password })
+        body: JSON.stringify({ username: username, password: password }),
+        signal: controller ? controller.signal : undefined
       });
 
+      // 只有 JSON 响应才当作平台返回，避免把网页/网关错误页解析成"密码错误"
+      var contentType = (resp.headers.get('Content-Type') || '').toLowerCase();
+      var data = contentType.indexOf('json') >= 0
+        ? await resp.json().catch(function () { return null; })
+        : null;
+
+      if (resp.status === 401) {
+        return {
+          success: false, status: 401, platformUrl: platformUrl,
+          error: '账号或密码错误。请确认该账号已在 ' + platformUrl + ' 注册'
+        };
+      }
+
+      // 403 通常不是账号问题：地址落在了非平台服务（如本机 80/网关端口）被拒绝
+      if (resp.status === 403) {
+        return {
+          success: false, status: 403, platformUrl: platformUrl,
+          error: '平台拒绝访问（HTTP 403）：' + platformUrl + ' 可能不是 STP 平台服务，请检查端口（平台服务默认 8081，如 http://localhost:8081）'
+        };
+      }
+
       if (!resp.ok) {
-        var errData = await resp.json().catch(function () { return {}; });
-        return { success: false, error: errData.error || '用户名或密码错误' };
+        var serverMsg = data && (data.error || data.message);
+        return {
+          success: false, status: resp.status, platformUrl: platformUrl,
+          error: serverMsg || ('平台响应异常（HTTP ' + resp.status + '），请确认平台地址 ' + platformUrl + ' 是否正确')
+        };
       }
 
-      var data = await resp.json();
-      if (!data.token) {
-        return { success: false, error: '登录响应缺少 token' };
+      if (!data || !data.token) {
+        return {
+          success: false, status: resp.status, platformUrl: platformUrl,
+          error: '登录响应缺少 token，请确认 ' + platformUrl + ' 是否为 STP 平台服务'
+        };
       }
 
-      return { success: true, token: data.token, user: data.user };
+      return { success: true, token: data.token, user: data.user, platformUrl: platformUrl };
     } catch (e) {
-      return { success: false, error: '网络错误，请检查平台是否已启动' };
+      if (e && e.name === 'AbortError') {
+        return {
+          success: false, platformUrl: platformUrl,
+          error: '网络错误：连接超时（12 秒），请确认平台地址 ' + platformUrl + ' 可访问'
+        };
+      }
+      return {
+        success: false, platformUrl: platformUrl,
+        error: '网络错误：无法连接 ' + platformUrl + '，请检查地址或平台是否已启动'
+      };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
