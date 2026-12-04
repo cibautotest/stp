@@ -1,6 +1,6 @@
 # ADDED Requirement: 执行状态轮询统一实现
 
-前端 SHALL 使用同一份执行状态轮询实现（`utils/executionPolling.ts`），详情页执行、创建并执行两个入口的轮询规则一致。（原第三个入口"创建页调试"已随 `create-page-simplify` 变更移除）
+前端 SHALL 使用同一份执行状态轮询实现（`utils/executionPolling.ts`），详情页执行、列表页有头调试、创建并执行三个入口的轮询规则一致。（原"创建页调试"入口已随 `create-page-simplify` 变更移除；"列表页有头调试"由 `case-detail-run-log` 变更新增）
 
 ## 场景
 

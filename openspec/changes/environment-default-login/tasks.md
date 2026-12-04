@@ -18,5 +18,5 @@
 
 ## 前端（后续变更承接）
 
-- [ ] 11. 环境配置弹窗"基本信息"增加登录类型与默认账户选择（`create-page-simplify`）
-- [ ] 12. 创建页 / 详情页"登录账户"切换（`create-page-simplify` / `case-detail-run-log`）
+- [x] 11. 环境配置弹窗"基本信息"增加登录类型与默认账户选择（由 `case-detail-run-log` 完成：登录类型取默认账户的类型，不新增环境字段；验证见其 verification/evidence.md 第 7 节）
+- [x] 12. 创建页 / 详情页"登录账户"切换（创建页由 `create-page-simplify` 完成；详情页 / 列表页按"直绑 > 环境默认"显示生效账户，由 `case-detail-run-log` 完成）
