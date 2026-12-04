@@ -97,7 +97,7 @@ const openCase = (item: VariableUsageCase) => {
   font-size: 13px;
   color: #303133;
 }
-.vu-open { font-size: 12px; color: #409eff; }
+.vu-open { font-size: 12px; color: var(--el-color-primary); }
 .vu-empty { padding: 32px; text-align: center; color: #909399; font-size: 12px; }
 .vu-tip { margin-right: auto; font-size: 12px; color: #c0c4cc; }
 </style>

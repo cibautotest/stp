@@ -73,7 +73,7 @@ const onConfigChanged = async () => {
 .env-config-option {
   border-top: 1px solid #ebeef5;
   justify-content: center;
-  color: #409eff;
+  color: var(--el-color-primary);
 }
 .env-config-btn {
   display: inline-flex;

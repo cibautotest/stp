@@ -498,7 +498,7 @@ const confirm = () => {
   background: #f5f7fa;
   font-size: 12px;
   color: #606266;
-  b { color: #409eff; }
+  b { color: var(--el-color-primary); }
 }
 .iv-preview-body { max-height: 260px; overflow: auto; }
 .iv-table {

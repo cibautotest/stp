@@ -103,14 +103,14 @@ const items = computed(() => {
   font-size: 11px;
   padding: 0 6px;
   border-radius: 10px;
-  &.is-ok { background: #ecf5ff; color: #409eff; }
+  &.is-ok { background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
   &.is-unresolved { background: #fdf6ec; color: #e6a23c; }
   &.is-invalid { background: #fef0f0; color: #f56c6c; }
 }
 .pp-result {
   margin-top: 2px;
   word-break: break-all;
-  b { color: #409eff; }
+  b { color: var(--el-color-primary); }
   &.is-warn { color: #e6a23c; }
 }
 .pp-source { color: #909399; }
@@ -122,7 +122,7 @@ const items = computed(() => {
   color: #909399;
   word-break: break-all;
 }
-.pp-level.hit { color: #409eff; font-weight: 600; }
+.pp-level.hit { color: var(--el-color-primary); font-weight: 600; }
 .pp-level.is-final { color: #67c23a; font-weight: 600; }
 .pp-arrow { margin: 0 4px; }
 .pp-empty { color: #909399; }

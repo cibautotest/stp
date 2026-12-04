@@ -166,7 +166,7 @@ defineExpose({
       font-size: 16px;
 
       &.running {
-        color: #409eff;
+        color: var(--el-color-primary);
         animation: spin 1s linear infinite;
       }
 

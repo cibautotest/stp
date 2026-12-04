@@ -613,7 +613,7 @@ defineExpose({ reload: load })
   cursor: pointer;
   border-bottom: 1px solid #f2f3f5;
   &:hover { background: #f0f7ff; }
-  &.active { background: #ecf5ff; }
+  &.active { background: var(--el-color-primary-light-9); }
 }
 .env-item-name { font-size: 13px; font-weight: 600; color: #303133; }
 .env-item-sub { font-size: 11px; color: #909399; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -630,8 +630,8 @@ defineExpose({ reload: load })
   margin-left: 6px;
   padding: 0 6px;
   border-radius: 9px;
-  background: #ecf5ff;
-  color: #409eff;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
   font-size: 11px;
 }
 .var-toolbar {
@@ -646,14 +646,14 @@ defineExpose({ reload: load })
   min-width: 200px;
   font-size: 12px;
   color: #909399;
-  code { color: #409eff; background: #ecf5ff; padding: 0 4px; border-radius: 3px; }
+  code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 4px; border-radius: 3px; }
 }
 .var-alert { margin-bottom: 10px; }
 .var-json-tip {
   margin-bottom: 8px;
   font-size: 12px;
   color: #909399;
-  code { color: #409eff; background: #ecf5ff; padding: 0 4px; border-radius: 3px; }
+  code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 4px; border-radius: 3px; }
 }
 .var-ref { display: flex; align-items: center; justify-content: center; height: 32px; }
 /* JSON 视图：编辑器 + 右侧变量引用面板 */
@@ -700,8 +700,8 @@ defineExpose({ reload: load })
   min-width: 22px;
   text-align: center;
   font-size: 11px;
-  color: #409eff;
-  background: #ecf5ff;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
   border-radius: 9px;
   padding: 0 6px;
   &.is-zero { color: #c0c4cc; background: #f5f7fa; }
@@ -740,7 +740,7 @@ defineExpose({ reload: load })
   text-align: center;
   color: #909399;
   font-size: 12px;
-  code { color: #409eff; background: #ecf5ff; padding: 0 3px; border-radius: 3px; }
+  code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 3px; border-radius: 3px; }
 }
 .env-actions {
   display: flex;

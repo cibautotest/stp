@@ -365,7 +365,7 @@ const apply = async () => {
   gap: 6px;
   font-size: 12px;
   color: #909399;
-  &.is-running { color: #409eff; .pz-step-dot { animation: pz-blink 1s infinite; } }
+  &.is-running { color: var(--el-color-primary); .pz-step-dot { animation: pz-blink 1s infinite; } }
   &.is-done { color: #67c23a; .pz-step-detail { color: #606266; } }
   &.is-error { color: #f56c6c; .pz-step-detail { color: #f56c6c; } }
   &.is-skipped { color: #c0c4cc; text-decoration: line-through; .pz-step-detail { text-decoration: none; } }
@@ -409,7 +409,7 @@ const apply = async () => {
   font-size: 13px;
   padding-bottom: 6px;
 }
-.pz-var { color: #409eff; font-weight: 600; }
+.pz-var { color: var(--el-color-primary); font-weight: 600; }
 .pz-text { color: #303133; }
 .pz-arrow { color: #909399; }
 .pz-desc { color: #909399; font-size: 12px; }

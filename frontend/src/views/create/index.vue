@@ -829,8 +829,8 @@ const handleExecuteAndSave = async () => {
     .panel-title {
       display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 600;
       color: #1a1a2e; margin-bottom: 22px; padding-bottom: 16px;
-      border-bottom: 2px solid #409eff;
-      .el-icon { font-size: 22px; color: #409eff; }
+      border-bottom: 2px solid var(--el-color-primary);
+      .el-icon { font-size: 22px; color: var(--el-color-primary); }
     }
     .form-item {
       margin-bottom: 22px;

@@ -158,7 +158,7 @@ watch(() => props.modelValue, (visible) => { if (!visible) keyword.value = '' })
   min-width: 0;
   width: 100%;
   &.is-pickable { cursor: pointer; }
-  &:hover.is-pickable .vp-key { color: #409eff; }
+  &:hover.is-pickable .vp-key { color: var(--el-color-primary); }
 }
 .vp-key { font-family: Consolas, 'Courier New', monospace; color: #1f2d3d; white-space: nowrap; }
 .vp-tag {

@@ -1,44 +1,209 @@
-// CSS变量 - 保留原系统的设计语言
+@use 'sass:color';
+
+// 设计变量（Design Tokens）—— 全站唯一的颜色 / 字体 / 圆角 / 阴影 / 间距来源
+//
+// 一组原始值派生两套 CSS 变量：
+//   --color-* / --shadow-* / --border-radius-* / --spacing-*   项目变量，页面样式直接使用
+//   --el-*                                                     Element Plus 主题变量，组件库直接消费
+// 页面样式禁止再写死颜色值，统一引用变量。
+
+// ── 原始值（只改这里） ──
+$primary:  #4d6bfe;   // 唯一的品牌强调色：主按钮、选中态、关键交互
+$success: #2e9e6e;
+$warning: #d9852b;
+$danger:  #d64545;
+$info:    #646a7b;
+
+$text-primary:     #252930;
+$text-regular:     #4a5060;
+$text-secondary:   #868d9d;
+$text-placeholder: #aab0bd;
+$text-disabled:    #c2c7d0;
+
+$border-darker:      #c6cbd6;
+$border-dark:        #cfd4de;
+$border-base:        #d8dce5;
+$border-light:       #e3e6ee;
+$border-lighter:     #ebeef4;
+$border-extra-light: #f2f4f8;
+
+$bg-page:  #f5f6f8;
+$bg-card:  #ffffff;
+$bg-hover: #f2f3f7;
+
+$font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+
+$shadow-base:  0 1px 2px rgba(25, 29, 36, 0.04), 0 2px 8px rgba(25, 29, 36, 0.06);
+$shadow-light: 0 1px 2px rgba(25, 29, 36, 0.04), 0 1px 4px rgba(25, 29, 36, 0.05);
+$shadow-dark: 0 12px 32px rgba(25, 29, 36, 0.12), 0 2px 8px rgba(25, 29, 36, 0.06);
+
+$radius-small: 4px;
+$radius-base:  8px;
+$radius-large: 12px;
+
+// mix() 的结果是带小数通道的颜色，直接输出会得到 rgb(237.2, 240.2, 254.9)；取整后 Sass 输出十六进制
+@function solid($color) {
+  @return color.change($color,
+    $red: round(color.channel($color, 'red', $space: rgb)),
+    $green: round(color.channel($color, 'green', $space: rgb)),
+    $blue: round(color.channel($color, 'blue', $space: rgb)));
+}
+
+// ── 输出 ──
 :root {
-  // 主色
-  --color-primary: #409eff;
-  --color-success: #67c23a;
-  --color-warning: #e6a23c;
-  --color-danger: #f56c6c;
-  --color-info: #909399;
+  // 强调色与状态色
+  --color-primary: #{$primary};
+  --color-success: #{$success};
+  --color-warning: #{$warning};
+  --color-danger: #{$danger};
+  --color-info: #{$info};
 
   // 文字色
-  --color-text-primary: #303133;
-  --color-text-regular: #606266;
-  --color-text-secondary: #909399;
-  --color-text-placeholder: #c0c4cc;
+  --color-text-primary: #{$text-primary};
+  --color-text-regular: #{$text-regular};
+  --color-text-secondary: #{$text-secondary};
+  --color-text-placeholder: #{$text-placeholder};
+  --color-text-disabled: #{$text-disabled};
 
   // 边框色
-  --color-border-base: #dcdfe6;
-  --color-border-light: #e4e7ed;
-  --color-border-lighter: #ebeef5;
-  --color-border-extra-light: #f2f6fc;
+  --color-border-darker: #{$border-darker};
+  --color-border-dark: #{$border-dark};
+  --color-border-base: #{$border-base};
+  --color-border-light: #{$border-light};
+  --color-border-lighter: #{$border-lighter};
+  --color-border-extra-light: #{$border-extra-light};
 
   // 背景色
-  --color-bg-page: #f5f7fa;
-  --color-bg-card: #ffffff;
-  --color-bg-hover: #f5f7fa;
+  --color-bg-page: #{$bg-page};
+  --color-bg-card: #{$bg-card};
+  --color-bg-hover: #{$bg-hover};
 
   // 阴影
-  --shadow-base: 0 2px 12px 0 rgba(0, 0, 0, 0.1);
-  --shadow-light: 0 2px 6px 0 rgba(0, 0, 0, 0.06);
-  --shadow-dark: 0 4px 16px 0 rgba(0, 0, 0, 0.15);
+  --shadow-base: #{$shadow-base};
+  --shadow-light: #{$shadow-light};
+  --shadow-dark: #{$shadow-dark};
 
   // 圆角
-  --border-radius-base: 4px;
-  --border-radius-small: 2px;
-  --border-radius-large: 8px;
+  --border-radius-small: #{$radius-small};
+  --border-radius-base: #{$radius-base};
+  --border-radius-large: #{$radius-large};
 
   // 间距
-  --spacing-base: 16px;
   --spacing-small: 8px;
+  --spacing-base: 16px;
   --spacing-large: 24px;
 
   // 过渡
-  --transition-base: all 0.3s cubic-bezier(0.645, 0.045, 0.355, 1);
+  --transition-base: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+
+  // ── Element Plus 主题变量 ──
+  --el-color-primary: #{$primary};
+  --el-color-primary-light-3: #{solid(mix(#fff, $primary, 30%))};
+  --el-color-primary-light-5: #{solid(mix(#fff, $primary, 50%))};
+  --el-color-primary-light-7: #{solid(mix(#fff, $primary, 70%))};
+  --el-color-primary-light-8: #{solid(mix(#fff, $primary, 80%))};
+  --el-color-primary-light-9: #{solid(mix(#fff, $primary, 90%))};
+  --el-color-primary-dark-2: #{solid(mix(#000, $primary, 20%))};
+
+  @each $name, $color in (success: $success, warning: $warning, danger: $danger, info: $info) {
+    --el-color-#{$name}: #{$color};
+    --el-color-#{$name}-light-3: #{solid(mix(#fff, $color, 30%))};
+    --el-color-#{$name}-light-5: #{solid(mix(#fff, $color, 50%))};
+    --el-color-#{$name}-light-7: #{solid(mix(#fff, $color, 70%))};
+    --el-color-#{$name}-light-8: #{solid(mix(#fff, $color, 80%))};
+    --el-color-#{$name}-light-9: #{solid(mix(#fff, $color, 90%))};
+    --el-color-#{$name}-dark-2: #{solid(mix(#000, $color, 20%))};
+  }
+
+  --el-text-color-primary: #{$text-primary};
+  --el-text-color-regular: #{$text-regular};
+  --el-text-color-secondary: #{$text-secondary};
+  --el-text-color-placeholder: #{$text-placeholder};
+  --el-text-color-disabled: #{$text-disabled};
+
+  --el-border-color-darker: #{$border-darker};
+  --el-border-color-dark: #{$border-dark};
+  --el-border-color: #{$border-base};
+  --el-border-color-light: #{$border-light};
+  --el-border-color-lighter: #{$border-lighter};
+  --el-border-color-extra-light: #{$border-extra-light};
+
+  --el-bg-color-page: #{$bg-page};
+  --el-bg-color: #{$bg-card};
+
+  --el-fill-color-darker: #{$border-extra-light};
+  --el-fill-color-dark: #{solid(mix($bg-page, $border-extra-light, 50%))};
+  --el-fill-color: #{$bg-page};
+  --el-fill-color-light: #{solid(mix(#fff, $bg-page, 40%))};
+  --el-fill-color-lighter: #{solid(mix(#fff, $bg-page, 70%))};
+  --el-fill-color-extra-light: #{solid(mix(#fff, $bg-page, 85%))};
+  --el-fill-color-blank: #{$bg-card};
+
+  --el-mask-color: rgba(25, 29, 36, 0.5);
+
+  --el-box-shadow: #{$shadow-base};
+  --el-box-shadow-light: #{$shadow-light};
+  --el-box-shadow-lighter: 0 0 0 1px rgba(25, 29, 36, 0.05);
+  --el-box-shadow-dark: #{$shadow-dark};
+
+  --el-border-radius-small: #{$radius-small};
+  --el-border-radius-base: #{$radius-base};
+  --el-border-radius-round: 999px;
+
+  --el-font-family: #{$font-family};
+  --el-font-size-extra-large: 20px;
+  --el-font-size-large: 18px;
+  --el-font-size-medium: 16px;
+  --el-font-size-base: 14px;
+  --el-font-size-small: 13px;
+  --el-font-size-extra-small: 12px;
+  --el-font-weight-primary: 500;
+
+  // ── 组件级 ──
+  --el-tag-border-radius: 6px;
+
+  --el-table-border-color: #{$border-lighter};
+  --el-table-text-color: #{$text-regular};
+  --el-table-header-text-color: #{$text-regular};
+  --el-table-header-bg-color: #{solid(mix($bg-page, #fff, 50%))};
+  --el-table-row-hover-bg-color: #{solid(mix(#fff, $primary, 96%))};
+  --el-table-current-row-bg-color: #{solid(mix(#fff, $primary, 92%))};
+
+  --el-card-border-color: #{$border-lighter};
+  --el-card-border-radius: #{$radius-large};
+  --el-card-padding: 20px;
+  --el-card-bg-color: #{$bg-card};
+
+  --el-dialog-border-radius: #{$radius-large};
+  --el-dialog-padding-primary: 20px;
+  --el-dialog-box-shadow: #{$shadow-dark};
+
+  --el-drawer-padding-primary: 20px;
+
+  --el-menu-bg-color: transparent;
+  --el-menu-text-color: #{$text-regular};
+  --el-menu-hover-text-color: #{$text-primary};
+  --el-menu-hover-bg-color: #{$bg-hover};
+  --el-menu-active-color: #{$primary};
+  --el-menu-item-height: 42px;
+  --el-menu-item-font-size: 14px;
+  --el-menu-base-level-padding: 12px;
+  --el-menu-level-padding: 12px;
+
+  --el-empty-padding: 32px 0;
+  --el-empty-description-margin-top: 12px;
+
+  --el-popper-border-radius: #{$radius-base};
+
+  // ── 布局 ──
+  --sidebar-width: 232px;
+  --sidebar-collapsed-width: 64px;
+  --header-height: 60px;
+  // 主内容最大宽度：2560 及以上限制阅读宽度，避免无限拉伸
+  --content-max-width: none;
+  --content-padding: clamp(16px, 1.25vw, 28px);
+
+  @media (min-width: 2200px) {
+    --content-max-width: 1800px;
+  }
 }

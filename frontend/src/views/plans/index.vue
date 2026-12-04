@@ -573,9 +573,9 @@ function formatExecTime(dateStr: string): string {
       margin-bottom: 20px;
       .project-group-title {
         display: flex; align-items: center; gap: 8px;
-        padding: 12px 16px; background: #ecf5ff;
+        padding: 12px 16px; background: var(--el-color-primary-light-9);
         border-radius: 8px 8px 0 0; font-weight: 600; color: #303133;
-        .el-icon { color: #409eff; font-size: 18px; }
+        .el-icon { color: var(--el-color-primary); font-size: 18px; }
       }
       .plan-collapse {
         border-radius: 0 0 8px 8px;
@@ -639,7 +639,7 @@ function formatExecTime(dateStr: string): string {
           border-radius: 6px; cursor: pointer; transition: background .15s;
           font-size: 13px; color: #303133;
           &:hover { background: rgba(64,158,255,.08); }
-          &.selected { background: #ecf5ff; }
+          &.selected { background: var(--el-color-primary-light-9); }
           .case-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
           &.selected-item {
             cursor: default; background: #f0f9eb;

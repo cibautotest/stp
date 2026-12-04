@@ -8,40 +8,102 @@
 
 html, body {
   height: 100%;
-  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+  font-family: var(--el-font-family);
   font-size: 14px;
+  line-height: 1.5;
   color: var(--color-text-primary);
   background-color: var(--color-bg-page);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 #app {
   height: 100%;
 }
 
-// 通用容器
-.page-container {
-  padding: var(--spacing-base);
-  background-color: var(--color-bg-page);
-  min-height: calc(100vh - 60px);
+// 键盘可达性：仅键盘聚焦时显示焦点环
+:focus-visible {
+  outline: 2px solid var(--el-color-primary-light-5);
+  outline-offset: 2px;
 }
 
-// 卡片容器
+// 通用容器
+.page-container {
+  padding: var(--content-padding);
+  background-color: var(--color-bg-page);
+  min-height: calc(100vh - var(--header-height));
+}
+
+// 卡片容器：细边框 + 轻阴影，不叠加重装饰
 .card-container {
   background: var(--color-bg-card);
-  border-radius: var(--border-radius-base);
-  box-shadow: var(--shadow-base);
-  padding: var(--spacing-base);
+  border: 1px solid var(--color-border-lighter);
+  border-radius: var(--border-radius-large);
+  box-shadow: var(--shadow-light);
+  padding: var(--spacing-large);
   margin-bottom: var(--spacing-base);
 }
 
 // 标题样式
 .page-title {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
+  line-height: 1.4;
   color: var(--color-text-primary);
   margin-bottom: var(--spacing-base);
   padding-bottom: var(--spacing-small);
-  border-bottom: 1px solid var(--color-border-light);
+  border-bottom: 1px solid var(--color-border-lighter);
+}
+
+// ── 基础组件外观统一（只动外观，不动行为） ──
+.el-button {
+  font-weight: 500;
+}
+
+// 弹窗不超出可视区域（各页面写死的 px 宽度在小屏下兜底）
+.el-dialog {
+  max-width: calc(100vw - 32px);
+}
+
+.el-message-box {
+  border-radius: var(--border-radius-large);
+  padding: 20px;
+}
+
+.el-table {
+  thead th.el-table__cell {
+    font-weight: 500;
+  }
+}
+
+.el-tabs__nav-wrap::after {
+  height: 1px;
+  background-color: var(--el-border-color-lighter);
+}
+
+.el-tabs__item {
+  color: var(--el-text-color-regular);
+}
+
+// 扁平分页：按钮不铺白底
+.el-pagination {
+  --el-pagination-button-bg-color: transparent;
+  --el-pagination-hover-color: var(--el-color-primary);
+}
+
+.el-dropdown-menu__item:not(.is-disabled):hover,
+.el-select-dropdown__item.is-hovering {
+  background-color: var(--el-color-primary-light-9);
+}
+
+.el-form-item__label,
+.el-checkbox__label,
+.el-radio__label {
+  color: var(--el-text-color-regular);
+}
+
+.el-loading-mask {
+  background-color: rgba(255, 255, 255, 0.72);
 }
 
 // Flex工具类
@@ -88,24 +150,24 @@ html, body {
 
 // 滚动条美化
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--color-bg-page);
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
   background: var(--color-border-base);
-  border-radius: 4px;
+  border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-text-secondary);
 }
 
-// 动画
+// 动画（克制：仅透明度与 8px 位移）
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity 0.3s ease;
+  transition: opacity 0.2s ease;
 }
 .fade-enter-from,
 .fade-leave-to {
@@ -114,14 +176,14 @@ html, body {
 
 .slide-enter-active,
 .slide-leave-active {
-  transition: all 0.3s ease;
+  transition: all 0.2s ease;
 }
 .slide-enter-from {
-  transform: translateX(-20px);
+  transform: translateX(-8px);
   opacity: 0;
 }
 .slide-leave-to {
-  transform: translateX(20px);
+  transform: translateX(8px);
   opacity: 0;
 }
 

@@ -271,14 +271,14 @@ onMounted(() => {
       color: #303133;
       margin-bottom: 24px;
       padding-bottom: 16px;
-      border-bottom: 2px solid #409eff;
+      border-bottom: 2px solid var(--el-color-primary);
 
       .el-icon {
-        color: #409eff;
+        color: var(--el-color-primary);
       }
 
       .tip-icon {
-        color: #409eff;
+        color: var(--el-color-primary);
         cursor: help;
         font-size: 16px;
       }
@@ -294,7 +294,7 @@ onMounted(() => {
       }
 
       .tip-icon {
-        color: #409eff;
+        color: var(--el-color-primary);
         margin-left: 4px;
         cursor: help;
         font-size: 14px;
@@ -330,14 +330,14 @@ onMounted(() => {
             box-shadow: 0 1px 4px rgba(0,0,0,0.02);
 
             &:hover {
-              border-color: #409eff;
+              border-color: var(--el-color-primary);
               box-shadow: 0 4px 16px rgba(64,158,255,0.1);
               transform: translateY(-1px);
             }
           }
 
           &.is-active .el-radio-button__inner {
-            border-color: #409eff;
+            border-color: var(--el-color-primary);
             background: linear-gradient(135deg, #f0f7ff 0%, #e3f0ff 100%);
             box-shadow: 0 4px 20px rgba(64,158,255,0.18);
             transform: translateY(-1px);
@@ -353,7 +353,7 @@ onMounted(() => {
 
           .mode-icon {
             font-size: 36px;
-            color: #409eff;
+            color: var(--el-color-primary);
             flex-shrink: 0;
             background: rgba(64,158,255,0.08);
             padding: 8px;

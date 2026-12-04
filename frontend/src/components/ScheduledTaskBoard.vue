@@ -163,7 +163,7 @@ onUnmounted(() => {
     .board-title-wrap { display: flex; align-items: center; gap: 8px; }
     .board-title {
       margin: 0; font-size: 16px; font-weight: 600; color: #303133;
-      padding-left: 10px; border-left: 4px solid #409eff;
+      padding-left: 10px; border-left: 4px solid var(--el-color-primary);
     }
     .board-head-right { display: flex; align-items: center; gap: 8px; }
     .board-hint { font-size: 12px; color: #909399; }

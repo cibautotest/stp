@@ -208,7 +208,7 @@ defineExpose({ focus: () => view?.focus(), getText: () => view?.state.doc.toStri
   font-size: 13px;
   transition: border-color 0.2s;
   &:hover { border-color: #c0c4cc; }
-  &:focus-within { border-color: #409eff; }
+  &:focus-within { border-color: var(--el-color-primary); }
   &.is-disabled { background: #f5f7fa; border-color: #e4e7ed; }
   :deep(.cm-editor) { height: 100%; min-height: inherit; }
   :deep(.cm-scroller) {

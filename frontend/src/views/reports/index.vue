@@ -1378,7 +1378,7 @@ onBeforeUnmount(() => {
   border: 1px solid #e7ebf2; background: #fff; border-radius: 8px; padding: 10px; display: grid;
   grid-template-columns: 62px minmax(0, 1fr); gap: 8px 10px; text-align: left; cursor: pointer;
 }
-.api-item:hover, .api-item.active { border-color: #409eff; background: #f0f7ff; }
+.api-item:hover, .api-item.active { border-color: var(--el-color-primary); background: #f0f7ff; }
 .method { font-size: 12px; font-weight: 800; color: #606266; }
 .method-get { color: #1f9d55; } .method-post { color: #2f6fed; } .method-put { color: #b7791f; } .method-delete { color: #d93025; }
 .api-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #253044; font-weight: 600; }

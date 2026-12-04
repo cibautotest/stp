@@ -2,6 +2,7 @@
   <div class="login-wrapper">
     <div class="login-card">
       <div class="login-header">
+        <span class="brand-mark" aria-hidden="true">ST</span>
         <h1 class="login-title">智能测试平台</h1>
         <p class="login-desc">请登录以继续</p>
       </div>
@@ -269,47 +270,71 @@ const handleRegister = async () => {
 
 <style lang="scss" scoped>
 .login-wrapper {
-  height: 100vh;
+  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  padding: 24px;
+  // 浅色纯底 + 顶部一点品牌色晕染，不做大面积渐变
+  background:
+    radial-gradient(70% 55% at 50% 0%, var(--el-color-primary-light-9) 0%, transparent 72%),
+    var(--color-bg-page);
 
   .login-card {
-    width: 420px;
-    background: #fff;
-    border-radius: 16px;
+    width: 400px;
+    max-width: 100%;
+    background: var(--color-bg-card);
+    border: 1px solid var(--color-border-lighter);
+    border-radius: var(--border-radius-large);
     padding: 40px;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.15);
+    box-shadow: var(--shadow-light);
 
     .login-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
       text-align: center;
       margin-bottom: 32px;
 
+      .brand-mark {
+        width: 40px;
+        height: 40px;
+        margin-bottom: 16px;
+        border-radius: 10px;
+        background: var(--color-primary);
+        color: #fff;
+        font-size: 15px;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+        display: grid;
+        place-items: center;
+      }
+
       .login-title {
-        font-size: 28px;
-        font-weight: 700;
-        color: #1a1a2e;
-        margin: 0 0 8px;
+        font-size: 22px;
+        font-weight: 600;
+        line-height: 1.4;
+        color: var(--color-text-primary);
+        margin: 0 0 6px;
       }
 
       .login-desc {
         font-size: 14px;
-        color: #909399;
+        color: var(--color-text-secondary);
         margin: 0;
       }
     }
 
     .login-form {
       .el-form-item {
-        margin-bottom: 24px;
+        margin-bottom: 20px;
       }
 
       .login-btn {
         width: 100%;
-        height: 48px;
-        font-size: 16px;
-        border-radius: 8px;
+        height: 44px;
+        font-size: 15px;
+        border-radius: var(--border-radius-base);
       }
     }
 
@@ -318,11 +343,11 @@ const handleRegister = async () => {
       align-items: center;
       justify-content: center;
       gap: 2px;
-      margin-top: 16px;
+      margin-top: 12px;
 
       .hint {
         font-size: 13px;
-        color: #909399;
+        color: var(--color-text-secondary);
         margin: 0;
       }
     }
@@ -340,7 +365,7 @@ const handleRegister = async () => {
 }
 
 .option-desc {
-  color: #909399;
+  color: var(--color-text-secondary);
   font-size: 12px;
 }
 </style>

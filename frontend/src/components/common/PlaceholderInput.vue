@@ -259,7 +259,7 @@ const onInput = (v: string | number) => emit('update:modelValue', String(v ?? ''
   cursor: pointer;
   vertical-align: middle;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8);
-  &.is-ok { background: #409eff; }
+  &.is-ok { background: var(--el-color-primary); }
   &.is-unresolved { background: #e6a23c; }
   &.is-invalid { background: #f56c6c; }
 }
