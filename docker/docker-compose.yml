@@ -1,0 +1,47 @@
+# 智能测试中台 - 基础设施（MySQL 8.0）
+# 用法：
+#   cd docker; docker compose up -d          # 启动（首次会拉取镜像，约 1 分钟）
+#   docker compose logs -f mysql             # 查看日志
+#   docker compose down                      # 停止（数据保留在卷 stp-mysql-data）
+#   docker compose down -v                   # 停止并删除数据（慎用）
+#
+# 账号参数与 start-platform.bat / application.yml 保持一致：
+#   root / cib@1234，端口 3306，库 uitest，utf8mb4
+# 如需改密码：在同目录新建 .env 写入 MYSQL_PASS=xxx 后重新 up（仅对全新卷生效）
+
+# 独立项目名：避免与本机其它名为 docker 的目录（如 Dify）的 compose 项目同名，
+# 否则 compose 会把对方的容器识别为 orphan，--remove-orphans 时可能误删。
+name: stp
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: stp-mysql
+    restart: unless-stopped
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASS:-cib@1234}
+      MYSQL_DATABASE: uitest
+      TZ: Asia/Shanghai
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_general_ci
+      --default-time-zone=+08:00
+      --max-allowed-packet=64M
+    volumes:
+      - stp-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_PASS:-cib@1234}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  stp-mysql-data:
+    name: stp-mysql-data

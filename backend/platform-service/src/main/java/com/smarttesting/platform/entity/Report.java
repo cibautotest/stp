@@ -24,6 +24,9 @@ public class Report {
     @Schema(description = "批次ID（批量执行关联）")
     private String batchId;
 
+    @Schema(description = "执行记录ID（幂等去重键）")
+    private String executionId;
+
     @Schema(description = "报告类型: SINGLE/BATCH")
     private String type;
 
@@ -39,6 +42,14 @@ public class Report {
     @TableField(exist = false)
     @Schema(description = "所属项目名称")
     private String projectName;
+
+    @TableField(exist = false)
+    @Schema(description = "执行所用环境ID（来自执行记录）")
+    private String environmentId;
+
+    @TableField(exist = false)
+    @Schema(description = "执行所用环境名称；环境已删除时为 null，前端显示（已删除）")
+    private String environmentName;
 
     @Schema(description = "执行状态", example = "PASSED")
     private String status;

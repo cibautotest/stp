@@ -4,6 +4,7 @@ import com.smarttesting.platform.entity.ExecutionRecord;
 import com.smarttesting.platform.entity.LoginMethod;
 import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.mapper.ExecutionRecordMapper;
+import com.smarttesting.platform.util.CaseContentDigest;
 import com.smarttesting.platform.model.CreateAndExecuteRequest;
 import com.smarttesting.platform.model.CreateAndExecuteResponse;
 import com.smarttesting.platform.model.ExecuteRequest;
@@ -45,6 +46,9 @@ public class CreateAndExecuteService {
     @Resource
     private NlpStandardizationService nlpStandardizationService;
 
+    @Resource
+    private CaseExecutionService caseExecutionService;
+
     /**
      * 创建用例并触发异步执行
      *
@@ -71,9 +75,17 @@ public class CreateAndExecuteService {
         testCase.setDescription(request.getDescription());
         testCase.setNlp(request.getNlp());
         testCase.setYamlFlow(request.getCustomYaml() != null ? request.getCustomYaml() : "");
+        // 用例级执行环境：随用例保存，之后该用例默认使用它
+        testCase.setEnvironmentId(request.getEnvironmentId());
+        // 测试地址：插件/前端传入的目标网址落库，后续执行以用例地址为准（插件录制时取当前标签页地址）
+        if (request.getTargetUrl() != null && !request.getTargetUrl().isBlank()) {
+            testCase.setUrl(request.getTargetUrl().trim());
+        }
         testCase.setStatus("PENDING");
         testCase.setCreatedAt(LocalDateTime.now());
         testCase.setUpdatedAt(LocalDateTime.now());
+        // 变量引用索引：nlp / yamlFlow / script / url 中的 
+        testCaseService.refreshVariableRefs(testCase);
         testCaseService.save(testCase);
 
         String caseId = testCase.getId();
@@ -103,7 +115,7 @@ public class CreateAndExecuteService {
         // 登录方式：非免登录时注入登录负载（存量用例无 loginMethodId 时按免登录兼容）
         if (request.getLoginMethodId() != null && !request.getLoginMethodId().isBlank()) {
             LoginMethod lm = loginMethodService.getById(request.getLoginMethodId());
-            if (lm != null && !"none".equals(lm.getType())) {
+            if (lm != null && !"none".equals(lm.getType()) && CaseExecutionService.isLoginEnabled(lm)) {
                 ExecuteRequest.LoginMethodPayload payload = new ExecuteRequest.LoginMethodPayload();
                 payload.setId(lm.getId());
                 payload.setType(lm.getType());
@@ -116,6 +128,10 @@ public class CreateAndExecuteService {
                 log.info("[CreateAndExecute] Login method injected: id={}, type={}, role={}", lm.getId(), lm.getType(), lm.getRoleName());
             }
         }
+
+        // 参数与环境：仅含占位符时介入（环境取创建请求指定的用例环境，空 → 不使用环境）；平台不渲染，由执行引擎入口渲染
+        CaseExecutionService.ParameterContext parameterContext = caseExecutionService.applyParameters(
+                testCase, executeRequest, CaseExecutionService.ExecutionOptions.of(request.getEnvironmentId(), null), null);
 
         String executionId = null;
         String execError = null;
@@ -146,8 +162,8 @@ public class CreateAndExecuteService {
             return result;
         }
 
-        // 创建执行记录
-        createExecutionRecord(caseId, executionId, executeServiceUrl);
+        // 创建执行记录（记录下发时的用例内容哈希，供录制脚本 STALE 竞态判定）
+        createExecutionRecord(caseId, executionId, executeServiceUrl, CaseContentDigest.digest(testCase), parameterContext);
 
         log.info("[CreateAndExecute] Execution submitted: caseId={}, executionId={}", caseId, executionId);
 
@@ -159,12 +175,18 @@ public class CreateAndExecuteService {
         return result;
     }
 
-    private void createExecutionRecord(String caseId, String executionId, String executeServiceUrl) {
+    private void createExecutionRecord(String caseId, String executionId, String executeServiceUrl, String dispatchedContentHash,
+                                       CaseExecutionService.ParameterContext parameterContext) {
         ExecutionRecord record = new ExecutionRecord();
         record.setCaseId(caseId);
         record.setExecutionId(executionId);
         record.setExecuteServiceUrl(executeServiceUrl);
+        record.setDispatchedContentHash(dispatchedContentHash);
         record.setStatus("RUNNING");
+        if (parameterContext != null) {
+            record.setEnvironmentId(parameterContext.getEnvironmentId());
+            record.setParamsSnapshot(parameterContext.toSnapshotJson());
+        }
         record.setCreatedAt(LocalDateTime.now());
         record.setUpdatedAt(LocalDateTime.now());
         executionRecordMapper.insert(record);

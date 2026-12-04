@@ -46,6 +46,10 @@ public class TestCase {
     @Schema(description = "Case description", maxLength = 1000)
     private String description;
 
+    @Size(max = 64, message = "environmentId length must be at most 64")
+    @Schema(description = "Execution environment ID (environments.id). Case-level: only this case uses it; empty = no environment", maxLength = 64)
+    private String environmentId;
+
     @NotBlank(message = "nlp is required")
     @Size(max = 20000, message = "nlp length must be at most 20000")
     @Schema(description = "Natural-language test instruction", requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 20000)
@@ -55,17 +59,36 @@ public class TestCase {
     @Schema(description = "YAML flow definition", maxLength = 200000)
     private String yamlFlow;
 
-    @Pattern(regexp = "NLP|YAML|nlp|yaml", message = "executionMode must be NLP or YAML")
-    @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML"})
+    @Pattern(regexp = "NLP|YAML|CODE|nlp|yaml|code", message = "executionMode must be NLP, YAML or CODE")
+    @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML", "CODE"})
     private String executionMode;
 
     @Size(max = 200000, message = "script length must be at most 200000")
-    @Schema(description = "Generated test script", maxLength = 200000)
+    @Schema(description = "Recorded Playwright TypeScript script (async function run(stp)), only for CODE mode", maxLength = 200000)
     private String script;
+
+    @Pattern(regexp = "NONE|RECORDED|STALE|none|recorded|stale", message = "scriptStatus is invalid")
+    @Schema(description = "Recorded script status: NONE / RECORDED / STALE", allowableValues = {"NONE", "RECORDED", "STALE"})
+    private String scriptStatus;
+
+    @Size(max = 64, message = "scriptSourceExecutionId length must be at most 64")
+    @Schema(description = "Source execution ID that produced the recorded script", maxLength = 64)
+    private String scriptSourceExecutionId;
+
+    @Schema(description = "Recorded time of the Playwright script")
+    private LocalDateTime scriptRecordedAt;
 
     @Size(max = 1000, message = "url length must be at most 1000")
     @Schema(description = "Target page URL", maxLength = 1000)
     private String url;
+
+    /**
+     * 本用例引用到的变量路径（`\n` 分隔、去重、保持出现顺序）：由 nlp / yamlFlow / script / url 中的 `${路径}` 解析而来，
+     * 每次保存时重算。变量引用只与叶子路径有关，与环境无关。
+     */
+    @Size(max = 20000, message = "variableRefs length must be at most 20000")
+    @Schema(description = "Referenced variable paths (newline separated), recomputed on save", maxLength = 20000)
+    private String variableRefs;
 
     @Pattern(regexp = "PENDING|RUNNING|SUCCESS|FAILED|PASSED|ERROR|CANCELLED|pending|running|success|failed|passed|error|cancelled", message = "status is invalid")
     @Schema(description = "Execution status", example = "PENDING", allowableValues = {"PENDING", "RUNNING", "SUCCESS", "FAILED", "PASSED", "ERROR", "CANCELLED"})

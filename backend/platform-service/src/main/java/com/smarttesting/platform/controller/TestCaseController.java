@@ -1,9 +1,13 @@
 package com.smarttesting.platform.controller;
 
+import com.smarttesting.platform.entity.CaseCache;
 import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.model.ActionStep;
+import com.smarttesting.platform.model.FinalScriptPreview;
 import com.smarttesting.platform.model.IdsRequest;
 import com.smarttesting.platform.model.NlpRequest;
+import com.smarttesting.platform.service.CaseExecutionService;
+import com.smarttesting.platform.service.EnvironmentService;
 import com.smarttesting.platform.service.NlpStandardizationService;
 import com.smarttesting.platform.service.TestCaseService;
 import com.smarttesting.platform.service.YamlGeneratorService;
@@ -33,6 +37,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import javax.annotation.Resource;
 import javax.validation.Valid;
 import javax.validation.constraints.Size;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
@@ -56,6 +62,12 @@ public class TestCaseController {
 
     @Resource
     private NlpStandardizationService nlpStandardizationService;
+
+    @Resource
+    private EnvironmentService environmentService;
+
+    @Resource
+    private CaseExecutionService caseExecutionService;
 
     @Operation(summary = "List test cases")
     @GetMapping
@@ -97,9 +109,45 @@ public class TestCaseController {
         return ResponseEntity.ok(cache);
     }
 
+    @Operation(summary = "Get test case caches", description = "Legacy single cache plus environment shards (parameterized cases).")
+    @GetMapping("/{id}/caches")
+    public ResponseEntity<?> getCaches(@Parameter(description = "Case ID") @Size(max = 64) @PathVariable String id) {
+        TestCase testCase = testCaseService.getById(id);
+        if (testCase == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Test case not found"));
+        }
+        List<Map<String, String>> shards = new ArrayList<>();
+        for (CaseCache c : testCaseService.listShardedCaches(id)) {
+            shards.add(Map.of("cacheKey", c.getCacheKey(), "content", c.getContent() == null ? "" : c.getContent()));
+        }
+        Map<String, Object> body = new HashMap<>();
+        body.put("caseId", id);
+        body.put("cacheContent", testCase.getCacheContent() == null ? "" : testCase.getCacheContent());
+        body.put("shards", shards);
+        return ResponseEntity.ok(body);
+    }
+
+    @Operation(summary = "Preview the final Midscene script dispatched to execute service")
+    @GetMapping("/{id}/final-script")
+    public ResponseEntity<?> getFinalScript(@Parameter(description = "Case ID") @Size(max = 64) @PathVariable String id) {
+        try {
+            FinalScriptPreview preview = caseExecutionService.previewFinalScript(id);
+            return ResponseEntity.ok(preview);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
+        }
+    }
+
     @Operation(summary = "Create test case")
     @PostMapping
     public ResponseEntity<?> create(@Parameter(description = "Case payload") @Valid @RequestBody TestCase testCase) {
+        // 用例参数（params）已移除：变量定义统一收敛到环境变量，请求体中的该字段被忽略
+        // 用例执行环境（用例级字段，仅对该用例生效）：空 = 不使用环境；必须属于用例所在项目
+        try {
+            testCase.setEnvironmentId(environmentService.normalizeCaseEnvironment(testCase.getProjectId(), testCase.getEnvironmentId()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
         // 与 createAndExecute 一致：创建时标准化 NLP 步骤说明（AI 失败自动降级，不阻塞创建）
         if (testCase.getNlp() != null && !testCase.getNlp().isBlank()) {
             String standardized = nlpStandardizationService.standardize(testCase.getNlp());
@@ -109,6 +157,8 @@ public class TestCaseController {
         }
         testCase.setStatus("PENDING");
         testCase.setDeleted(0);
+        // 变量引用索引：nlp / yaml / script / url 中的 ${路径}（仅与路径有关，与环境无关）
+        testCaseService.refreshVariableRefs(testCase);
         testCaseService.save(testCase);
         return ResponseEntity.status(HttpStatus.CREATED).body(testCase);
     }
@@ -141,6 +191,25 @@ public class TestCaseController {
         if (testCase.getLoginMethodId() != null) existing.setLoginMethodId(testCase.getLoginMethodId());
         if (testCase.getName() != null) existing.setName(testCase.getName());
         if (testCase.getDescription() != null) existing.setDescription(testCase.getDescription());
+        // 执行环境（用例级）：传空串 = 清除（不使用环境）；传值必须属于用例所在项目，否则 400
+        if (testCase.getEnvironmentId() != null) {
+            try {
+                existing.setEnvironmentId(environmentService.normalizeCaseEnvironment(existing.getProjectId(), testCase.getEnvironmentId()));
+            } catch (IllegalArgumentException e) {
+                return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+            }
+        }
+        // 录制脚本失效检测：nlp / yamlFlow 实际变更 → script_status 置 STALE
+        // （脚本内容保留供对照；与登录方式"信息变更→缓存重置"语义一致）
+        boolean nlpChanged = testCase.getNlp() != null && !testCase.getNlp().equals(existing.getNlp());
+        boolean yamlChanged = testCase.getYamlFlow() != null && !testCase.getYamlFlow().equals(existing.getYamlFlow());
+        boolean hasRecordedScript = existing.getScript() != null && !existing.getScript().isBlank()
+                && "RECORDED".equalsIgnoreCase(existing.getScriptStatus());
+        if ((nlpChanged || yamlChanged) && hasRecordedScript) {
+            existing.setScriptStatus("STALE");
+            log.info("[TestCase] nlp/yamlFlow 变更，录制脚本置为 STALE: caseId={}", id);
+        }
+
         if (testCase.getNlp() != null) existing.setNlp(testCase.getNlp());
         if (testCase.getYamlFlow() != null) existing.setYamlFlow(testCase.getYamlFlow());
         if (testCase.getExecutionMode() != null) existing.setExecutionMode(testCase.getExecutionMode());
@@ -152,6 +221,7 @@ public class TestCaseController {
         if (testCase.getFullReportPath() != null) existing.setFullReportPath(testCase.getFullReportPath());
         if (testCase.getCacheContent() != null) existing.setCacheContent(testCase.getCacheContent());
 
+        testCaseService.refreshVariableRefs(existing);
         testCaseService.updateById(existing);
         return ResponseEntity.ok(testCaseService.getById(id));
     }
@@ -163,6 +233,8 @@ public class TestCaseController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Test case not found"));
         }
         testCaseService.removeById(id);
+        // 同步清理分片缓存（含占位符用例按环境保存的多份缓存）
+        testCaseService.deleteShardedCaches(id);
         return ResponseEntity.noContent().build();
     }
 
@@ -255,6 +327,33 @@ public class TestCaseController {
     @PostMapping("/batch-delete")
     public ResponseEntity<?> batchDelete(@Parameter(description = "Case ID list") @Valid @RequestBody IdsRequest body) {
         int deleted = testCaseService.batchDelete(body.getIds());
+        for (String id : body.getIds()) testCaseService.deleteShardedCaches(id);
         return ResponseEntity.ok(Map.of("deleted", deleted));
+    }
+
+    /**
+     * 变量引用关系：变量路径 → 引用它的用例（只读 test_cases.variable_refs 一列，精确按路径匹配）。
+     * 引用只与叶子路径有关、与环境无关，因此一次返回整份项目级的映射，前端自行按当前环境的叶子取用。
+     */
+    @Operation(summary = "Variable usage: variable path → referencing cases")
+    @GetMapping("/variable-usage")
+    public ResponseEntity<?> variableUsage(
+            @Parameter(description = "Project ID", required = true) @Size(max = 64) @RequestParam String projectId) {
+        Map<String, List<Map<String, Object>>> usages = testCaseService.variableUsage(projectId);
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("usages", usages);
+        body.put("paths", usages.size());
+        return ResponseEntity.ok(body);
+    }
+
+    /**
+     * 重建变量引用列：存量用例补齐 / 索引漂移兜底（逐条重算，运维入口）。
+     */
+    @Operation(summary = "Rebuild variable refs of a project")
+    @PostMapping("/rebuild-variable-refs")
+    public ResponseEntity<?> rebuildVariableRefs(
+            @Parameter(description = "Project ID", required = true) @Size(max = 64) @RequestParam String projectId) {
+        int updated = testCaseService.rebuildVariableRefs(projectId);
+        return ResponseEntity.ok(Map.of("updated", updated));
     }
 }

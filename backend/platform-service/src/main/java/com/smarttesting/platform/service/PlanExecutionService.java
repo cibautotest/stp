@@ -60,6 +60,14 @@ public class PlanExecutionService {
 
     @Async
     public void executePlanAsync(String planId, String batchId, Long userId) {
+        executePlanAsync(planId, batchId, userId, null);
+    }
+
+    /**
+     * @param environmentId 本次计划执行所用环境（空 → 各用例项目的当前环境）
+     */
+    @Async
+    public void executePlanAsync(String planId, String batchId, Long userId, String environmentId) {
         // 1. 获取用例列表
         List<String> caseIds = testPlanCaseMapper.selectCaseIdsByPlanId(planId);
         if (caseIds.isEmpty()) {
@@ -77,7 +85,8 @@ public class PlanExecutionService {
 
         for (String caseId : caseIds) {
             try {
-                String executionId = caseExecutionService.execute(caseId, null, batchId, null, userId);
+                String executionId = caseExecutionService.execute(caseId, null, batchId, null, userId, null,
+                        CaseExecutionService.ExecutionOptions.of(environmentId, null));
                 caseExecutionMap.put(caseId, executionId);
                 log.info("[PlanExecution] Case {} submitted, executionId={}", caseId, executionId);
             } catch (Exception e) {
@@ -156,6 +165,13 @@ public class PlanExecutionService {
         }
 
         log.warn("[PlanExecution] Batch {} wait timed out after {}ms", batchId, MAX_BATCH_WAIT_MS);
+    }
+
+    /**
+     * 更新计划的执行历史字段（供定时任务等外部触发方复用）
+     */
+    public void updatePlanExecutionResult(String planId, String batchId, int failedCount, int total) {
+        updatePlanResult(planId, batchId, failedCount, total);
     }
 
     /**

@@ -17,4 +17,7 @@ services:
       - SW_AGENT_NAME=gateway-service
       - SW_AGENT_INSTANCE_NAME=stp-gateway
       - SW_AGENT_COLLECTOR_BACKEND_SERVICES=127.0.0.1:11800
-      - GATEWAY_CORS_ALLOWED_ORIGINS=http://localhost
+      # 内网部署必须把浏览器实际访问的源加进来（协议+IP+端口，80 端口不写）。
+      # 使用旧镜像时不重建也可生效；重建镜像后 allowedOriginPatterns 默认 * 兜底。
+      - GATEWAY_CORS_ALLOWED_ORIGIN_PATTERNS=${GATEWAY_CORS_ALLOWED_ORIGIN_PATTERNS:-*}
+      - GATEWAY_CORS_ALLOWED_ORIGINS=${GATEWAY_CORS_ALLOWED_ORIGINS:-http://10.3.71.229,http://localhost:3000,http://localhost:5173}

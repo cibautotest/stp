@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.client.HttpClientErrorException;
 
 import javax.annotation.Resource;
 import javax.validation.Valid;
@@ -75,8 +76,12 @@ public class ExecuteController {
             String customYaml = body != null ? body.getCustomYaml() : null;
             Boolean headless = body != null ? body.getHeadless() : null;
             String executionMode = body != null ? body.getExecutionMode() : null;
+            // 环境（空 → 项目当前环境）与参数覆盖（留空 = 不覆盖）
+            String environmentId = body != null ? body.getEnvironmentId() : null;
+            Map<String, String> params = body != null ? body.getParams() : null;
             Long userId = authentication != null ? (Long) authentication.getPrincipal() : null;
-            String executionId = caseExecutionService.execute(id, customYaml, null, headless, userId, executionMode);
+            String executionId = caseExecutionService.execute(id, customYaml, null, headless, userId, executionMode,
+                    CaseExecutionService.ExecutionOptions.of(environmentId, params));
             return ResponseEntity.ok(Map.of("caseId", id, "executionId", executionId));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -147,7 +152,7 @@ public class ExecuteController {
     public ResponseEntity<BatchExecuteResponse> batchExecute(@Valid @RequestBody BatchExecuteRequest request, Authentication authentication) {
         try {
             Long userId = authentication != null ? (Long) authentication.getPrincipal() : null;
-            BatchExecuteResponse response = batchExecutionService.batchExecute(request.getCaseIds(), userId);
+            BatchExecuteResponse response = batchExecutionService.batchExecute(request.getCaseIds(), userId, request.getEnvironmentId());
             return ResponseEntity.ok(response);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(new BatchExecuteResponse(null, 0, e.getMessage()));
@@ -179,6 +184,16 @@ public class ExecuteController {
         try {
             ExecuteStatusResponse response = executeServiceGateway.getStatus(executeServiceUrl, executionId);
             return ResponseEntity.ok(response);
+        } catch (HttpClientErrorException e) {
+            // 执行机 4xx：执行记录已不存在（引擎重启/重新部署后内存态丢失），并非平台自身故障
+            if (e.getStatusCode().is4xxClientError()) {
+                log.warn("[Execute API] Execution record not found on engine: executionId={}, engine={}, httpStatus={}",
+                        executionId, executeServiceUrl, e.getRawStatusCode());
+                return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(Map.of("error", "执行任务不存在或已过期（执行机可能已重启）"));
+            }
+            log.warn("[Execute API] Failed to get status for executionId={} from {}", executionId, executeServiceUrl, e);
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("error", "Unable to get execution status"));
         } catch (Exception e) {
             log.warn("[Execute API] Failed to get status for executionId={} from {}", executionId, executeServiceUrl, e);
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("error", "Unable to get execution status"));

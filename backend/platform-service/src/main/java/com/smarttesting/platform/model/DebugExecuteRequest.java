@@ -6,6 +6,7 @@ import lombok.Data;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Pattern;
 import javax.validation.constraints.Size;
+import java.util.Map;
 
 @Data
 @Schema(description = "Debug execute request")
@@ -34,4 +35,11 @@ public class DebugExecuteRequest {
     @Pattern(regexp = "NLP|YAML|nlp|yaml", message = "executionMode must be NLP or YAML")
     @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML"})
     private String executionMode;
+
+    @Size(max = 64, message = "environmentId length must be at most 64")
+    @Schema(description = "Environment ID for this debug run (empty → project current environment)", maxLength = 64)
+    private String environmentId;
+
+    @Schema(description = "Parameter overrides (name → value). null / empty string = do not override.")
+    private Map<String, String> params;
 }

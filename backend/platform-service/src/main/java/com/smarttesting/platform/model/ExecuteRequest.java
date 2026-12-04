@@ -11,6 +11,7 @@ import javax.validation.constraints.Min;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Pattern;
 import javax.validation.constraints.Size;
+import java.util.Map;
 
 @Data
 @NoArgsConstructor
@@ -48,9 +49,17 @@ public class ExecuteRequest {
     @Schema(description = "Midscene UI cache content", maxLength = 500000)
     private String cacheContent;
 
-    @Pattern(regexp = "NLP|YAML|nlp|yaml", message = "executionMode must be NLP or YAML")
-    @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML"})
+    @Pattern(regexp = "NLP|YAML|CODE|nlp|yaml|code", message = "executionMode must be NLP, YAML or CODE")
+    @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML", "CODE"})
     private String executionMode;
+
+    @Size(max = 200000, message = "script length must be at most 200000")
+    @Schema(description = "Recorded Playwright script to run directly (CODE mode only, async function run(stp))", maxLength = 200000)
+    private String script;
+
+    @Pattern(regexp = "ERROR|ALL|error|all", message = "screenshotMode must be ERROR or ALL")
+    @Schema(description = "CODE mode step screenshot mode: ERROR (failed/AI-fallback steps only, default) or ALL (every step)", allowableValues = {"ERROR", "ALL"})
+    private String screenshotMode;
 
     @Schema(description = "Whether to inject SkyWalking SW8 and traffic tagging headers")
     private Boolean trafficTaggingEnabled;
@@ -66,6 +75,13 @@ public class ExecuteRequest {
     @Size(max = 1000, message = "targetUrl length must be at most 1000")
     @Schema(description = "Target page URL for NLP mode (navigate before executing steps)", maxLength = 1000)
     private String targetUrl;
+
+    @Schema(description = "Resolved parameter values (name → value) for ${name} placeholders. The execute service renders nlp / yamlScript / script / targetUrl / loginMethod fields with it. Absent when the case has no placeholders.")
+    private Map<String, String> params;
+
+    @Size(max = 64, message = "cacheKey length must be at most 64")
+    @Schema(description = "Cache shard key for parameterized cases (env_{environmentId} / base); null = legacy single cache", maxLength = 64)
+    private String cacheKey;
 
     @Data
     @NoArgsConstructor

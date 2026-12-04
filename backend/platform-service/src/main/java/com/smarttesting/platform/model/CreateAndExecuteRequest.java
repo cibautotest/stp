@@ -56,4 +56,8 @@ public class CreateAndExecuteRequest {
     @Pattern(regexp = "NLP|YAML|nlp|yaml", message = "executionMode must be NLP or YAML")
     @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML"})
     private String executionMode;
+
+    @Size(max = 64, message = "environmentId length must be at most 64")
+    @Schema(description = "Environment ID for this execution (empty → project current environment)", maxLength = 64)
+    private String environmentId;
 }

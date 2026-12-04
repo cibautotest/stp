@@ -52,6 +52,16 @@ public class UserService extends ServiceImpl<UserMapper, User> {
     }
 
     /**
+     * 自助注册：创建用户并分配所属项目权限（同一事务）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public User registerUser(User user, String rawPassword, List<String> projectIds) {
+        createUser(user, rawPassword);
+        assignProjects(user.getId(), projectIds);
+        return user;
+    }
+
+    /**
      * 更新用户密码
      */
     @Transactional(rollbackFor = Exception.class)

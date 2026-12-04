@@ -5,6 +5,7 @@ import lombok.Data;
 
 import javax.validation.constraints.Pattern;
 import javax.validation.constraints.Size;
+import java.util.Map;
 
 @Data
 @Schema(description = "Execute existing case request")
@@ -17,7 +18,14 @@ public class ExecuteCaseRequest {
     @Schema(description = "Whether to run browser in headless mode", example = "true")
     private Boolean headless;
 
-    @Pattern(regexp = "NLP|YAML|nlp|yaml", message = "executionMode must be NLP or YAML")
-    @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML"}, example = "YAML")
+    @Pattern(regexp = "NLP|YAML|CODE|nlp|yaml|code", message = "executionMode must be NLP, YAML or CODE")
+    @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML", "CODE"}, example = "YAML")
     private String executionMode;
+
+    @Size(max = 64, message = "environmentId length must be at most 64")
+    @Schema(description = "Environment ID for this execution (empty → project current environment)", maxLength = 64)
+    private String environmentId;
+
+    @Schema(description = "Parameter overrides (name → value). null / empty string = do not override; unresolved placeholders are kept as-is.")
+    private Map<String, String> params;
 }

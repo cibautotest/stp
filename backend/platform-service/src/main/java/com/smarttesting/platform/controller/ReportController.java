@@ -130,6 +130,7 @@ public class ReportController {
         if (!canAccessReport(authentication, report)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Forbidden"));
         }
+        reportService.attachEnvironmentNames(List.of(report));
         return ResponseEntity.ok(report);
     }
 
