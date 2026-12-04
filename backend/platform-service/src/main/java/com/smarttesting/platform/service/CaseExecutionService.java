@@ -114,9 +114,10 @@ public class CaseExecutionService {
             throw new IllegalArgumentException("用例不存在: " + caseId);
         }
 
-        log.info("[CaseExecution] Submitting case {} to execute service, customYaml={}, mode={}, headless={}, env={}",
+        log.info("[CaseExecution] Submitting case {} to execute service, customYaml={}, mode={}, headless={}, env={}, loginOverride={}",
                 caseId, customYaml != null && !customYaml.isBlank(), executionMode, headless,
-                options != null ? options.getEnvironmentId() : null);
+                options != null ? options.getEnvironmentId() : null,
+                options != null ? options.getLoginMethodId() : null);
 
         // 组装与预览共用同一条代码路径，保证"预览即执行所见"
         java.util.List<ParameterContext> ctxHolder = new java.util.ArrayList<>(1);
@@ -252,9 +253,22 @@ public class CaseExecutionService {
         }
 
         // 登录方式：非免登录且未被禁用时注入登录负载（执行已有用例同样需要登录阶段，否则 NLP 模式浏览器停在空白页）
-        // 账户解析：用例直绑 > 所属环境默认账户 > 无
+        // 账户解析：本次执行临时指定 > 用例直绑 > 所属环境默认账户 > 无
         LoginMethod loginMethod = null;
-        String loginMethodId = environmentService.resolveCaseLoginMethodId(testCase.getLoginMethodId(), testCase.getEnvironmentId());
+        String overrideLoginId = options == null ? null : options.getLoginMethodId();
+        String loginMethodId = overrideLoginId != null ? overrideLoginId
+                : environmentService.resolveCaseLoginMethodId(testCase.getLoginMethodId(), testCase.getEnvironmentId());
+        if (overrideLoginId != null && !overrideLoginId.isBlank()) {
+            // 临时指定的账户必须真实存在且属于同一项目，不能借执行接口用到别的项目的账号
+            LoginMethod override = loginMethodService.getById(overrideLoginId);
+            if (override == null) {
+                throw new IllegalArgumentException("登录账户不存在: " + overrideLoginId);
+            }
+            if (override.getProjectId() != null && testCase.getProjectId() != null
+                    && !override.getProjectId().equals(testCase.getProjectId())) {
+                throw new IllegalArgumentException("登录账户不属于当前项目: " + overrideLoginId);
+            }
+        }
         if (loginMethodId != null && !loginMethodId.isBlank()) {
             loginMethod = loginMethodService.getById(loginMethodId);
             if (loginMethod != null && !isLoginEnabled(loginMethod)) {
@@ -374,23 +388,38 @@ public class CaseExecutionService {
                 caseId, executionId, record.getEnvironmentId());
     }
 
-    /** 执行选项：环境 ID 与参数覆盖值；全空时与现状完全一致 */
+    /** 执行选项：环境 ID、参数覆盖值、本次执行临时使用的登录账户；全空时与现状完全一致 */
     public static class ExecutionOptions {
         private final String environmentId;
         private final Map<String, String> paramOverrides;
+        /** 本次执行临时使用的登录账户 id；null = 不覆盖（按用例绑定 / 环境默认解析），空串 = 本次不登录 */
+        private final String loginMethodId;
 
         public ExecutionOptions(String environmentId, Map<String, String> paramOverrides) {
+            this(environmentId, paramOverrides, null);
+        }
+
+        public ExecutionOptions(String environmentId, Map<String, String> paramOverrides, String loginMethodId) {
             this.environmentId = environmentId;
             this.paramOverrides = paramOverrides;
+            this.loginMethodId = loginMethodId;
         }
 
         public static ExecutionOptions of(String environmentId, Map<String, String> paramOverrides) {
-            return (environmentId == null || environmentId.isBlank()) && (paramOverrides == null || paramOverrides.isEmpty())
-                    ? null : new ExecutionOptions(environmentId, paramOverrides);
+            return of(environmentId, paramOverrides, null);
+        }
+
+        public static ExecutionOptions of(String environmentId, Map<String, String> paramOverrides, String loginMethodId) {
+            boolean noEnv = environmentId == null || environmentId.isBlank();
+            boolean noParams = paramOverrides == null || paramOverrides.isEmpty();
+            return noEnv && noParams && loginMethodId == null ? null
+                    : new ExecutionOptions(environmentId, paramOverrides, loginMethodId);
         }
 
         public String getEnvironmentId() { return environmentId; }
         public Map<String, String> getParamOverrides() { return paramOverrides; }
+        /** null = 不覆盖；空串 = 本次不登录；其余 = 临时使用的账户 id */
+        public String getLoginMethodId() { return loginMethodId; }
     }
 
     /** 本次执行的参数解析上下文：所用环境、最终参数值、未解析项、缓存分片标识 */

@@ -50,3 +50,65 @@ export function resolveDefaultAccount(
   if (accounts.some(a => a.id === currentId && loginTypeOf(a) === nextType)) return currentId as string
   return accounts.find(a => loginTypeOf(a) === nextType)?.id ?? ''
 }
+
+/**
+ * 确认执行弹窗里可以换的账户：环境没有"登录类型"字段，类型由默认账户推出，只用来筛选候选。
+ * - 环境默认账户是 CAS / 本地登录 → 只列同类型的账户
+ * - 环境没有默认账户（或默认账户已不在列表里）→ 列出全部账户
+ * 免登录类型的项不算账户（"不登录"是下拉里单独的一项）；当前生效的账户即使不符合筛选也要在列表里，否则下拉显示不出选中项。
+ */
+export function candidateAccounts<T extends { id: string; type?: string | null }>(
+  accounts: T[],
+  environmentDefaultLoginId: string | null | undefined,
+  effectiveId: string | null | undefined,
+): T[] {
+  const real = accounts.filter(a => loginTypeOf(a) !== 'none')
+  const envType = loginTypeOf(real.find(a => a.id === environmentDefaultLoginId))
+  const picked = envType === 'none' ? real : real.filter(a => loginTypeOf(a) === envType)
+  const effective = real.find(a => a.id === effectiveId && !picked.some(p => p.id === a.id))
+  return effective ? [...picked, effective] : picked
+}
+
+export interface LoginDecisionInput {
+  /** 确认执行弹窗里选的账户；空串 = 不登录 */
+  selected: string
+  /** 用例直绑的账户 */
+  caseLoginMethodId: string | null | undefined
+  /** 所选环境的默认账户 */
+  environmentDefaultLoginId: string | null | undefined
+  /** 用户是否勾了"后续都用这个账户" */
+  remember: boolean
+}
+
+export interface LoginDecision {
+  /** 传给执行接口的临时账户：null = 不覆盖；空串 = 本次不登录；其余 = 账户 id */
+  override: string | null
+  /** 要写回用例的绑定：null = 不改；空串 = 解绑；其余 = 账户 id */
+  persist: string | null
+  /** 没法按用户意图做到时给用户看的原因 */
+  warning: string | null
+}
+
+/**
+ * 确认执行弹窗里的账户选择怎么落地：
+ * 生效账户 = 用例直绑 > 环境默认。没改账户就不覆盖；改了只影响本次执行；
+ * 勾了"后续都用这个账户"才写回用例绑定，之后点"执行"直接按它跑。
+ */
+export function loginDecision(input: LoginDecisionInput): LoginDecision {
+  const selected = input.selected
+  const direct = input.caseLoginMethodId || ''
+  const effective = direct || input.environmentDefaultLoginId || ''
+  const unchanged = selected === effective
+  if (!input.remember) {
+    return { override: unchanged ? null : selected, persist: null, warning: null }
+  }
+  // 记住"不登录"：解绑后会回落到环境默认账户，做不到时如实说明
+  if (!selected && input.environmentDefaultLoginId) {
+    return {
+      override: selected,
+      persist: null,
+      warning: '该环境配置了环境默认账户，解绑后仍会使用它；要固定为不登录，请先在项目设置里清除该环境的环境默认账户',
+    }
+  }
+  return { override: unchanged ? null : selected, persist: direct === selected ? null : selected, warning: null }
+}

@@ -79,9 +79,11 @@ public class ExecuteController {
             // 环境（空 → 项目当前环境）与参数覆盖（留空 = 不覆盖）
             String environmentId = body != null ? body.getEnvironmentId() : null;
             Map<String, String> params = body != null ? body.getParams() : null;
+            // 本次执行临时使用的登录账户（不传 = 不覆盖；空串 = 本次不登录）
+            String loginMethodId = body != null ? body.getLoginMethodId() : null;
             Long userId = authentication != null ? (Long) authentication.getPrincipal() : null;
             String executionId = caseExecutionService.execute(id, customYaml, null, headless, userId, executionMode,
-                    CaseExecutionService.ExecutionOptions.of(environmentId, params));
+                    CaseExecutionService.ExecutionOptions.of(environmentId, params, loginMethodId));
             return ResponseEntity.ok(Map.of("caseId", id, "executionId", executionId));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

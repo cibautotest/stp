@@ -18,6 +18,24 @@
         <span v-else class="ec-muted">该用例未设置环境（占位符无值，执行时将原样输出）</span>
         <span class="ec-muted ec-hint">环境在用例详情页的"执行环境"中修改并保存</span>
       </div>
+      <!-- 登录账户：默认是这条用例当前生效的账户（用例绑定 > 环境默认）；换一个只影响本次执行 -->
+      <template v-if="showLogin">
+        <div class="ec-row">
+          <span class="ec-label">登录账户</span>
+          <el-select v-model="loginSelected" class="ec-login">
+            <el-option :value="NO_LOGIN_ACCOUNT" label="不登录（直接打开目标网址）" />
+            <el-option v-for="m in loginMethods" :key="m.id" :value="m.id" :label="loginOptionLabel(m)">
+              <span>{{ loginOptionLabel(m) }}</span>
+              <el-tag v-if="m.id === caseLoginMethodId" size="small" type="success" effect="plain" disable-transitions class="ec-login-tag">用例绑定</el-tag>
+              <el-tag v-else-if="m.id === environmentDefaultLoginId" size="small" type="info" effect="plain" disable-transitions class="ec-login-tag">环境默认</el-tag>
+            </el-option>
+          </el-select>
+        </div>
+        <div v-if="loginDiffersFromBinding" class="ec-row ec-remember">
+          <el-checkbox v-model="rememberLogin">后续都用这个账户</el-checkbox>
+          <span class="ec-muted">写入该用例的登录账户，之后点"执行"直接按它运行，不需要再在这里确认</span>
+        </div>
+      </template>
       <el-alert
         v-if="unresolved.length"
         type="warning"
@@ -52,14 +70,28 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { resolvePlaceholders } from '@/api'
+import { computed, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import { resolvePlaceholders, type LoginMethod } from '@/api'
 import { buildParamOverrides } from '@/utils/placeholder'
+import { NO_LOGIN_ACCOUNT } from '@/utils/loginAccount'
 import type { PlaceholderResolution, PlaceholderSource } from '@/types'
+
+/** 确认执行时交给调用方的选择；loginMethodId 未传表示调用方没有启用账户选择 */
+export interface ExecuteConfirmPayload {
+  environmentId: string | null
+  params: Record<string, string>
+  /** 空串 = 不登录；其余 = 账户 id */
+  loginMethodId?: string
+  /** 用户是否勾了"后续都用这个账户" */
+  rememberLogin?: boolean
+}
 
 /**
  * 单条执行确认框：显示用例自己的执行环境名、未解析占位符提示、可编辑的参数表（留空 = 不覆盖）。
- * 确认后 emit('confirm', { environmentId, params })，由调用方发起执行；取消不执行。
+ * 传入 loginMethods 后还可以换登录账户：默认是当前生效的账户，换一个只影响本次执行；
+ * 勾选"后续都用这个账户"则由调用方把它写回用例绑定。
+ * 确认后 emit('confirm', payload)，由调用方发起执行；取消不执行。
  * 环境由用例字段决定（仅展示），执行请求不带环境 ID，由后端按用例字段解析。
  */
 const props = defineProps<{
@@ -73,10 +105,18 @@ const props = defineProps<{
   paramsJson?: string | null
   /** 参与扫描的脚本文本 */
   texts?: string[]
+  /** 项目下的登录账户；传入后才显示"登录账户"一栏 */
+  loginMethods?: LoginMethod[]
+  /** 用例直绑的账户 */
+  caseLoginMethodId?: string | null
+  /** 所选环境的默认账户 */
+  environmentDefaultLoginId?: string | null
+  /** 目标网址；传入（含空串）时，选了"不登录"而网址为空会拦截 */
+  targetUrl?: string | null
 }>()
 const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
-  (e: 'confirm', payload: { environmentId: string | null; params: Record<string, string> }): void
+  (e: 'confirm', payload: ExecuteConfirmPayload): void
 }>()
 
 const loading = ref(false)
@@ -85,6 +125,16 @@ const rows = ref<Array<{ name: string; source: PlaceholderSource | 'unresolved';
 const unresolved = ref<string[]>([])
 const environmentName = ref<string | null>(null)
 const localEnvId = ref<string | null>(null)
+
+// ── 登录账户 ──
+const loginSelected = ref('')
+const rememberLogin = ref(false)
+const showLogin = computed(() => Array.isArray(props.loginMethods))
+/** 当前生效的账户：用例直绑 > 环境默认 */
+const loginDiffersFromBinding = computed(() => showLogin.value && loginSelected.value !== (props.caseLoginMethodId || ''))
+
+const loginOptionLabel = (m: LoginMethod) =>
+  `${m.type === 'cas' ? 'CAS' : m.type === 'local' ? '本地' : '免登录'} · ${m.username || m.name}`
 
 const sourceType = (s: PlaceholderSource | 'unresolved') => s === 'env' ? 'primary' : s === 'override' ? 'success' : 'warning'
 const sourceLabel = (s: PlaceholderSource | 'unresolved') => s === 'env' ? '环境变量' : s === 'override' ? '执行传入' : '取不到值'
@@ -121,15 +171,28 @@ const onOpen = () => {
   localEnvId.value = props.environmentId || null
   rows.value = []
   unresolved.value = []
+  // 账户默认用当前生效的那个（用例绑定 > 环境默认），每次打开都不勾"记住"；
+  // "不登录"用哨兵值：空字符串会被下拉当成未选择而显示占位文字
+  loginSelected.value = props.caseLoginMethodId || props.environmentDefaultLoginId || NO_LOGIN_ACCOUNT
+  rememberLogin.value = false
   load()
 }
 watch(() => props.modelValue, (v) => { if (v) onOpen() }, { immediate: true })
 
 const confirm = () => {
+  // 界面上用哨兵值表示"不登录"，交给调用方时空串 = 不登录
+  const loginId = loginSelected.value === NO_LOGIN_ACCOUNT ? '' : loginSelected.value
+  // 选了"不登录"就没有登录网址做入口，必须有用例自己的目标网址
+  if (showLogin.value && !loginId && props.targetUrl !== undefined && props.targetUrl !== null
+      && !props.targetUrl.trim()) {
+    ElMessage.warning('选择"不登录"时必须有目标网址，请先在用例详情页填写')
+    return
+  }
   // 不带环境 ID：后端按用例字段解析，环境已删除时自动按"无环境"执行而不是 400
   emit('confirm', {
     environmentId: null,
     params: buildParamOverrides(rows.value),
+    ...(showLogin.value ? { loginMethodId: loginId, rememberLogin: rememberLogin.value } : {}),
   })
   emit('update:modelValue', false)
 }
@@ -143,7 +206,13 @@ const confirm = () => {
   margin-bottom: 12px;
   font-size: 13px;
 }
-.ec-label { width: 70px; color: #909399; }
+.ec-label { width: 70px; flex: none; color: #909399; }
+.ec-login { flex: 1; }
+.ec-login-tag { margin-left: 8px; }
+.ec-remember {
+  flex-wrap: wrap;
+  .ec-muted { flex-basis: 100%; padding-left: 24px; }
+}
 .ec-hint { margin-left: auto; }
 .ec-muted { color: #909399; font-size: 12px; }
 .ec-alert { margin-bottom: 12px; }

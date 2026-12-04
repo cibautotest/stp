@@ -73,6 +73,8 @@ export interface ExecuteOptions {
   environmentId?: string | null
   /** 参数覆盖值（留空 = 不覆盖） */
   params?: Record<string, string>
+  /** 本次执行临时使用的登录账户：不传 / null = 不覆盖（按用例绑定或环境默认）；空串 = 本次不登录；其余 = 账户 id */
+  loginMethodId?: string | null
 }
 export const executeCase = (id: string, customYaml?: string, headless?: boolean, executionMode: ExecutionMode = 'NLP', options?: ExecuteOptions) => {
   return request.post<{ caseId: string; executionId: string }>(`/platform/execute/cases/${encodeURIComponent(id)}`, {
@@ -80,7 +82,9 @@ export const executeCase = (id: string, customYaml?: string, headless?: boolean,
     headless,
     executionMode,
     environmentId: options?.environmentId || undefined,
-    params: options?.params && Object.keys(options.params).length ? options.params : undefined
+    params: options?.params && Object.keys(options.params).length ? options.params : undefined,
+    // 空串有含义（本次不登录），不能用 || undefined 吞掉
+    loginMethodId: options?.loginMethodId ?? undefined
   })
 }
 

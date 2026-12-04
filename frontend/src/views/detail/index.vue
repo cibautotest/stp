@@ -106,15 +106,18 @@
         @save-script="saveScript"
       />
 
-    <!-- 单条执行确认：环境名 + 未解析提示 + 可编辑参数表 -->
+    <!-- 单条执行确认：环境名 + 未解析提示 + 可编辑参数表 + 可临时换登录账户 -->
     <ExecuteConfirmDialog
       v-model="confirmVisible"
       :case-id="detail.id || ''"
       :case-name="detail.name"
       :project-id="detail.projectId"
       :environment-id="caseEnvId"
-
       :texts="confirmTexts"
+      :login-methods="confirmLoginCandidates"
+      :case-login-method-id="detail.loginMethodId"
+      :environment-default-login-id="caseEnv?.defaultLoginMethodId"
+      :target-url="noLoginEntryUrl"
       @confirm="doExecute"
     />
 
@@ -270,6 +273,8 @@ import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestio
 import { useExecutionPoller } from '@/composables/useExecutionPoller'
 import { useExecutionRunLog } from '@/composables/useExecutionRunLog'
 import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable } from '@/utils/placeholder'
+import { candidateAccounts, loginDecision } from '@/utils/loginAccount'
+import type { ExecuteConfirmPayload } from '@/components/common/ExecuteConfirmDialog.vue'
 import { useCaseStore, useConfigStore } from '@/stores'
 import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
 import { getCase, getCaseCaches, updateCase, streamNlpToYaml, getEnvironments } from '@/api'
@@ -508,7 +513,7 @@ const openConfirm = () => {
 }
 
 /** 执行确认后发起执行：未保存的改动先落库，保证执行内容与界面一致 */
-const doExecute = async (payload: { environmentId: string | null; params: Record<string, string> }) => {
+const doExecute = async (payload: ExecuteConfirmPayload) => {
   const id = detail.value.id
   if (!id) { ElMessage.warning('缺少用例 ID'); return }
   if (dirty.value) {
@@ -516,11 +521,35 @@ const doExecute = async (payload: { environmentId: string | null; params: Record
     if (!saved) return
   }
 
+  // 换登录账户：改了只影响本次执行；勾了"后续都用这个账户"才写回用例绑定
+  let execPayload: ExecuteConfirmPayload = payload
+  if (payload.loginMethodId !== undefined) {
+    const decision = loginDecision({
+      selected: payload.loginMethodId,
+      caseLoginMethodId: detail.value.loginMethodId,
+      environmentDefaultLoginId: caseEnv.value?.defaultLoginMethodId,
+      remember: !!payload.rememberLogin,
+    })
+    if (decision.warning) ElMessage.warning(decision.warning)
+    if (decision.persist !== null) {
+      try {
+        const updated = await updateCase(String(id), { loginMethodId: decision.persist }) as unknown as TestCase
+        detail.value = { ...detail.value, ...(updated || {}), loginMethodId: updated?.loginMethodId ?? decision.persist }
+        await reloadLoginMethods()
+        ElMessage.success('已更新该用例的登录账户，之后点"执行"直接按它运行')
+      } catch (e: any) {
+        ElMessage.error(e?.response?.data?.error || e?.message || '更新登录账户失败')
+        return
+      }
+    }
+    execPayload = { ...payload, loginMethodId: decision.override ?? undefined }
+  }
+
   executing.value = true
   try {
     const headless = configStore.aiConfig.browserMode === 'headless'
     const customYaml = executionMode.value === 'YAML' ? yamlContent.value : undefined
-    const res = await caseStore.runCase(String(id), customYaml, headless, executionMode.value, payload) as any
+    const res = await caseStore.runCase(String(id), customYaml, headless, executionMode.value, execPayload) as any
     const executionId = res?.executionId
     if (!executionId) {
       executing.value = false
@@ -754,6 +783,15 @@ watch(() => currentLoginMethod.value?.loginUrl, (url) => {
 interface ExtraStep { valueType: string; customName: string; desc: string }
 const dynamicValueOptions = ['图形验证码', '短信验证码', '滑块验证', '邮件验证码', '自定义']
 const bindableLoginMethods = computed(() => loginMethods.value.filter(m => m.type !== 'none'))
+/** 确认执行弹窗里可换的账户：按环境登录类型筛选（类型由环境默认账户推出） */
+const confirmLoginCandidates = computed(() => candidateAccounts(
+  loginMethods.value,
+  caseEnv.value?.defaultLoginMethodId,
+  detail.value.loginMethodId || caseEnv.value?.defaultLoginMethodId,
+))
+/** 选"不登录"时的入口：用例测试地址，其次 YAML 里的 web.url（与后端取目标网址的顺序一致）；都没有则弹窗拦截 */
+const noLoginEntryUrl = computed(() => testUrl.value.trim()
+  || (executionMode.value === 'YAML' && /^\s*url:\s*\S/m.test(yamlContent.value) ? 'yaml' : ''))
 const loginDialog = ref(false)
 const loginSelectedId = ref('')
 const loginSaving = ref(false)

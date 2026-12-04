@@ -97,4 +97,42 @@ class CaseExecutionDefaultLoginTest {
         assertThat(request.getLoginMethod()).isNull();
         verify(loginMethodService, never()).getById(any());
     }
+
+    @Test
+    @DisplayName("本次执行临时指定账户 → 用它登录；不改用例绑定，也不走默认解析")
+    void overrideUsesGivenAccount() {
+        when(loginMethodService.getById("lm-temp")).thenReturn(localLogin("lm-temp"));
+
+        ExecuteRequest request = service.buildExecuteRequest(testCase("lm-case", "env-1"), null, null, new ArrayList<>(),
+                CaseExecutionService.ExecutionOptions.of(null, null, "lm-temp"), null);
+
+        assertThat(request.getLoginMethod().getId()).isEqualTo("lm-temp");
+        verify(environmentService, never()).resolveCaseLoginMethodId(any(), any());
+    }
+
+    @Test
+    @DisplayName("本次执行临时指定“不登录” → 不注入登录负载")
+    void overrideNoneSkipsLogin() {
+        ExecuteRequest request = service.buildExecuteRequest(testCase("lm-case", "env-1"), null, null, new ArrayList<>(),
+                CaseExecutionService.ExecutionOptions.of(null, null, ""), null);
+
+        assertThat(request.getLoginMethod()).isNull();
+        verify(loginMethodService, never()).getById(any());
+        verify(environmentService, never()).resolveCaseLoginMethodId(any(), any());
+    }
+
+    @Test
+    @DisplayName("临时指定的账户不存在或不属于当前项目 → 拒绝执行")
+    void overrideRejectsUnknownOrForeignAccount() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.buildExecuteRequest(testCase(null, "env-1"), null, null,
+                new ArrayList<>(), CaseExecutionService.ExecutionOptions.of(null, null, "lm-missing"), null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("登录账户不存在");
+
+        LoginMethod foreign = localLogin("lm-foreign");
+        foreign.setProjectId("p-other");
+        when(loginMethodService.getById("lm-foreign")).thenReturn(foreign);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.buildExecuteRequest(testCase(null, "env-1"), null, null,
+                new ArrayList<>(), CaseExecutionService.ExecutionOptions.of(null, null, "lm-foreign"), null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("不属于当前项目");
+    }
 }

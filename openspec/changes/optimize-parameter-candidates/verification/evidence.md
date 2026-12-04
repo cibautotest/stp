@@ -13,7 +13,7 @@
 
 `POST /api/platform/nlp/optimize` 需要调用模型，本次模型账号返回 `403 AllocationQuota.FreeTierOnly`（额度耗尽），真实接口无法返回成功结果；后端行为由单测（Mock 模型客户端）覆盖，前端交互用模拟响应在真实浏览器里验证。
 
-## 浏览器实测（原始输出见 `../execution-login-override/verification/e2e-browser.log`）
+## 浏览器实测（原始输出见 `../execution-login-override/verification/e2e-browser.txt`）
 
 脚本与 `execution-login-override` 共用一次运行，通过 `page.route` 把 `**/api/platform/nlp/optimize` 替换为固定响应；其余请求（登录、用例读写）均为真实后端。
 

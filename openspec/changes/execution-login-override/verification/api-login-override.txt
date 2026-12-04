@@ -1,0 +1,27 @@
+﻿== T1 foreign account rejected ==
+HTTP 400 {"error":"登录账户不属于当前项目: 2128881068480118785"}
+== T2 unknown account rejected ==
+HTTP 400 {"error":"登录账户不存在: 999999999999999999"}
+== T3 same-project temp account on unbound case: accepted ==
+HTTP 200 {"executionId":"9877067e-11c7-44aa-9536-fadaed2cf088","caseId":"2128881342837932033"}
+== T4 empty string = no login this time: accepted ==
+HTTP 200 {"executionId":"605663db-8ba2-4a27-bb38-bd8254040fe1","caseId":"2128881342837932033"}
+== T5 no field = not overridden: accepted ==
+HTTP 200 {"executionId":"00b35b6e-3186-4be2-b2f6-005b282df5e3","caseId":"2128881342837932033"}
+CASE loginMethodId after T3-T5 (expect empty)=[]
+== T6 bind case to A1 (what the page does for 'remember') ==
+HTTP 200 {"id":"2128881342837932033","projectId":"2128679162344361986","directoryId":"21286792165683
+CASE loginMethodId after bind (expect A1)=[2128881068232654850]
+== T7 temp A2 / none on a case bound to A1: accepted, binding stays A1 ==
+HTTP 200 {"executionId":"01aa7ae7-fbb9-4e99-bd81-8e37572a44a4","caseId":"2128881342837932033"}
+HTTP 200 {"executionId":"e0025f1d-951c-4df7-bee3-50e2faa4760e","caseId":"2128881342837932033"}
+CASE loginMethodId after temp overrides (expect A1)=[2128881068232654850]
+== engine status of submitted runs ==
+== platform log: login overrides actually dispatched ==
+Submitting case 2128881342837932033 to execute service, customYaml=false, mode=null, headless=null, env=null, loginOverride=999999999999999999
+Submitting case 2128881342837932033 to execute service, customYaml=false, mode=null, headless=null, env=null, loginOverride=2128881068324929538
+Submitting case 2128881342837932033 to execute service, customYaml=false, mode=null, headless=null, env=null, loginOverride=
+Submitting case 2128881342837932033 to execute service, customYaml=false, mode=null, headless=null, env=null, loginOverride=null
+Submitting case 2128881342837932033 to execute service, customYaml=false, mode=null, headless=null, env=null, loginOverride=2128881068324929538
+Submitting case 2128881342837932033 to execute service, customYaml=false, mode=null, headless=null, env=null, loginOverride=
+IDS|case=2128881342837932033|lmA1=2128881068232654850|lmA2=2128881068324929538|lmA3=2128881068400427009|lmB1=2128881068480118785|execs=

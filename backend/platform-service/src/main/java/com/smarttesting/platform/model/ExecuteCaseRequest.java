@@ -28,4 +28,9 @@ public class ExecuteCaseRequest {
 
     @Schema(description = "Parameter overrides (name → value). null / empty string = do not override; unresolved placeholders are kept as-is.")
     private Map<String, String> params;
+
+    @Size(max = 64, message = "loginMethodId length must be at most 64")
+    @Schema(description = "Login account used for this execution only. Absent / null = keep the case binding (or the environment default); "
+            + "empty string = run without login; otherwise the login method id, which must belong to the same project", maxLength = 64)
+    private String loginMethodId;
 }
