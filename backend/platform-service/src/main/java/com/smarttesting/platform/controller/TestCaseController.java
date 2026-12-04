@@ -149,12 +149,14 @@ public class TestCaseController {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
         // 与 createAndExecute 一致：创建时标准化 NLP 步骤说明（AI 失败自动降级，不阻塞创建）
-        if (testCase.getNlp() != null && !testCase.getNlp().isBlank()) {
+        // 已由统一 NLP 优化服务（POST /api/platform/nlp/optimize）产出的步骤不再二次标准化，避免改写用户已确认的步骤
+        if (!Boolean.TRUE.equals(testCase.getNlpOptimized()) && testCase.getNlp() != null && !testCase.getNlp().isBlank()) {
             String standardized = nlpStandardizationService.standardize(testCase.getNlp());
             if (standardized != null && !standardized.isBlank()) {
                 testCase.setNlp(standardized);
             }
         }
+        testCase.setNlpOptimized(null);
         testCase.setStatus("PENDING");
         testCase.setDeleted(0);
         // 变量引用索引：nlp / yaml / script / url 中的 ${路径}（仅与路径有关，与环境无关）

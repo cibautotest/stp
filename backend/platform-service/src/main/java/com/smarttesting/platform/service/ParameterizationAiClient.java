@@ -28,6 +28,9 @@ import java.util.function.Consumer;
 @Service
 public class ParameterizationAiClient {
 
+    /** 非流式补全默认超时（参数化提案等短输出） */
+    static final int COMPLETE_TIMEOUT_MS = 30000;
+
     @Resource
     private AiConfigService aiConfigService;
 
@@ -110,6 +113,11 @@ public class ParameterizationAiClient {
     }
 
     public String complete(String system, String user) {
+        return complete(system, user, COMPLETE_TIMEOUT_MS);
+    }
+
+    /** 非流式补全：思考型模型要等全部生成完才返回首字节，输出较长的调用（如 NLP 优化）应传更大的 timeoutMs */
+    public String complete(String system, String user, int timeoutMs) {
         AiConfig config = aiConfigService.getCurrentConfig();
         if (config == null || config.getApiKey() == null || config.getApiKey().isBlank()) {
             throw new IllegalStateException("AI configuration is unavailable");
@@ -124,7 +132,7 @@ public class ParameterizationAiClient {
             body.set("messages", messages);
             String apiUrl = config.getBaseUrl().replaceAll("/+$", "") + "/chat/completions";
             HttpResponse response = HttpRequest.post(apiUrl).header("Authorization", "Bearer " + config.getApiKey())
-                    .header("Content-Type", "application/json").body(body.toString()).timeout(30000).execute();
+                    .header("Content-Type", "application/json").body(body.toString()).timeout(timeoutMs).execute();
             if (!response.isOk()) {
                 log.warn("[Parameterize] AI HTTP {}: {}", response.getStatus(), response.body());
                 throw new IllegalStateException("AI request failed: HTTP " + response.getStatus());
