@@ -15,6 +15,7 @@ import { getConfig } from '../config.js';
 import { hasDynamicContent, stripDynamicTag } from '../utils/dynamic-content.js';
 import { DumpCollector, registerCollector } from '../recorder/dump-collector.js';
 import { cacheIdFor, loginCacheIdFor } from './placeholder.js';
+import { deriveYamlRunStatus } from './yaml-status.js';
 
 /**
  * YAML 脚本执行器
@@ -257,10 +258,14 @@ export class YamlRunner {
 
       // 9. 收集结果（reportUrl 由 Worker 层填充）
       const tasks = this.buildTaskResults(runResult, rawDoc);
+      const status = deriveYamlRunStatus(runResult);
+      if (status === 'failed') {
+        logger.warn({ executionId, tasks }, 'YAML 任务流存在失败项，判定为失败');
+      }
 
       return {
         executionId,
-        status: 'completed',
+        status,
         tasks,
         reportUrl: null,
       };
