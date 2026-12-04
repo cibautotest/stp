@@ -1,69 +1,54 @@
 <template>
   <div class="home-view">
-    <el-row :gutter="20" class="stats-row">
-      <el-col :span="6">
-        <div class="stat-card">
-          <div class="stat-icon projects"><el-icon><Folder /></el-icon></div>
-          <div class="stat-info"><div class="stat-value">{{ stats.totalProjects }}</div><div class="stat-label">总项目数</div></div>
-        </div>
-      </el-col>
-      <el-col :span="6">
-        <div class="stat-card">
-          <div class="stat-icon cases"><el-icon><Document /></el-icon></div>
-          <div class="stat-info"><div class="stat-value">{{ stats.totalCases }}</div><div class="stat-label">总用例数</div></div>
-        </div>
-      </el-col>
-      <el-col :span="6">
-        <div class="stat-card">
-          <div class="stat-icon success"><el-icon><CircleCheck /></el-icon></div>
-          <div class="stat-info"><div class="stat-value">{{ stats.successCount }}</div><div class="stat-label">执行成功</div></div>
-        </div>
-      </el-col>
-      <el-col :span="6">
-        <div class="stat-card">
-          <div class="stat-icon failed"><el-icon><CircleClose /></el-icon></div>
-          <div class="stat-info"><div class="stat-value">{{ stats.failedCount }}</div><div class="stat-label">执行失败</div></div>
-        </div>
-      </el-col>
-    </el-row>
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-icon projects"><el-icon><Folder /></el-icon></div>
+        <div class="stat-info"><div class="stat-value">{{ stats.totalProjects }}</div><div class="stat-label">总项目数</div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon cases"><el-icon><Document /></el-icon></div>
+        <div class="stat-info"><div class="stat-value">{{ stats.totalCases }}</div><div class="stat-label">总用例数</div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon success"><el-icon><CircleCheck /></el-icon></div>
+        <div class="stat-info"><div class="stat-value">{{ stats.successCount }}</div><div class="stat-label">执行成功</div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon failed"><el-icon><CircleClose /></el-icon></div>
+        <div class="stat-info"><div class="stat-value">{{ stats.failedCount }}</div><div class="stat-label">执行失败</div></div>
+      </div>
+    </div>
 
     <ScheduledTaskBoard />
 
-    <el-row :gutter="20" class="charts-row">
-      <el-col :span="12">
-        <div class="chart-card">
-          <h3 class="chart-title">执行结果统计</h3>
-          <BarChart :data="executionStats" :height="300" />
+    <div class="charts-grid">
+      <div class="chart-card">
+        <h3 class="chart-title">执行结果统计</h3>
+        <BarChart :data="executionStats" :height="300" />
+      </div>
+      <div class="chart-card">
+        <div class="chart-title-row">
+          <h3 class="chart-title">近7日趋势</h3>
+          <el-select v-model="trendProjectId" placeholder="全量项目" clearable size="small" class="chart-select" @change="currentPage = 1">
+            <el-option label="全量项目" value="" />
+            <el-option v-for="p in projectStore.projects" :key="p.id" :label="p.name" :value="p.id" />
+          </el-select>
         </div>
-      </el-col>
-      <el-col :span="12">
-        <div class="chart-card">
-          <div class="chart-title-row">
-            <h3 class="chart-title" style="margin-bottom:0;border-bottom:none;padding-bottom:0">近7日趋势</h3>
-            <el-select v-model="trendProjectId" placeholder="全量项目" clearable size="small" style="width:160px" @change="currentPage = 1">
-              <el-option label="全量项目" value="" />
-              <el-option v-for="p in projectStore.projects" :key="p.id" :label="p.name" :value="p.id" />
-            </el-select>
-          </div>
-          <LineChart :data="dailyStats" :height="300" />
-        </div>
-      </el-col>
-    </el-row>
+        <LineChart :data="dailyStats" :height="300" />
+      </div>
+    </div>
 
-    <el-row :gutter="20" class="charts-row">
-      <el-col :span="12">
-        <div class="chart-card">
-          <h3 class="chart-title">各项目近七日成功率</h3>
-          <SuccessRateChart :data="projectRates" :height="300" />
-        </div>
-      </el-col>
-      <el-col :span="12">
-        <div class="chart-card">
-          <div class="chart-title-row">
-            <h3 class="chart-title" style="margin-bottom:0;border-bottom:none;padding-bottom:0;font-size:15px;font-weight:600;color:#303133;">各项目详细数据</h3>
+    <div class="charts-grid is-wide-table">
+      <div class="chart-card">
+        <h3 class="chart-title">各项目近七日成功率</h3>
+        <SuccessRateChart :data="projectRates" :height="300" />
+      </div>
+      <div class="chart-card">
+        <div class="chart-title-row">
+          <h3 class="chart-title">各项目详细数据</h3>
             <el-popover placement="bottom" :width="300" trigger="hover" :show-after="200">
               <template #reference>
-                <el-icon class="help-icon" :size="16"><QuestionFilled /></el-icon>
+                <el-icon class="help-icon" :size="16"><Help /></el-icon>
               </template>
               <div style="font-size:13px;line-height:1.8;">
                 <p style="margin:0 0 8px;font-weight:600;">成功率颜色说明</p>
@@ -79,39 +64,34 @@
             <el-table-column prop="total" label="用例数" width="75" align="center" />
             <el-table-column label="成功" width="55" align="center"><template #default="{ row }"><span class="success-count">{{ row.success }}</span></template></el-table-column>
             <el-table-column label="失败" width="55" align="center"><template #default="{ row }"><span class="failed-count">{{ row.failed }}</span></template></el-table-column>
-            <el-table-column label="整体成功率" width="105" align="center">
+            <el-table-column label="整体成功率" width="100" align="center">
               <template #default="{ row }"><el-tag :type="getRateTag(row.avgRate)" size="small">{{ row.avgRate.toFixed(1) }}%</el-tag></template>
             </el-table-column>
-            <el-table-column label="7日平均成功率" width="125" align="center">
+            <el-table-column label="7日平均成功率" width="122" align="center">
               <template #default="{ row }">
                 <el-tag :type="getAlertTag(row.projectName, 'avg', row.weekAvgRate)" size="small">{{ row.weekAvgRate.toFixed(1) }}%</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="7日最低成功率" width="125" align="center">
+            <el-table-column label="7日最低成功率" width="122" align="center">
               <template #default="{ row }">
                 <el-tag :type="getAlertTag(row.projectName, 'min', row.weekMinRate)" size="small">{{ row.weekMinRate.toFixed(1) }}%</el-tag>
               </template>
             </el-table-column>
           </el-table>
         </div>
-      </el-col>
-    </el-row>
+    </div>
 
-    <el-row :gutter="20" class="charts-row">
-      <el-col :span="24">
-        <div class="chart-card">
-          <h3 class="chart-title">最近测试用例</h3>
-          <el-table :data="recentCases" stripe class="recent-cases-table">
-            <el-table-column prop="name" label="用例名称" />
-            <el-table-column prop="projectName" label="所属项目" width="150" />
-            <el-table-column prop="type" label="类型" width="100" align="center"><template #default="{ row }"><el-tag size="small">{{ getTypeName(row.type) }}</el-tag></template></el-table-column>
-            <el-table-column prop="status" label="状态" width="100" align="center"><template #default="{ row }"><el-tag :type="getStatusType(row.status)" size="small">{{ getStatusName(row.status) }}</el-tag></template></el-table-column>
-            <el-table-column prop="created_at" label="创建时间" width="180" align="center"><template #default="{ row }">{{ formatDateTime(row.created_at) }}</template></el-table-column>
-            <el-table-column label="操作" width="150" align="center"><template #default="{ row }"><el-button type="primary" link size="small" @click="viewDetail(row)">查看详情</el-button></template></el-table-column>
-          </el-table>
-        </div>
-      </el-col>
-    </el-row>
+    <div class="chart-card">
+      <h3 class="chart-title">最近测试用例</h3>
+      <el-table :data="recentCases" stripe class="recent-cases-table">
+        <el-table-column prop="name" label="用例名称" />
+        <el-table-column prop="projectName" label="所属项目" width="150" />
+        <el-table-column prop="type" label="类型" width="100" align="center"><template #default="{ row }"><el-tag size="small">{{ getTypeName(row.type) }}</el-tag></template></el-table-column>
+        <el-table-column prop="status" label="状态" width="100" align="center"><template #default="{ row }"><el-tag :type="getStatusType(row.status)" size="small">{{ getStatusName(row.status) }}</el-tag></template></el-table-column>
+        <el-table-column prop="created_at" label="创建时间" width="180" align="center"><template #default="{ row }">{{ formatDateTime(row.created_at) }}</template></el-table-column>
+        <el-table-column label="操作" width="150" align="center"><template #default="{ row }"><el-button type="primary" link size="small" @click="viewDetail(row)">查看详情</el-button></template></el-table-column>
+      </el-table>
+    </div>
   </div>
 </template>
 
@@ -119,7 +99,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
-import { Folder, Document, CircleCheck, CircleClose, QuestionFilled } from '@element-plus/icons-vue'
+import { Folder, Document, CircleCheck, CircleClose, Help } from '@element-plus/icons-vue'
 import { BarChart, LineChart, SuccessRateChart } from '@/components/charts'
 import ScheduledTaskBoard from '@/components/ScheduledTaskBoard.vue'
 import { useProjectStore, useCaseStore } from '@/stores'
@@ -290,29 +270,86 @@ onMounted(async () => { await fetchData(); checkHomeAlerts() })
 </script>
 
 <style lang="scss" scoped>
+// 卡片统一为 1px 边框、无阴影；网格用 minmax(0, 1fr) 保证窄屏下不撑破容器
 .home-view {
-  .stats-row { margin-bottom: 20px; }
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
   .stat-card {
-    display: flex; align-items: center; gap: 16px; padding: 24px; background: #fff;
-    border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); transition: transform .3s,box-shadow .3s;
-    &:hover { transform: translateY(-4px); box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
-    .stat-icon { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; border-radius: 12px; font-size: 28px; color: #fff;
-      &.projects { background: linear-gradient(135deg,#667eea,#764ba2); }
-      &.cases { background: linear-gradient(135deg,#f093fb,#f5576c); }
-      &.success { background: linear-gradient(135deg,#4ade80,#22c55e); }
-      &.failed { background: linear-gradient(135deg,#f87171,#ef4444); }
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    padding: 20px;
+    background: var(--color-bg-card);
+    border: 1px solid var(--color-border-lighter);
+    border-radius: var(--border-radius-large);
+
+    .stat-icon {
+      flex: none;
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      border-radius: var(--border-radius-base);
+      font-size: 22px;
+      &.projects { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+      &.cases { color: var(--el-color-warning); background: var(--el-color-warning-light-9); }
+      &.success { color: var(--el-color-success); background: var(--el-color-success-light-9); }
+      &.failed { color: var(--el-color-danger); background: var(--el-color-danger-light-9); }
     }
     .stat-info {
-      .stat-value { font-size: 28px; font-weight: 700; color: #1a1a2e; line-height: 1.2; }
-      .stat-label { font-size: 14px; color: #909399; margin-top: 4px; }
+      min-width: 0;
+      .stat-value {
+        font-size: 26px;
+        font-weight: 600;
+        line-height: 1.2;
+        color: var(--color-text-primary);
+        font-variant-numeric: tabular-nums;
+      }
+      .stat-label { margin-top: 2px; font-size: 13px; color: var(--color-text-secondary); }
     }
   }
-  .charts-row { margin-bottom: 20px; }
-    .chart-card {
-    background: #fff; border-radius: 8px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.08);
-    .chart-title { font-size: 16px; font-weight: 600; color: #303133; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid #ebeef5; }
-    .chart-title-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid #ebeef5; }
-    .project-table, .recent-cases-table { .rate-range { color:#606266; font-size:12px; } }
+
+  .charts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    // 带表格的一行：表格列多，给它更多宽度，避免 1440 宽度下出现横向滚动
+    &.is-wide-table { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  }
+  .chart-card {
+    min-width: 0;
+    padding: 20px;
+    background: var(--color-bg-card);
+    border: 1px solid var(--color-border-lighter);
+    border-radius: var(--border-radius-large);
+
+    .chart-title {
+      margin: 0 0 12px;
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 24px;
+      color: var(--color-text-primary);
+    }
+    .chart-title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+      .chart-title { margin-bottom: 0; }
+      .chart-select { width: 160px; }
+      .help-icon { color: var(--color-text-placeholder); cursor: help; &:hover { color: var(--color-text-secondary); } }
+    }
+    .success-count { color: var(--el-color-success); }
+    .failed-count { color: var(--el-color-danger); }
   }
 }
 </style>

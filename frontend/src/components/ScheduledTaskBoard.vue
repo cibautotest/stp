@@ -156,49 +156,57 @@ onUnmounted(() => {
 </script>
 
 <style lang="scss" scoped>
+// 与首页其它卡片同一套外观：1px 边框、无阴影；颜色全部引用设计变量
 .schedule-board {
-  margin-bottom: 20px;
+  min-width: 0;
+  margin-bottom: 4px;
+  padding: 20px;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-lighter);
+  border-radius: var(--border-radius-large);
+
   .board-head {
-    display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;
-    .board-title-wrap { display: flex; align-items: center; gap: 8px; }
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px;
+    .board-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .board-title {
-      margin: 0; font-size: 16px; font-weight: 600; color: #303133;
-      padding-left: 10px; border-left: 4px solid var(--el-color-primary);
+      margin: 0; font-size: 15px; font-weight: 600; line-height: 24px;
+      color: var(--color-text-primary); white-space: nowrap;
     }
     .board-head-right { display: flex; align-items: center; gap: 8px; }
-    .board-hint { font-size: 12px; color: #909399; }
+    .board-hint { font-size: 12px; color: var(--color-text-secondary); }
   }
   .running-list { display: flex; flex-direction: column; gap: 12px; }
   .running-item {
     display: flex; align-items: center; gap: 16px;
-    padding: 12px 14px; border-radius: 8px;
-    background: #f7fbff; border: 1px solid #e3effc;
+    padding: 12px 14px; border-radius: var(--border-radius-base);
+    background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-7);
     .running-main { flex: 1; min-width: 0; }
-    .running-title { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-    .task-name { font-weight: 600; color: #303133; }
+    .running-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .task-name { font-weight: 500; color: var(--color-text-primary); }
     .running-meta {
       display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px;
-      font-size: 12px; color: #909399;
-      .ok { color: #67c23a; }
-      .fail { color: #f56c6c; }
+      font-size: 12px; color: var(--color-text-secondary);
+      .ok { color: var(--el-color-success); }
+      .fail { color: var(--el-color-danger); }
     }
     .running-actions { flex: 0 0 auto; }
   }
   .board-empty {
-    padding: 18px 14px; border-radius: 8px; background: #fafafa;
-    font-size: 13px; color: #909399;
-    .empty-next { color: #606266; }
+    padding: 16px 14px; border-radius: var(--border-radius-base);
+    background: var(--color-bg-page); border: 1px solid var(--color-border-extra-light);
+    font-size: 13px; color: var(--color-text-secondary);
+    .empty-next { color: var(--color-text-regular); }
   }
   .board-footer {
     display: flex; flex-direction: column; gap: 8px; margin-top: 12px;
     .footer-block { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .block-label { font-size: 12px; color: #909399; }
-    .fail-label { color: #f56c6c; }
+    .block-label { font-size: 12px; color: var(--color-text-secondary); }
+    .fail-label { color: var(--el-color-danger); }
     .chip {
-      font-size: 12px; color: #606266; background: #f4f4f5;
-      padding: 2px 10px; border-radius: 10px;
+      font-size: 12px; color: var(--color-text-regular); background: var(--color-bg-hover);
+      padding: 2px 10px; border-radius: 999px;
     }
-    .fail-chip { background: #fef0f0; color: #f56c6c; cursor: pointer; }
+    .fail-chip { background: var(--el-color-danger-light-9); color: var(--el-color-danger); cursor: pointer; }
   }
 }
 </style>
