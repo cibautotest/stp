@@ -28,6 +28,10 @@
           <el-icon><List /></el-icon>
           <template #title>测试计划</template>
         </el-menu-item>
+        <el-menu-item index="/schedule-tasks" @click="navigate('/schedule-tasks')">
+          <el-icon><Timer /></el-icon>
+          <template #title>定时任务</template>
+        </el-menu-item>
         <el-menu-item index="/reports" @click="navigate('/reports')">
           <el-icon><Tickets /></el-icon>
           <template #title>报告中心</template>
@@ -110,7 +114,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   HomeFilled, Plus, Document, List, Setting,
-  Tickets, UserFilled, User, SwitchButton, Fold, Expand, Download, WarningFilled
+  Tickets, UserFilled, User, SwitchButton, Fold, Expand, Download, WarningFilled, Timer
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useProjectStore } from '@/stores/project'

@@ -12,7 +12,7 @@
       <div class="base-config">
         <div class="config-row">
           <label class="config-label">目标 URL</label>
-          <el-input v-model="formData.url" placeholder="https://www.example.com" size="large" class="url-input" />
+          <PlaceholderInput v-model="formData.url" size="large" placeholder="https://www.example.com（可用 ${baseUrl} 引用环境地址）" class="url-input" :variables="variables" :resolution="placeholderResolution" :environment-name="environmentName" />
         </div>
         <div class="config-row">
           <label class="config-label">超时时间</label>
@@ -89,13 +89,13 @@
                       <div class="step-main-field">
                         <!-- ai / aiTap / aiAssert / aiScroll -->
                         <template v-if="step.type !== 'aiInput' && step.type !== 'sleep'">
-                          <el-input v-model="step.instruction" :placeholder="getPromptPlaceholder(step.type)" @input="updateStep(ti, si, step)" />
+                          <PlaceholderInput v-model="step.instruction" :placeholder="getPromptPlaceholder(step.type)" :variables="variables" :resolution="placeholderResolution" :environment-name="environmentName" @update:model-value="updateStep(ti, si, step)" />
                         </template>
 
                         <!-- aiInput -->
                         <template v-else-if="step.type === 'aiInput'">
-                          <el-input v-model="step.instruction" placeholder="描述要输入文本的元素..." class="half-input" @input="updateStep(ti, si, step)" />
-                          <el-input v-model="step.value" placeholder="输入框的最终文本内容" class="half-input" @input="updateStep(ti, si, step)" />
+                          <PlaceholderInput v-model="step.instruction" placeholder="描述要输入文本的元素..." class="half-input" :variables="variables" :resolution="placeholderResolution" :environment-name="environmentName" @update:model-value="updateStep(ti, si, step)" />
+                          <PlaceholderInput v-model="step.value" placeholder="输入框的最终文本内容（可用 ${name} 引用参数）" class="half-input" :variables="variables" :resolution="placeholderResolution" :environment-name="environmentName" @update:model-value="updateStep(ti, si, step)" />
                         </template>
 
                         <!-- sleep -->
@@ -202,10 +202,16 @@
 import { watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Edit, Document, Delete, Plus, ArrowRight, CopyDocument, Download, CirclePlus, FolderOpened, CircleCheck, WarningFilled, CircleCloseFilled, Minus } from '@element-plus/icons-vue'
-import type { FlowStep, FlowStepType, YamlConfig } from '@/types'
+import type { FlowStep, FlowStepType, YamlConfig, PlaceholderResolution } from '@/types'
 import { useYamlEditor, FLOW_TYPE_META } from '@/composables/useYamlEditor'
+import PlaceholderInput from '@/components/common/PlaceholderInput.vue'
+import type { JsonValue } from '@/utils/variableTree'
 
-const props = defineProps<{ modelValue?: YamlConfig; yamlValue?: string; caseName?: string }>()
+const props = withDefaults(defineProps<{ modelValue?: YamlConfig; yamlValue?: string; caseName?: string; placeholderResolution?: PlaceholderResolution | null; environmentName?: string | null; variables?: JsonValue | null }>(), {
+  placeholderResolution: null,
+  environmentName: null,
+  variables: undefined,
+})
 const emit = defineEmits<{ 'update:modelValue': [v: YamlConfig]; 'update:yamlValue': [v: string] }>()
 
 const { yamlContent, formData, activeTab, yamlError, yamlWarnings, validationStatus, addTask, removeTask, toggleTaskCollapse, addFlowStepToTask, removeFlowStepFromTask, updateFlowStepInTask, loadFromYaml, copyYaml, downloadYaml, syncFormToYaml, setUrl } = useYamlEditor()

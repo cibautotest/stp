@@ -1,0 +1,198 @@
+<template>
+  <el-dialog
+    :model-value="modelValue"
+    title="选择变量"
+    width="720px"
+    top="8vh"
+    append-to-body
+    class="vp-dialog"
+    @update:model-value="(v: boolean) => emit('update:modelValue', v)"
+    @open="onOpen"
+  >
+    <div class="vp-head">
+      <el-input
+        v-model="keyword"
+        placeholder="搜索变量路径或变量值，如 贷款 或 1212"
+        clearable
+        :prefix-icon="Search"
+        class="vp-search"
+      />
+      <span class="vp-count">{{ leafCount }} 个变量</span>
+    </div>
+
+    <div class="vp-env" v-if="environmentName">环境：{{ environmentName }}</div>
+
+    <div class="vp-body">
+      <!-- 搜索态：扁平结果列表（点一条即插入） -->
+      <template v-if="keyword.trim()">
+        <div v-if="results.length" class="vp-results">
+          <div v-for="item in results" :key="item.path" class="vp-result" @click="pick(item)">
+            <code class="vp-path">{{ item.path }}</code>
+            <span class="vp-value" :title="item.value">{{ item.value || '（空值）' }}</span>
+            <el-button link type="primary" size="small">插入</el-button>
+          </div>
+          <div v-if="truncated" class="vp-more">结果过多，仅显示前 {{ results.length }} 条，请细化关键字</div>
+        </div>
+        <div v-else class="vp-empty">没有匹配的变量（已同时搜索路径与值；对象/数组不可直接插入）</div>
+      </template>
+
+      <!-- 浏览态：完整变量树，只有叶子可点 -->
+      <el-tree
+        v-else
+        ref="treeRef"
+        :data="treeData"
+        node-key="path"
+        :props="{ label: 'key', children: 'children' }"
+        :default-expanded-keys="defaultExpanded"
+        @node-click="onNodeClick"
+      >
+        <template #default="{ data }">
+          <div class="vp-node" :class="[`is-${data.kind}`, { 'is-pickable': data.kind === 'leaf' }]">
+            <span class="vp-key">{{ data.key }}</span>
+            <span class="vp-tag" :class="`is-${data.kind}`">{{ kindLabel(data.kind) }}</span>
+            <span v-if="data.kind === 'leaf'" class="vp-value" :title="data.value">{{ data.value || '（空值）' }}</span>
+            <span v-else class="vp-sub">{{ data.path }}</span>
+          </div>
+        </template>
+      </el-tree>
+      <div v-if="!treeData.length" class="vp-empty">当前环境没有变量</div>
+    </div>
+
+    <template #footer>
+      <span class="vp-tip">只能选择叶子节点：对象与数组仅用于展开，避免插入取不到值的路径</span>
+      <el-button @click="emit('update:modelValue', false)">取消</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { Search } from '@element-plus/icons-vue'
+import {
+  buildPickerTree,
+  pickerLeaves,
+  searchPickerLeaves,
+  type PickerNode,
+} from '@/utils/variablePicker'
+import type { JsonValue } from '@/utils/variableTree'
+
+/**
+ * 变量全景选择器：展示当前环境变量的完整树，支持路径 / 值搜索，点叶子即插入完整路径。
+ * 由 PlaceholderEditor / CodeViewer / PlaceholderInput 在 `${` 联想列表里点击"展示全部变量…"打开。
+ */
+const props = withDefaults(defineProps<{
+  modelValue: boolean
+  variables?: JsonValue | null
+  environmentName?: string | null
+}>(), {
+  variables: null,
+  environmentName: null,
+})
+
+const emit = defineEmits<{
+  (e: 'update:modelValue', v: boolean): void
+  /** 选中叶子：返回完整路径 */
+  (e: 'pick', path: string): void
+}>()
+
+const RESULT_LIMIT = 200
+
+const keyword = ref('')
+const treeRef = ref<any>(null)
+
+const treeData = computed<PickerNode[]>(() => buildPickerTree(props.variables))
+const allLeaves = computed(() => pickerLeaves(treeData.value))
+const leafCount = computed(() => allLeaves.value.length)
+
+const results = computed(() => searchPickerLeaves(treeData.value, keyword.value, RESULT_LIMIT))
+const truncated = computed(() => results.value.length >= RESULT_LIMIT)
+
+/** 默认展开前两层，环境大时不至于一次铺开 */
+const defaultExpanded = computed(() => {
+  const out: string[] = []
+  for (const node of treeData.value) {
+    if (node.kind === 'leaf') continue
+    out.push(node.path)
+  }
+  return out
+})
+
+const kindLabel = (kind: PickerNode['kind']) =>
+  kind === 'object' ? '对象' : kind === 'array' ? '数组' : '变量'
+
+const onOpen = () => {
+  keyword.value = ''
+}
+
+/** 树里点节点：叶子即插入，非叶子由 el-tree 自己展开/收起 */
+const onNodeClick = (data: PickerNode) => {
+  if (data.kind === 'leaf') pick(data)
+}
+
+const pick = (node: PickerNode) => {
+  emit('pick', node.path)
+  emit('update:modelValue', false)
+}
+
+// 关闭后清空搜索，避免下次打开残留
+watch(() => props.modelValue, (visible) => { if (!visible) keyword.value = '' })
+</script>
+
+<style scoped lang="scss">
+.vp-head { display: flex; align-items: center; gap: 12px; }
+.vp-search { flex: 1; min-width: 220px; }
+.vp-count { font-size: 12px; color: #909399; white-space: nowrap; }
+.vp-env { margin-top: 8px; font-size: 12px; color: #909399; }
+.vp-body {
+  margin-top: 10px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  height: 420px;
+  overflow: auto;
+  padding: 6px;
+}
+.vp-node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  &.is-pickable { cursor: pointer; }
+  &:hover.is-pickable .vp-key { color: #409eff; }
+}
+.vp-key { font-family: Consolas, 'Courier New', monospace; color: #1f2d3d; white-space: nowrap; }
+.vp-tag {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 16px;
+  &.is-object { background: rgba(144, 147, 153, 0.16); color: #73767a; }
+  &.is-array { background: rgba(230, 162, 60, 0.16); color: #b88230; }
+  &.is-leaf { background: rgba(64, 158, 255, 0.14); color: #2b85d6; }
+}
+.vp-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #909399;
+}
+.vp-sub { font-size: 12px; color: #c0c4cc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-results { display: flex; flex-direction: column; }
+.vp-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  &:hover { background: #f0f7ff; }
+}
+.vp-path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1f2d3d; }
+.vp-more { padding: 8px; font-size: 12px; color: #c0c4cc; }
+.vp-empty { padding: 40px 20px; text-align: center; color: #909399; font-size: 12px; }
+.vp-tip { margin-right: auto; font-size: 12px; color: #c0c4cc; }
+</style>

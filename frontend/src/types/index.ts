@@ -7,6 +7,42 @@ export interface Project {
   skywalkingGraphqlUrl?: string
   trafficTaggingEnabled?: boolean
   apiExchangeKafkaEnabled?: boolean
+  /** 项目当前环境 ID（项目共享一份） */
+  lastEnvironmentId?: string | null
+}
+
+/** 项目测试环境：一张嵌套 JSON 变量表（baseUrl + variables） */
+export interface Environment {
+  id: string
+  projectId: string
+  name: string
+  description?: string
+  /** 被测系统基础地址（等价于 variables.baseUrl，后者优先） */
+  baseUrl?: string
+  /** 环境变量：嵌套 JSON 对象字符串（叶子保留原类型，按路径引用） */
+  variables?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export type PlaceholderSource = 'override' | 'env'
+
+/** POST /params/resolve 结果：每个占位符的取值、来源与解析链 */
+export interface PlaceholderResolution {
+  values: Record<string, string>
+  sources: Record<string, PlaceholderSource>
+  unresolved: string[]
+  /** 未解析原因（路径 → 说明） */
+  unresolvedReasons?: Record<string, string>
+  levels: Record<string, { override?: string | null; env?: string | null }>
+  environmentId?: string | null
+  environmentName?: string | null
+}
+
+/** 分片缓存（含占位符用例按环境保存） */
+export interface CaseCacheShard {
+  cacheKey: string
+  content: string
 }
 
 // 分页结果
@@ -23,11 +59,21 @@ export interface TestCase {
   project?: string
   projectId?: string
   directoryId?: string
+  /** 绑定的登录方式（免登录时为空） */
+  loginMethodId?: string
   name?: string
   description?: string
   nlp?: string
   yamlFlow?: string
-  executionMode?: 'NLP' | 'YAML'
+  /** 测试地址：用例级权威目标地址，执行下发时优先于脚本内 web.url */
+  url?: string
+  /** 用例执行环境 ID（environments.id）：仅对该用例生效；空 = 不使用环境 */
+  environmentId?: string | null
+  executionMode?: 'NLP' | 'YAML' | 'CODE'
+  script?: string
+  scriptStatus?: 'NONE' | 'RECORDED' | 'STALE'
+  scriptSourceExecutionId?: string
+  scriptRecordedAt?: string
   status?: CaseStatusType
   htmlReportPath?: string
   cacheContent?: string
@@ -82,6 +128,9 @@ export interface Report {
   projectId?: string
   directoryId?: string
   projectName?: string
+  /** 执行所用环境 ID / 名称（环境已删除时名称为空，前端显示"（已删除）"） */
+  environmentId?: string | null
+  environmentName?: string | null
   status?: string
   duration?: number
   nlp?: string
@@ -100,6 +149,8 @@ export interface AIConfig {
   modelName: string
   modelFamily: string
   browserMode: 'headless' | 'headful'
+  /** CODE 执行步骤截图模式：ERROR=仅失败/AI兜底步骤（默认），ALL=全步骤截图 */
+  codeScreenshotMode?: 'ERROR' | 'ALL'
 }
 
 // Flow步骤类型（Midscene 全量 action 类型）

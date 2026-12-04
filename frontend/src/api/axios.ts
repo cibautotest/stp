@@ -2,6 +2,13 @@ import axios from 'axios'
 import { ElMessage, ElNotification } from 'element-plus'
 import router from '@/router'
 
+// 自定义请求配置：skipErrorToast = 失败时不弹全局错误提示（调用方自行处理，如登录态探测）
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    skipErrorToast?: boolean
+  }
+}
+
 // 创建 axios 实例
 const service = axios.create({
   baseURL: '/api',
@@ -32,6 +39,8 @@ service.interceptors.response.use(
     return res
   },
   (error) => {
+    // 调用方声明自行处理失败：不弹任何提示
+    if (error.config?.skipErrorToast) return Promise.reject(error)
     const apiError = error.response?.data?.error || error.response?.data?.message || error.message || ''
     if (apiError.includes('未配置执行机')) {
       ElNotification({
@@ -44,6 +53,11 @@ service.interceptors.response.use(
       return Promise.reject(error)
     }
     if (error.response) {
+      // 400/409 且后端带明确 error 文案时优先展示（如登录验证码错误、用户名已存在）
+      if ((error.response.status === 400 || error.response.status === 409) && error.response.data?.error) {
+        ElMessage.error(error.response.data.error)
+        return Promise.reject(error)
+      }
       switch (error.response.status) {
         case 401:
           ElMessage.error('未授权，请重新登录')

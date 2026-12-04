@@ -1,301 +1,856 @@
 <template>
   <div class="detail-view">
-    <el-page-header @back="goBack" content="用例详情">
-      <template #extra>
-        <el-button type="primary" :loading="saving" @click="handleSave">
-          <el-icon><Document /></el-icon>保存
-        </el-button>
-        <el-button type="warning" :loading="executing" :disabled="executing" @click="handleExecute">
-          <el-icon><VideoPlay /></el-icon>执行
-        </el-button>
-        <el-button type="success" :disabled="!(detail as any).htmlReportPath" @click="goReport">
-          <el-icon><Tickets /></el-icon>查看报告
-        </el-button>
-        <el-button type="info" @click="viewCache">查看缓存</el-button>
-      </template>
-    </el-page-header>
+    <CaseMetaBar
+      v-model:execution-mode="executionMode"
+      :detail="detail"
+      :login-label="loginLabel"
+      :login-cache-status="currentLoginMethod?.cacheStatus"
+      :login-disabled="loginDisabled"
+      :code-mode-available="codeModeAvailable"
+      :running="executing"
+      :saving="saving"
+      :dirty="dirty"
+      :report-available="reportAvailable"
+      @back="goBack"
+      @save="handleSave()"
+      @execute="handleExecute"
+      @confirm-execute="openConfirm"
+      @preview="previewVisible = true"
+      @view-cache="viewCache"
+      @view-report="goReport"
+      @edit-login="openLoginDialog"
+      @rename="handleRename"
+    />
 
-    <el-row :gutter="20" class="detail-content">
-      <el-col :span="8">
-        <div class="info-card">
-          <h3 class="card-title"><el-icon><InfoFilled /></el-icon>基本信息</h3>
-          <div class="info-list">
-            <div class="info-item"><span class="info-label">用例ID</span><span class="info-value">{{ (detail as any).id || '-' }}</span></div>
-            <div class="info-item">
-              <span class="info-label">用例名称</span>
-              <div class="info-value name-edit-wrap">
-                <template v-if="editingName">
-                  <el-input
-                    ref="nameInputRef"
-                    v-model="editNameValue"
-                    size="small"
-                    class="name-edit-input"
-                    @blur="saveCaseName"
-                    @keydown.enter="saveCaseName"
-                    @keydown.escape="cancelEditName"
-                  />
-                </template>
-                <template v-else>
-                  <span class="name-display" @click="startEditName">{{ (detail as any).name || '-' }}</span>
-                  <el-button :icon="Edit" size="small" text class="name-edit-btn" @click="startEditName" />
-                </template>
-              </div>
-            </div>
-            <div class="info-item"><span class="info-label">所属项目</span><el-tag size="small">{{ (detail as any).project || '默认项目' }}</el-tag></div>
-            <div class="info-item">
-              <span class="info-label">登录方式</span>
-              <span class="info-value">
-                <template v-if="currentLoginMethod">
-                  {{ currentLoginMethod.type === 'cas' ? 'CAS 登录' : '本地登录' }}（{{ currentLoginMethod.username }}）
-                  <el-tag size="small" :type="currentLoginMethod.cacheStatus === 'cached' ? 'success' : 'warning'" style="margin-left:6px">
-                    {{ currentLoginMethod.cacheStatus === 'cached' ? '已缓存' : '未缓存' }}
-                  </el-tag>
-                </template>
-                <el-tag v-else size="small" type="info">免登录</el-tag>
+    <div class="workspace">
+      <!-- 左：原始描述 -->
+      <section class="desc-pane">
+        <div class="pane-head">
+          <span class="idx">01</span>
+          <h2>测试描述</h2>
+          <span class="hint">原始输入 · AI 据此解析或生成脚本</span>
+        </div>
+        <div class="desc-body">
+          <div class="url-row">
+            <label class="url-label">测试地址</label>
+            <PlaceholderInput
+              v-model="testUrl"
+              class="url-input"
+              :disabled="urlLocked"
+              placeholder="https://example.com/page（必填，执行时优先作为目标地址；可用 ${baseUrl} 引用环境地址）"
+              clearable
+              :variables="variables"
+              :resolution="resolution"
+             
+              :environment-name="environmentName"
+            />
+            <el-tag v-if="urlLocked" size="small" type="success" effect="plain" class="url-tag">
+              取自登录缓存
+            </el-tag>
+            <el-tag v-else-if="!testUrl.trim()" size="small" type="danger" effect="plain" class="url-tag">
+              必填
+            </el-tag>
+          </div>
+
+          <!-- 执行环境：用例自己的环境（仅对该用例生效），随用例保存；不选 = 不使用环境 -->
+          <div class="url-row env-row">
+            <label class="url-label">执行环境</label>
+            <EnvironmentSelect
+              v-model="caseEnvId"
+              :project-id="detail.projectId"
+              placeholder="不使用环境"
+            />
+            <span class="env-tip">仅对本用例生效；脚本中的 ${xxx} 从所选环境取值</span>
+          </div>
+
+
+          <PlaceholderEditor
+            v-model="nlpText"
+            class="desc-input"
+            :min-rows="4"
+            placeholder="用自然语言描述测试步骤，例如：打开 xxx 页面，输入账号密码，点击查询按钮，等待结果加载"
+            :variables="variables"
+            :resolution="resolution"
+           
+            :environment-name="environmentName"
+          />
+          <div class="desc-foot">
+            <span class="stat">{{ nlpLineCount }} 行 · {{ nlpText.length }} 字符</span>
+            <div class="grow" />
+            <el-tooltip :disabled="Boolean(caseEnvId)" content="请先选择执行环境" placement="top">
+              <span class="desc-foot-btn">
+                <el-button link type="primary" :disabled="!caseEnvId || !nlpText.trim()" @click="openParameterize">✦ AI 参数化</el-button>
               </span>
-            </div>
-            <div class="info-item"><span class="info-label">执行状态</span><el-tag :type="getStatusType((detail as any).status)" size="small">{{ getStatusName((detail as any).status) }}</el-tag></div>
-            <div v-if="(detail as any).description" class="info-item"><span class="info-label">用例描述</span><span class="info-value">{{ (detail as any).description }}</span></div>
-            <div class="info-item"><span class="info-label">创建时间</span><span class="info-value">{{ formatDateTime((detail as any).createdAt) }}</span></div>
+            </el-tooltip>
+            <el-button
+              link
+              type="primary"
+              :loading="generatingScript"
+              @click="openGenerateScript"
+            >✦ 根据描述重新生成脚本</el-button>
           </div>
         </div>
+      </section>
 
-        <div class="info-card mt-20">
-          <h3 class="card-title"><el-icon><ChatLineSquare /></el-icon>NLP测试步骤</h3>
-          <el-input v-model="nlpText" type="textarea" :rows="5" placeholder="输入NLP测试指令" />
-          <el-radio-group v-model="executionMode" style="margin-top:10px"><el-radio-button label="NLP">案例描述执行</el-radio-button><el-radio-button label="YAML">YAML 脚本执行</el-radio-button></el-radio-group>
-          <el-button type="success" :loading="generatingScript" style="margin-top:10px" @click="openGenerateScript">生成脚本</el-button>
+      <!-- 右：脚本 -->
+      <ScriptPanel
+        :yaml="yamlContent"
+        :script="scriptDraft"
+        :script-status="scriptStatus"
+        :script-dirty="scriptDirty"
+        :saving-script="savingScript"
+        :placeholder-resolution="resolution"
+        :variables="variables"
+       
+        :environment-name="environmentName"
+        @update:script="scriptDraft = $event"
+        @save-script="saveScript"
+      />
+
+    <!-- 单条执行确认：环境名 + 未解析提示 + 可编辑参数表 -->
+    <ExecuteConfirmDialog
+      v-model="confirmVisible"
+      :case-id="detail.id || ''"
+      :case-name="detail.name"
+      :project-id="detail.projectId"
+      :environment-id="caseEnvId"
+
+      :texts="confirmTexts"
+      @confirm="doExecute"
+    />
+
+    <!-- 替换预览：由顶部"替换预览"按钮打开，按当前环境解析结果展示占位符替换后的内容 -->
+    <el-dialog v-model="previewVisible" title="替换预览" width="760px" append-to-body>
+      <div class="preview-dialog">
+        <ResolvedPreview :text="testUrl" :resolution="resolution" title="测试地址" />
+        <ResolvedPreview :text="nlpText" :resolution="resolution" title="测试描述（NLP）" />
+        <ResolvedPreview :text="yamlContent" :resolution="resolution" title="YAML 脚本" />
+        <ResolvedPreview :text="scriptDraft" :resolution="resolution" title="录制脚本" />
+        <el-empty v-if="!previewHasPlaceholder" description="当前内容没有占位符（如 ${name}），无需替换" :image-size="60" />
+      </div>
+    </el-dialog>
+
+    <!-- AI 参数化：把描述里写死的数据换成 ${环境变量}，确认后同时写回 NLP 与 YAML 草稿（随保存提交） -->
+    <ParameterizeDialog
+      v-model="parameterizeVisible"
+      :project-id="detail.projectId"
+      :environment-id="caseEnvId"
+      :nlp="nlpText"
+      :yaml="yamlContent"
+      @apply="onParameterizeApply"
+    />
+    </div>
+
+    <!-- 缓存查看（无缓存时不打开，由 viewCache 决定） -->
+    <CacheDialog
+      v-model="cacheDialog"
+      :content="cacheText"
+      :loading="cacheLoading"
+      :case-name="detail.name"
+      :shards="cacheShards"
+      :shard-labels="shardLabels"
+    />
+
+    <!-- 登录方式管理 -->
+    <el-dialog v-model="loginDialog" title="登录方式管理" width="680px" :close-on-click-modal="false">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom:14px"
+        title="修改登录信息（网址/账号/密码/补充步骤）后，原登录缓存将失效，下次执行时重新登录生成新缓存"
+      />
+      <el-form label-width="92px" label-position="left">
+        <el-form-item label="绑定登录方式">
+          <el-select v-model="loginSelectedId" style="width:100%" placeholder="选择登录方式">
+            <el-option value="" label="免登录（不执行登录阶段）" />
+            <el-option v-for="m in bindableLoginMethods" :key="m.id" :value="m.id" :label="m.username || m.name">
+              <span>{{ m.type === 'cas' ? 'CAS 登录' : '本地登录' }} · {{ m.username || m.name }}</span>
+              <el-tag size="small" :type="m.cacheStatus === 'cached' ? 'success' : 'warning'" style="margin-left:8px">
+                {{ m.cacheStatus === 'cached' ? '已缓存' : '未缓存' }}
+              </el-tag>
+            </el-option>
+            <el-option value="__NEW__" label="➕ 新建登录方式…" />
+          </el-select>
+        </el-form-item>
+        <template v-if="loginSelectedId">
+          <div class="login-form-divider">{{ loginSelectedId === '__NEW__' ? '新建登录方式信息' : '登录方式信息' }}</div>
+          <el-form-item label="类型">
+            <el-radio-group v-model="loginForm.type">
+              <el-radio label="cas">CAS 登录</el-radio>
+              <el-radio label="local">本地登录</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="登录网址">
+            <PlaceholderInput v-model="loginForm.loginUrl" placeholder="例如：https://sso.example.com/login" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
+          </el-form-item>
+          <el-form-item label="账号">
+            <PlaceholderInput v-model="loginForm.username" placeholder="登录账号（可用 ${name} 引用参数）" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
+          </el-form-item>
+          <el-form-item label="密码">
+            <PlaceholderInput v-model="loginForm.password" show-password placeholder="登录密码" :resolution="resolution" :environment-name="environmentName" />
+          </el-form-item>
+          <el-form-item label="统一登录">
+            <div class="login-enabled-row">
+              <el-switch
+                v-model="loginForm.enabled"
+                :active-value="1"
+                :inactive-value="0"
+                active-text="启用"
+                inactive-text="禁用"
+                inline-prompt
+              />
+              <span class="login-enabled-hint">
+                禁用后平台不再代登录，登录步骤需由用例自身的描述或脚本完成
+              </span>
+            </div>
+          </el-form-item>
+          <el-form-item label="补充步骤">
+            <div class="login-extra-steps">
+              <div v-for="(s, i) in loginForm.extraSteps" :key="i" class="login-extra-step-row">
+                <el-select v-model="s.valueType" placeholder="动态值类型" size="small" style="width:150px">
+                  <el-option v-for="opt in dynamicValueOptions" :key="opt" :label="opt" :value="opt" />
+                </el-select>
+                <el-input v-if="s.valueType === '自定义'" v-model="s.customName" size="small" placeholder="动态值名称" style="width:140px" />
+                <PlaceholderInput v-model="s.desc" size="small" placeholder="该动态值的处理步骤，如：识别图形验证码并填入" style="flex:1" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
+                <el-button type="danger" link size="small" @click="loginForm.extraSteps.splice(i, 1)">删除</el-button>
+              </div>
+              <el-button type="primary" link size="small" @click="loginForm.extraSteps.push({ valueType: '', customName: '', desc: '' })">
+                ➕ 新增补充步骤（验证码等动态值，执行时不缓存）
+              </el-button>
+            </div>
+          </el-form-item>
+        </template>
+      </el-form>
+      <template #footer>
+        <div class="login-dialog-footer">
+          <el-button
+            v-if="loginSelectedId && loginSelectedId !== '__NEW__'"
+            type="danger"
+            plain
+            :loading="loginDeleting"
+            @click="removeLoginMethod"
+          >删除该登录方式</el-button>
+          <div class="login-dialog-footer-right">
+            <el-button type="primary" :loading="loginSaving" @click="applyLoginChanges">
+              {{ loginSelectedId === '' ? '确认换绑' : loginSelectedId === '__NEW__' ? '保存并绑定' : '保存并应用' }}
+            </el-button>
+            <el-button @click="loginDialog = false">关闭</el-button>
+          </div>
         </div>
+      </template>
+    </el-dialog>
 
-      </el-col>
-
-      <el-col :span="16">
-        <div class="editor-card">
-          <YamlEditor ref="yamlEditorRef" v-model="yamlConfig" v-model:yaml-value="yamlContent" @execute-custom-yaml="handleExecuteCustomYaml" />
-        </div>
-      </el-col>
-    </el-row>
-    <el-dialog v-model="cacheDialog" title="Midscene 缓存" width="760px"><el-input v-model="cacheText" type="textarea" :rows="18" readonly /></el-dialog>
     <AiScriptGeneratorDialog
       v-model="streamDialog"
       v-model:nlp="generatorNlp"
       v-model:yaml="streamedScript"
       :reasoning="streamedReasoning"
       :generating="generatingScript"
-      @regenerate="generateScript"
+      :project-id="detail.projectId || null"
+      :environment-id="caseEnvId"
+      :variables="variables"
+      @regenerate="generateScript()"
       @confirm="confirmGeneratedScript"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { InfoFilled, ChatLineSquare, Tickets, Edit, Document, VideoPlay } from '@element-plus/icons-vue'
-import { YamlEditor } from '@/components/yaml'
-import { AiScriptGeneratorDialog } from '@/components/common'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { CaseMetaBar, ScriptPanel, CacheDialog } from '@/components/detail'
+import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, ResolvedPreview, ParameterizeDialog } from '@/components/common'
+import { PlaceholderEditor } from '@/components/code'
+import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
+import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
+import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable } from '@/utils/placeholder'
 import { useCaseStore, useConfigStore } from '@/stores'
-import { getCase, getCaseCache, updateCase, streamNlpToYaml } from '@/api'
-import { getLoginMethods, type LoginMethod } from '@/api/cases'
-import { formatDate } from '@/utils'
-import type { YamlConfig } from '@/types'
+import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
+import { getCase, getCaseCaches, updateCase, streamNlpToYaml, request, getEnvironments } from '@/api'
+import { getLoginMethods, createLoginMethod, updateLoginMethod, deleteLoginMethod, type LoginMethod, type LoginMethodType } from '@/api/cases'
+import type { CaseCacheShard, TestCase } from '@/types'
 
+/**
+ * 用例详情工作台
+ * - 顶部：元信息 + 执行方式 + 执行 / 查看缓存 / 保存
+ * - 左栏：原始描述（撑满列高）
+ * - 右栏：YAML 原始内容与 Playwright IDE 互斥切换
+ */
 const route = useRoute()
 const router = useRouter()
 const caseStore = useCaseStore()
 const configStore = useConfigStore()
 
-const yamlEditorRef = ref<InstanceType<typeof YamlEditor>>()
-const executing = ref(false)
-const saving = ref(false)
-const detail = ref<any>({})
+const detail = ref<TestCase>({})
 const nlpText = ref('')
-const yamlConfig = ref<YamlConfig>({ type: 'web', url: '', timeout: 600000, tasks: [] })
 const yamlContent = ref('')
+const scriptDraft = ref('')
+const testUrl = ref('')
+const executionMode = ref<'NLP' | 'YAML' | 'CODE'>('NLP')
+
+const saving = ref(false)
+const executing = ref(false)
+const savingScript = ref(false)
 const generatingScript = ref(false)
-const streamedScript = ref('')
-const streamedReasoning = ref('')
-const streamDialog = ref(false)
-const generatorNlp = ref('')
-const executionMode = ref<'NLP' | 'YAML'>('NLP')
-const executionLogs = ref<Array<{ time: string; message: string; type: string }>>([])
+
+// ── 占位符与环境 ──
+/** 用例自己的执行环境（草稿，保存后写入 test_cases.environment_id）；null = 不使用环境 */
+const caseEnvId = ref<string | null>(null)
+const savedEnvId = computed(() => detail.value.environmentId || null)
+/** 执行确认弹窗参与解析的文本（以界面当前内容为准，与执行时自动保存的内容一致） */
+const confirmTexts = computed(() => [nlpText.value, yamlContent.value, scriptDraft.value, testUrl.value])
+const confirmVisible = ref(false)
+/** 替换预览弹窗（顶部"替换预览"按钮打开）：测试地址 / 描述 / YAML / 录制脚本按当前环境解析结果展示 */
+const previewVisible = ref(false)
+const previewHasPlaceholder = computed(() => placeholderNamesOf([testUrl.value, nlpText.value, yamlContent.value, scriptDraft.value]).length > 0)
+/** AI 参数化弹窗（描述区底部按钮打开）：候选计算在后端，应用结果写回 NLP 与 YAML 草稿 */
+const parameterizeVisible = ref(false)
+const openParameterize = () => { if (nlpText.value.trim()) parameterizeVisible.value = true }
+const onParameterizeApply = ({ nlp, yaml }: { nlp: string; yaml: string | null; yamlReplaced: number }) => {
+  nlpText.value = nlp
+  if (yaml !== null) yamlContent.value = yaml
+}
+
+
+// ── 缓存查看 ──
 const cacheDialog = ref(false)
 const cacheText = ref('')
-const viewCache = async () => { try { cacheText.value = await getCaseCache(String(route.params.id)); cacheDialog.value = true } catch { ElMessage.info('该用例暂无缓存文件') } }
+const cacheLoading = ref(false)
+const cacheShards = ref<CaseCacheShard[]>([])
+/** 分片 cacheKey → 环境名称 */
+const shardLabels = ref<Record<string, string>>({})
 
-// 名称编辑状态
-const editingName = ref(false)
-const editNameValue = ref('')
-const nameInputRef = ref<any>()
-const startEditName = () => {
-  editNameValue.value = (detail.value as any)?.name || ''
-  editingName.value = true
-  setTimeout(() => nameInputRef.value?.focus(), 50)
-}
-const saveCaseName = async () => {
-  editingName.value = false
-  const newName = editNameValue.value.trim()
-  if (!newName || newName === (detail.value as any)?.name) return
-  try {
-    const res = await updateCase(String(route.params.id), { name: newName })
-    if (res) { detail.value = { ...detail.value, name: newName }; ElMessage.success('名称已更新') }
-  } catch { ElMessage.error('更新失败'); editNameValue.value = (detail.value as any)?.name || '' }
-}
-const cancelEditName = () => { editingName.value = false; editNameValue.value = (detail.value as any)?.name || '' }
+// ── 脚本生成（流式） ──
+const streamDialog = ref(false)
+const streamedScript = ref('')
+const streamedReasoning = ref('')
+const generatorNlp = ref('')
 
-const getStatusType = (status: string) => {
-  const map: Record<string, string> = { success: 'success', failed: 'danger', running: 'warning', pending: 'info' }
-  return (map[status] || 'info') as any
-}
-const getStatusName = (status: string) => {
-  const map: Record<string, string> = { success: '成功', failed: '失败', running: '执行中', pending: '待执行' }
-  return map[status] || status
-}
-const formatDateTime = (date: string) => !date ? '-' : formatDate(date, 'YYYY-MM-DD HH:mm')
+// ── 派生状态 ──
+const cleanNlp = (nlp: string) => (nlp || '').replace(/\s*\|\s*YAML已更新[：:].*$/g, '').trim()
+const normalizedSavedNlp = computed(() => cleanNlp(detail.value.nlp || ''))
+const scriptStatus = computed(() => (detail.value.scriptStatus || 'NONE') as 'NONE' | 'RECORDED' | 'STALE')
+const codeModeAvailable = computed(() => scriptStatus.value === 'RECORDED')
+const scriptDirty = computed(() => scriptDraft.value !== (detail.value.script || ''))
+const nlpLineCount = computed(() => nlpText.value.split('\n').length)
+const reportAvailable = computed(() => Boolean(detail.value.htmlReportPath))
 
-// 从 script 中提取 YAML 内容
+const dirty = computed(() =>
+  nlpText.value !== normalizedSavedNlp.value
+  || yamlContent.value !== (detail.value.yamlFlow || '')
+  || testUrl.value.trim() !== (detail.value.url || '').trim()
+  || executionMode.value !== (detail.value.executionMode || 'NLP')
+  || caseEnvId.value !== savedEnvId.value,
+)
+
+
+
+/** 测试地址必填校验（保存与执行前统一拦截） */
+const requireUrl = (): boolean => {
+  const url = testUrl.value.trim()
+  if (!url) {
+    ElMessage.warning('请填写测试地址（必填）')
+    return false
+  }
+  // 以占位符开头（如 ${baseUrl}/order）也合法：协议与域名在执行时由环境变量补出
+  if (!isTestUrlAcceptable(url)) {
+    ElMessage.warning('测试地址需以 http:// 或 https:// 开头，或以占位符开头（如 ${baseUrl}/order）')
+    return false
+  }
+  return true
+}
+
+/** 从录制脚本中提取内联 YAML（历史用例可能只存了脚本） */
 const extractYamlFromScript = (script: string): string => {
   if (!script) return ''
   const match = script.match(/runYaml\(`([\s\S]*?)`\)/)
-  if (match && match[1]) return match[1].trim()
-  return ''
+  return match && match[1] ? match[1].trim() : ''
 }
 
-// 清理NLP中的多余标记
-const cleanNlp = (nlp: string): string => {
-  return nlp.replace(/\s*\|\s*YAML已更新[：:].*$/g, '').trim()
-}
-
-// ── 登录方式（基本信息展示；生成脚本不拼接登录——登录由用例绑定的登录方式在执行阶段独立完成） ──
-const loginMethods = ref<LoginMethod[]>([])
-const currentLoginMethod = computed<LoginMethod | undefined>(() =>
-  loginMethods.value.find(m => m.id === (detail.value as any)?.loginMethodId)
-)
-
-const generateScript = async (nlp = generatorNlp.value) => {
-  if (!nlp.trim()) { ElMessage.warning('请输入NLP测试指令'); return }
-  generatorNlp.value = nlp
-  generatingScript.value = true
-  streamedScript.value = ''; streamedReasoning.value = ''; streamDialog.value = true
-  try { const yaml = await streamNlpToYaml(nlp.trim(), chunk => { streamedScript.value += chunk }, reasoning => { streamedReasoning.value += reasoning }); streamedScript.value = yaml } catch (e: any) { ElMessage.error(e.message || '脚本生成失败') } finally { generatingScript.value = false }
-}
-
-const openGenerateScript = () => {
-  generatorNlp.value = nlpText.value
-  return generateScript()
-}
-
-const confirmGeneratedScript = async ({ nlp, yaml }: { nlp: string; yaml: string }) => {
-  nlpText.value = nlp.trim()
-  yamlContent.value = yaml
-  yamlEditorRef.value?.loadFromYaml(yaml)
-  try {
-    const updated = await updateCase(String(route.params.id), { nlp: nlpText.value, yamlFlow: yaml })
-    detail.value = { ...detail.value, ...(updated || {}), nlp: nlpText.value, yamlFlow: yaml }
-    streamDialog.value = false
-    ElMessage.success('测试步骤和 YAML 脚本已回写')
-  } catch (e: any) { ElMessage.error(e?.message || '回写用例失败') }
-}
-
+// ── 数据加载 ──
 const fetchCaseDetail = async () => {
   const id = route.params.id as string
   if (!id) return
   try {
-    const res = await getCase(id)
+    const res = await getCase(id) as unknown as TestCase
     detail.value = res || {}
-    executionMode.value = (res as any)?.executionMode === 'YAML' ? 'YAML' : 'NLP'
-    nlpText.value = cleanNlp((res as any)?.nlp || '')
-    // 加载登录方式（生成脚本拼登录 NLP + 基本信息展示）
-    if ((res as any)?.projectId) {
-      try { loginMethods.value = await getLoginMethods((res as any).projectId) } catch { loginMethods.value = [] }
+    nlpText.value = cleanNlp(res?.nlp || '')
+    yamlContent.value = res?.yamlFlow || extractYamlFromScript(res?.script || '')
+    scriptDraft.value = res?.script || ''
+    testUrl.value = res?.url || ''
+    caseEnvId.value = res?.environmentId || null
+    const savedMode = res?.executionMode
+    executionMode.value = savedMode === 'YAML'
+      ? 'YAML'
+      : (savedMode === 'CODE' && res?.scriptStatus === 'RECORDED' ? 'CODE' : 'NLP')
+    if (res?.projectId) {
+      try { loginMethods.value = await getLoginMethods(res.projectId) as unknown as LoginMethod[] } catch { loginMethods.value = [] }
     }
-
-    // 加载 YAML：优先 yamlFlow → 从 script 提取 → NLP 转换
-    const yamlFlow = (res as any)?.yamlFlow || ''
-    const script = (res as any)?.script || ''
-    const yamlFromScript = extractYamlFromScript(script)
-    if (yamlFlow) {
-      yamlEditorRef.value?.loadFromYaml(yamlFlow)
-    } else if (yamlFromScript) {
-      yamlEditorRef.value?.loadFromYaml(yamlFromScript)
-    }
-  } catch (error) {
+  } catch {
     ElMessage.error('获取用例详情失败')
   }
 }
 
-const goBack = () => router.push('/cases')
-const goReport = () => {
-  const reportUrl = (detail.value as any)?.htmlReportPath
-  if (reportUrl) window.open(reportUrl, '_blank')
+/** 执行结束后只刷新执行结果字段，避免覆盖用户正在编辑的内容 */
+const refreshExecutionResult = async () => {
+  const id = route.params.id as string
+  if (!id) return
+  try {
+    const res = await getCase(id) as unknown as TestCase
+    if (!res) return
+    detail.value = {
+      ...detail.value,
+      status: res.status,
+      executedAt: res.executedAt,
+      htmlReportPath: res.htmlReportPath,
+      scriptStatus: res.scriptStatus,
+      scriptRecordedAt: res.scriptRecordedAt,
+    }
+    if (!scriptDirty.value && res.script) scriptDraft.value = res.script
+  } catch { /* 刷新失败不阻断 */ }
 }
 
-// 保存：将当前 NLP 和 YAML 一并回写到用例
-const handleSave = async () => {
-  const id = (detail.value as any)?.id
-  if (!id) { ElMessage.warning('无用例ID'); return }
+// ── 执行 ──
+let pollTimer: number | null = null
+let pollCount = 0
+
+const stopPolling = () => {
+  if (pollTimer !== null) { window.clearInterval(pollTimer); pollTimer = null }
+  pollCount = 0
+}
+
+const startPolling = (executionId: string) => {
+  stopPolling()
+  pollTimer = window.setInterval(async () => {
+    pollCount += 1
+    try {
+      const res = await request.get<{ status: string; reportUrl?: string; error?: string }>(
+        `/platform/execute/${encodeURIComponent(executionId)}/status`,
+      ) as unknown as { status: string; reportUrl?: string; error?: string }
+      if (res?.status === 'completed') {
+        stopPolling(); executing.value = false
+        await refreshExecutionResult()
+        ElMessage.success('执行完成')
+        return
+      }
+      if (res?.status === 'failed') {
+        stopPolling(); executing.value = false
+        await refreshExecutionResult()
+        ElMessage.error(res.error || '执行失败')
+        return
+      }
+    } catch { /* 单次查询失败继续轮询 */ }
+
+    if (pollCount >= 100) {
+      stopPolling(); executing.value = false
+      ElMessage.warning('执行状态轮询超时，请稍后在报告中心查看结果')
+    }
+  }, 3000)
+}
+
+/** 执行前校验：测试地址、YAML / 录制脚本可用性；通过返回 true */
+const validateBeforeExecute = (): boolean => {
+  if (!detail.value.id) { ElMessage.warning('缺少用例 ID'); return false }
+  if (!requireUrl()) return false
+  if (executionMode.value === 'YAML' && !yamlContent.value.trim()) {
+    ElMessage.warning('YAML 脚本为空，请先生成脚本')
+    return false
+  }
+  if (executionMode.value === 'CODE' && !codeModeAvailable.value) {
+    ElMessage.warning('录制脚本不可用，请先以 NLP/YAML 模式执行成功')
+    return false
+  }
+  return true
+}
+
+/** 直接执行：不弹确认框，按用例已保存的环境与参数取值发起 */
+const handleExecute = () => {
+  if (validateBeforeExecute()) doExecute({ environmentId: null, params: {} })
+}
+
+/** 确认执行：由独立按钮触发，弹窗核对环境名、未解析占位符并可临时改参后再执行 */
+const openConfirm = () => {
+  if (validateBeforeExecute()) confirmVisible.value = true
+}
+
+/** 执行确认后发起执行：未保存的改动先落库，保证执行内容与界面一致 */
+const doExecute = async (payload: { environmentId: string | null; params: Record<string, string> }) => {
+  const id = detail.value.id
+  if (!id) { ElMessage.warning('缺少用例 ID'); return }
+  if (dirty.value) {
+    const saved = await handleSave(true)
+    if (!saved) return
+  }
+
+  executing.value = true
+  try {
+    const headless = configStore.aiConfig.browserMode === 'headless'
+    const customYaml = executionMode.value === 'YAML' ? yamlContent.value : undefined
+    const res = await caseStore.runCase(String(id), customYaml, headless, executionMode.value, payload) as any
+    const executionId = res?.executionId
+    if (!executionId) {
+      executing.value = false
+      ElMessage.error(res?.errorDetail || res?.response?.data?.error || '执行提交失败')
+      return
+    }
+    ElMessage.success('执行任务已提交')
+    startPolling(executionId)
+  } catch (e: any) {
+    executing.value = false
+    ElMessage.error(e?.message || '执行失败')
+  }
+}
+
+// ── 保存 ──
+/** 保存用例；返回是否成功（执行前静默保存失败时阻断执行） */
+const handleSave = async (silent = false): Promise<boolean> => {
+  const id = detail.value.id
+  if (!id) { ElMessage.warning('缺少用例 ID'); return false }
+  if (!requireUrl()) return false
+  // 环境有改动才提交（清空 = ''，后端归一为 null）
+  const envChanged = caseEnvId.value !== savedEnvId.value
   saving.value = true
   try {
-    // 确保表单编辑区的最新内容已同步到 YAML
-    yamlEditorRef.value?.syncFormToYaml()
-    const yaml = yamlEditorRef.value?.getYamlContent() || ''
     const updated = await updateCase(String(id), {
       nlp: nlpText.value.trim(),
-      yamlFlow: yaml,
-      executionMode: executionMode.value
-    })
-    detail.value = { ...detail.value, ...(updated || {}), nlp: nlpText.value.trim(), yamlFlow: yaml }
-    ElMessage.success('保存成功')
+      yamlFlow: yamlContent.value,
+      url: testUrl.value.trim(),
+      executionMode: executionMode.value,
+      environmentId: envChanged ? (caseEnvId.value || '') : undefined,
+    }) as unknown as TestCase
+    detail.value = {
+      ...detail.value,
+      ...(updated || {}),
+      nlp: nlpText.value.trim(),
+      yamlFlow: yamlContent.value,
+      url: testUrl.value.trim(),
+      executionMode: executionMode.value,
+      environmentId: envChanged ? (updated?.environmentId ?? caseEnvId.value) : detail.value.environmentId,
+    }
+    if (!silent) ElMessage.success('保存成功')
+    return true
   } catch {
     ElMessage.error('保存失败')
+    return false
   } finally {
     saving.value = false
   }
 }
 
-// 执行按钮：使用当前编辑器的 YAML 执行
-const handleExecute = async () => {
-  const mode = executionMode.value
-  yamlEditorRef.value?.syncFormToYaml()
-  const yaml = yamlEditorRef.value?.getYamlContent() || ''
-  if (mode === 'YAML' && !yaml.trim()) { ElMessage.warning('yaml脚本未生成'); return }
-  if (mode === 'NLP') {
-    const id = (detail.value as any)?.id
-    if (!nlpText.value.trim()) { ElMessage.warning('NLP案例描述未填写'); return }
-    executing.value = true
-    try { const r: any = await caseStore.runCase(id, undefined, configStore.aiConfig.browserMode === 'headless'); if (r?.executionId) ElMessage.success('执行任务已提交'); else ElMessage.error(r?.response?.data?.error || '执行失败') }
-    finally { executing.value = false }
-    return
+const handleRename = async (name: string) => {
+  const id = detail.value.id
+  if (!id) return
+  try {
+    await updateCase(String(id), { name })
+    detail.value = { ...detail.value, name }
+    ElMessage.success('名称已更新')
+  } catch {
+    ElMessage.error('名称更新失败')
   }
-  handleExecuteCustomYaml(yaml)
 }
 
-// 自定义YAML执行
-const handleExecuteCustomYaml = async (yaml: string) => {
-  const id = (detail.value as any)?.id
-  if (!id) { ElMessage.warning('无用例ID'); return }
-  executing.value = true; executionLogs.value = []
-  const now = new Date()
-  const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`
-  executionLogs.value.push({ time: ts, message: '开始执行自定义YAML...', type: 'info' })
+const saveScript = async () => {
+  const id = detail.value.id
+  if (!id) return
+  if (!scriptDraft.value.trim()) { ElMessage.warning('脚本内容不能为空'); return }
+  savingScript.value = true
   try {
-    // 与用例列表、创建页保持一致：将全局浏览器模式传递给执行接口。
-    const headless = configStore.aiConfig.browserMode === 'headless'
-    const result = await caseStore.runCase(id, yaml, headless)
-    const r = result as any
-    if (r?.success !== false) { executionLogs.value.push({ time: ts, message: '测试执行完成', type: 'success' }) }
-    else { executionLogs.value.push({ time: ts, message: '测试执行失败', type: 'error' }) }
-    if (r?.errorDetail) executionLogs.value.push({ time: ts, message: `错误详情: ${r.errorDetail}`, type: 'error' })
-    if (r?.logs && Array.isArray(r.logs)) r.logs.slice(0, 50).forEach((log: string) => {
-      executionLogs.value.push({ time: ts, message: log.trim(), type: log.includes('Error') || log.includes('失败') ? 'error' : log.includes('成功') ? 'success' : 'info' })
-    })
-    // 更新状态
-    await caseStore.fetchCases()
-    const updated = caseStore.cases.find(c => c.id === id)
-    if (updated) detail.value = { ...detail.value, status: updated.status }
-  } catch (error: any) { executionLogs.value.push({ time: ts, message: `执行异常: ${error.message || ''}`, type: 'error' })
-  } finally { executing.value = false }
+    const updated = await updateCase(String(id), { script: scriptDraft.value }) as unknown as TestCase
+    detail.value = { ...detail.value, ...(updated || {}), script: scriptDraft.value }
+    ElMessage.success('脚本已保存')
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '脚本保存失败')
+  } finally {
+    savingScript.value = false
+  }
+}
+
+// ── 缓存 / 报告 / 导航 ──
+const viewCache = async () => {
+  const id = detail.value.id
+  if (!id) return
+  cacheLoading.value = true
+  cacheDialog.value = true
+  cacheShards.value = []
+  try {
+    const res = await getCaseCaches(String(id)) as unknown as { cacheContent: string; shards: CaseCacheShard[] }
+    const text = String(res?.cacheContent ?? '')
+    cacheText.value = text
+    cacheShards.value = Array.isArray(res?.shards) ? res.shards : []
+    // 分片 cacheKey = env_{环境ID} → 环境名称（已删除的环境回退显示 cacheKey）
+    const envIds = cacheShards.value.map(s => s.cacheKey.replace(/^env_/, ''))
+    if (detail.value.projectId && envIds.length) {
+      try {
+        const envs = await getEnvironments(detail.value.projectId) as unknown as any[]
+        const labels: Record<string, string> = {}
+        for (const env of (Array.isArray(envs) ? envs : [])) if (envIds.includes(String(env.id))) labels[`env_${env.id}`] = env.name
+        shardLabels.value = labels
+      } catch { shardLabels.value = {} }
+    } else {
+      shardLabels.value = {}
+    }
+    if (!text.trim() && !cacheShards.value.length) {
+      cacheDialog.value = false
+      ElMessage.info('该用例暂无缓存文件')
+    }
+  } catch {
+    cacheDialog.value = false
+    ElMessage.info('该用例暂无缓存文件')
+  } finally {
+    cacheLoading.value = false
+  }
+}
+
+const goReport = () => {
+  const url = detail.value.htmlReportPath
+  if (url) window.open(url, '_blank')
+  else ElMessage.info('该用例暂无执行报告')
+}
+
+const goBack = () => router.push('/cases')
+
+// ── 脚本生成（流式） ──
+const generateScript = async (nlp = generatorNlp.value) => {
+  if (!nlp.trim()) { ElMessage.warning('请输入测试描述'); return }
+  generatorNlp.value = nlp
+  generatingScript.value = true
+  streamedScript.value = ''
+  streamedReasoning.value = ''
+  streamDialog.value = true
+  try {
+    const yaml = await streamNlpToYaml(nlp.trim(), chunk => { streamedScript.value += chunk }, reasoning => { streamedReasoning.value += reasoning })
+    streamedScript.value = yaml
+  } catch (e: any) {
+    ElMessage.error(e.message || '脚本生成失败')
+  } finally {
+    generatingScript.value = false
+  }
+}
+
+const openGenerateScript = async () => {
+  if (!nlpText.value.trim()) { ElMessage.warning('请先填写测试描述'); return }
+  if (yamlContent.value.trim()) {
+    try {
+      await ElMessageBox.confirm(
+        '重新生成会完整覆盖现有 YAML 脚本，手动调整过的步骤将丢失。确认继续？',
+        '覆盖现有脚本',
+        { type: 'warning', confirmButtonText: '仍然覆盖', cancelButtonText: '取消' },
+      )
+    } catch { return }
+  }
+  generatorNlp.value = nlpText.value
+  await generateScript()
+}
+
+const confirmGeneratedScript = async ({ nlp, yaml }: { nlp: string; yaml: string }) => {
+  const id = detail.value.id
+  if (!id) return
+  nlpText.value = nlp.trim()
+  yamlContent.value = yaml
+  try {
+    const updated = await updateCase(String(id), { nlp: nlpText.value, yamlFlow: yaml }) as unknown as TestCase
+    detail.value = { ...detail.value, ...(updated || {}), nlp: nlpText.value, yamlFlow: yaml }
+    streamDialog.value = false
+    ElMessage.success('测试描述与 YAML 脚本已回写')
+  } catch (e: any) {
+    ElMessage.error(e?.message || '回写用例失败')
+  }
+}
+
+// ── 登录方式（换绑 / 编辑 / 新建 / 删除） ──
+const loginMethods = ref<LoginMethod[]>([])
+const currentLoginMethod = computed(() =>
+  loginMethods.value.find(m => m.id === detail.value.loginMethodId),
+)
+/** 统一登录是否被禁用（缺省视为启用，与后端 isLoginEnabled 语义一致） */
+const loginDisabled = computed(() => {
+  const m = currentLoginMethod.value
+  return !!m && (m.enabled ?? 1) === 0
+})
+const loginLabel = computed(() => {
+  const m = currentLoginMethod.value
+  if (!m) return '免登录'
+  const base = `${m.type === 'cas' ? 'CAS 登录' : '本地登录'} · ${m.username || m.name}`
+  return loginDisabled.value ? `${base}（已禁用）` : base
+})
+
+/**
+ * 测试地址锁定规则：绑定的登录方式已启用且缓存就绪时，地址取该登录方式的登录地址并禁止编辑；
+ * 无绑定、禁用或未缓存时开放编辑（默认带出用例已保存的地址）。
+ */
+const urlLocked = computed(() => {
+  const m = currentLoginMethod.value
+  return !!m && (m.enabled ?? 1) !== 0 && m.cacheStatus === 'cached' && !!m.loginUrl
+})
+
+watch(urlLocked, (locked) => {
+  if (locked) testUrl.value = currentLoginMethod.value?.loginUrl || ''
+}, { immediate: true })
+
+watch(() => currentLoginMethod.value?.loginUrl, (url) => {
+  if (urlLocked.value && url) testUrl.value = url
+})
+
+interface ExtraStep { valueType: string; customName: string; desc: string }
+const dynamicValueOptions = ['图形验证码', '短信验证码', '滑块验证', '邮件验证码', '自定义']
+const bindableLoginMethods = computed(() => loginMethods.value.filter(m => m.type !== 'none'))
+const loginDialog = ref(false)
+const loginSelectedId = ref('')
+const loginSaving = ref(false)
+const loginDeleting = ref(false)
+const loginForm = ref<{ type: LoginMethodType; loginUrl: string; username: string; password: string; enabled: number; extraSteps: ExtraStep[] }>({
+  type: 'local', loginUrl: '', username: '', password: '', enabled: 1, extraSteps: [],
+})
+
+// ── 占位符解析（需在 loginForm 声明之后：登录方式弹窗内字段参与扫描） ──
+
+const placeholderTexts = computed(() => [
+  nlpText.value, yamlContent.value, scriptDraft.value, testUrl.value,
+  loginForm.value.loginUrl, loginForm.value.username, loginForm.value.password,
+])
+const placeholderNames = computed(() => placeholderNamesOf(placeholderTexts.value))
+const caseProjectId = computed(() => detail.value.projectId || null)
+// 占位符预览按用例自己设置的（草稿）环境解析
+const { resolution, environmentName } = usePlaceholderResolution(
+  caseProjectId,
+  placeholderTexts,
+  computed(() => caseEnvId.value),
+)
+/** 变量树：提前加载用例所属项目的环境，按草稿里的执行环境算出（供补全与状态判定） */
+const { variables } = usePlaceholderSuggestions(caseProjectId, caseEnvId)
+
+const stepsNlpToExtra = (stepsNlp?: string): ExtraStep[] =>
+  (stepsNlp || '').split('\n').map(l => l.trim()).filter(Boolean)
+    .map(l => ({ valueType: '自定义', customName: '', desc: l.replace(/^\[动态\]\s*/, '') }))
+
+const extraStepsToNlp = (steps: ExtraStep[]): string =>
+  steps.filter(s => s.desc.trim()).map(s => `[动态] ${s.desc.trim()}`).join('\n')
+
+const fillLoginForm = (m?: LoginMethod) => {
+  loginForm.value = m
+    ? { type: m.type, loginUrl: m.loginUrl || '', username: m.username || '', password: m.password || '', enabled: m.enabled ?? 1, extraSteps: stepsNlpToExtra(m.stepsNlp) }
+    : { type: 'local', loginUrl: '', username: '', password: '', enabled: 1, extraSteps: [] }
+}
+
+watch(loginSelectedId, id => {
+  if (id === '__NEW__') fillLoginForm()
+  else if (id) fillLoginForm(loginMethods.value.find(m => m.id === id))
+})
+
+const openLoginDialog = () => {
+  loginSelectedId.value = detail.value.loginMethodId || ''
+  loginDialog.value = true
+}
+
+const validateLoginForm = (): string | null => {
+  const f = loginForm.value
+  if (!f.loginUrl.trim()) return '请输入登录网址'
+  if (!f.username.trim() || !f.password.trim()) return '请输入账号和密码'
+  for (const s of f.extraSteps) {
+    if (!s.desc.trim()) continue
+    if (!s.valueType) return '请选择补充步骤的动态值类型'
+    if (s.valueType === '自定义' && !s.customName.trim()) return '请输入自定义动态值名称'
+  }
+  return null
+}
+
+const reloadLoginMethods = async () => {
+  const pid = detail.value.projectId
+  if (pid) { try { loginMethods.value = await getLoginMethods(pid) as unknown as LoginMethod[] } catch { /* 刷新失败不阻断 */ } }
+}
+
+const buildMethodPayload = () => {
+  const f = loginForm.value
+  return {
+    // projectId 一并提交：后端已放宽为可选（缺省沿用原值），这里显式带上避免歧义
+    projectId: detail.value.projectId,
+    type: f.type,
+    name: `${f.type}登录-${f.username.trim()}`,
+    roleName: f.username.trim(),
+    loginUrl: f.loginUrl.trim(),
+    username: f.username.trim(),
+    password: f.password,
+    enabled: f.enabled,
+    stepsNlp: extraStepsToNlp(f.extraSteps) || undefined,
+  }
+}
+
+const applyLoginChanges = async () => {
+  const caseId = detail.value.id
+  if (!caseId) { ElMessage.warning('缺少用例 ID'); return }
+  const selected = loginSelectedId.value
+
+  if (selected === '') {
+    if (!detail.value.loginMethodId) { loginDialog.value = false; return }
+    loginSaving.value = true
+    try {
+      const updated = await updateCase(String(caseId), { loginMethodId: '' }) as unknown as TestCase
+      detail.value = { ...detail.value, ...(updated || {}), loginMethodId: '' }
+      ElMessage.success('已解绑，该用例将免登录执行')
+      loginDialog.value = false
+    } catch (e: any) { ElMessage.error(e?.response?.data?.error || e?.message || '解绑失败') } finally { loginSaving.value = false }
+    return
+  }
+
+  const err = validateLoginForm()
+  if (err) { ElMessage.warning(err); return }
+  loginSaving.value = true
+  try {
+    if (selected === '__NEW__') {
+      const pid = detail.value.projectId
+      if (!pid) { ElMessage.warning('缺少项目信息，无法新建登录方式'); return }
+      // projectId 放在展开之后，确保不被载荷内的同名字段覆盖
+      const created = await createLoginMethod({ ...buildMethodPayload(), projectId: String(pid) }) as unknown as LoginMethod
+      const updated = await updateCase(String(caseId), { loginMethodId: created.id }) as unknown as TestCase
+      detail.value = { ...detail.value, ...(updated || {}), loginMethodId: created.id }
+      await reloadLoginMethods()
+      ElMessage.success('登录方式已创建并绑定该用例')
+    } else {
+      await updateLoginMethod(selected, buildMethodPayload())
+      if (detail.value.loginMethodId !== selected) {
+        const updated = await updateCase(String(caseId), { loginMethodId: selected }) as unknown as TestCase
+        detail.value = { ...detail.value, ...(updated || {}), loginMethodId: selected }
+      }
+      await reloadLoginMethods()
+      ElMessage.success('登录方式已保存（登录信息若有变更，原缓存失效）')
+    }
+    loginDialog.value = false
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '保存失败')
+  } finally {
+    loginSaving.value = false
+  }
+}
+
+const removeLoginMethod = async () => {
+  const methodId = loginSelectedId.value
+  const caseId = detail.value.id
+  if (!methodId || methodId === '__NEW__' || !caseId) return
+  try {
+    await ElMessageBox.confirm(
+      '删除后不可恢复；若同项目其他用例也绑定了该登录方式，删除将被拒绝。当前用例如有绑定将先解绑。确认删除？',
+      '删除登录方式',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  loginDeleting.value = true
+  try {
+    if (detail.value.loginMethodId === methodId) {
+      const updated = await updateCase(String(caseId), { loginMethodId: '' }) as unknown as TestCase
+      detail.value = { ...detail.value, ...(updated || {}), loginMethodId: '' }
+    }
+    await deleteLoginMethod(methodId)
+    await reloadLoginMethods()
+    loginSelectedId.value = ''
+    ElMessage.success('登录方式已删除')
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '删除失败')
+    await reloadLoginMethods()
+  } finally {
+    loginDeleting.value = false
+  }
 }
 
 onMounted(async () => {
@@ -303,41 +858,193 @@ onMounted(async () => {
   await caseStore.fetchCases()
   await fetchCaseDetail()
 })
+
+onBeforeUnmount(stopPolling)
 </script>
 
-<style lang="scss" scoped>
+<style scoped lang="scss">
 .detail-view {
-  font-size: 15px;
-  .detail-content { margin-top: 20px; }
-  .info-card {
-    background: #fff; border-radius: 10px; padding: 24px; box-shadow: 0 2px 16px rgba(0,0,0,0.06);
-    &.mt-20 { margin-top: 20px; }
-    .card-title {
-      display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 600;
-      color: #303133; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 2px solid #e8ecf1;
-      .el-icon { color: #409eff; font-size: 20px; }
-    }
-    .info-list, .ai-config-list {
-      .info-item {
-        display: flex; justify-content: space-between; align-items: center;
-        padding: 10px 0; border-bottom: 1px dashed #f0f0f0;
-        &:last-child { border-bottom: none; }
-        .info-label { font-size: 14px; color: #909399; flex-shrink: 0; margin-right: 12px; font-weight: 500; }
-        .info-value { font-size: 14px; color: #303133; text-align: right; word-break: break-all; }
-        .name-edit-wrap {
-          display: flex; align-items: center; gap: 6px; justify-content: flex-end;
-          .name-display { cursor: pointer; padding: 2px 4px; border-radius: 4px; transition: background .15s;
-            &:hover { background: #f0f5ff; }
-          }
-          .name-edit-btn { opacity: 0; transition: opacity .15s; padding: 2px; }
-          &:hover .name-edit-btn { opacity: 1; }
-          .name-edit-input { width: 200px; }
-        }
-      }
-    }
-  }
-  .editor-card { background: #fff; border-radius: 10px; padding: 24px; box-shadow: 0 2px 16px rgba(0,0,0,0.06); }
+  display: flex;
+  flex-direction: column;
+  /* 抵消 MainLayout 的 20px 内边距，撑满内容区（header 60px + 上下 20px） */
+  margin: -20px;
+  height: calc(100vh - 100px);
+  background: #f4f6fa;
+  overflow: hidden;
 }
 
+.workspace {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 20px 18px;
+  display: grid;
+  grid-template-columns: clamp(320px, 36%, 480px) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.desc-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+.pane-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 46px;
+  padding: 0 16px;
+  border-bottom: 1px solid #eef2f7;
+
+  .idx {
+    font-family: Consolas, monospace;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.4px;
+    color: #94a3b8;
+  }
+
+  h2 { margin: 0; font-size: 13px; font-weight: 600; color: #334155; }
+  .hint { font-size: 11.5px; color: #94a3b8; }
+}
+
+.desc-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 10px;
+  min-height: 0;
+}
+
+/* 测试地址：用例级权威地址，登录缓存就绪时锁定为登录地址 */
+.url-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+
+  .url-label {
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    color: #94a3b8;
+  }
+
+  .url-input { flex: 1; }
+  .url-tag { flex: 0 0 auto; }
+  .env-tip { color: #94a3b8; font-size: 12px; }
+}
+
+.desc-input {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+  display: block;
+  font-size: 14px;
+
+  &:focus-within { background: #fff; }
+  :deep(.cm-scroller) {
+    line-height: 1.8;
+    padding: 12px 14px;
+    font-family: inherit;
+  }
+}
+
+/* 替换预览弹窗内容：各文本块纵向排列 */
+.preview-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 用例参数：折叠条 + 面板 */
+.params-bar {
+  flex: 0 0 auto;
+  padding-bottom: 8px;
+}
+
+.params-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:hover { border-color: #cbd5e1; color: #334155; }
+
+  .chev { font-size: 9px; color: #94a3b8; transition: transform 0.15s; }
+  .chev.open { transform: rotate(90deg); }
+  .params-count { font-weight: 600; color: #2563eb; }
+  .params-ph { color: #94a3b8; }
+}
+
+.params-body {
+  flex: 0 0 auto;
+  max-height: 260px;
+  overflow: auto;
+  margin-bottom: 8px;
+}
+
+.desc-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 7px;
+  font-size: 11px;
+  .desc-foot-btn { display: inline-flex; }
+  color: #94a3b8;
+
+  .stat { font-family: Consolas, monospace; }
+}
+
+.grow { flex: 1; }
+
+.login-form-divider {
+  font-size: 13px;
+  font-weight: 600;
+  color: #303133;
+  margin: 6px 0 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #e8ecf1;
+}
+
+.login-extra-steps {
+  width: 100%;
+  .login-extra-step-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+}
+
+.login-enabled-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  .login-enabled-hint { font-size: 12px; color: #94a3b8; line-height: 1.5; }
+}
+
+.login-dialog-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  .login-dialog-footer-right { display: flex; gap: 0; }
+}
+
+@media (max-width: 760px) {
+  .detail-view { height: auto; overflow: visible; }
+  .workspace { grid-template-columns: 1fr; }
+  .desc-pane { min-height: 420px; }
+}
 </style>
-<style lang="scss">.stream-markdown{height:62vh;overflow:auto;padding:18px;background:#15181d;color:#e6edf3;border-radius:8px;font:14px/1.7 Consolas,monospace}.stream-markdown pre{padding:14px;background:#0d1117;border-radius:6px;overflow:auto}.stream-markdown code{color:#a5d6ff}.stream-markdown h1,.stream-markdown h2,.stream-markdown h3{color:#79c0ff}</style>

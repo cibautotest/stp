@@ -2,9 +2,10 @@
   <div class="plans-view">
     <div class="toolbar">
       <div class="toolbar-left">
-        <el-select v-model="filterProjectId" placeholder="全部项目" clearable class="project-filter" @change="handleFilterChange">
-          <el-option v-for="project in (projectStore.projects || [])" :key="project.id" :label="project.name" :value="project.id" />
-        </el-select>
+        <span class="project-scope">
+          <el-icon><Folder /></el-icon>
+          当前项目：{{ currentProjectName }}
+        </span>
       </div>
       <div class="toolbar-right">
         <el-button type="primary" @click="showCreateDialog">
@@ -91,12 +92,16 @@
       </el-empty>
     </div>
 
-    <el-dialog v-model="createDialogVisible" :title="isEditing ? '编辑计划' : '新建计划'" width="520px" :close-on-click-modal="false">
+    <el-dialog
+      v-model="createDialogVisible"
+      :title="isEditing ? '编辑计划' : '新建计划'"
+      :width="isEditing ? '520px' : '820px'"
+      class="create-plan-dialog"
+      :close-on-click-modal="false"
+    >
       <el-form label-position="top">
-        <el-form-item label="所属项目" :required="!isEditing">
-          <el-select v-model="form.projectId" placeholder="请选择项目" :disabled="isEditing" class="full-width">
-            <el-option v-for="p in (projectStore.projects || [])" :key="p.id" :label="p.name" :value="p.id" />
-          </el-select>
+        <el-form-item label="所属项目">
+          <span class="project-fixed">{{ currentProjectName }}</span>
         </el-form-item>
         <el-form-item label="计划名称" required>
           <el-input v-model="form.name" placeholder="请输入计划名称" maxlength="128" />
@@ -105,13 +110,15 @@
           <el-input v-model="form.description" placeholder="可选描述" type="textarea" :rows="2" maxlength="512" />
         </el-form-item>
         <el-form-item v-if="!isEditing" label="选择用例">
-          <el-transfer
-            v-model="form.caseIds"
-            :data="caseTransferData"
-            :titles="['可选用例', '已选用例']"
-            filterable
-            filter-placeholder="搜索用例"
-          />
+          <div class="plan-case-transfer">
+            <el-transfer
+              v-model="form.caseIds"
+              :data="caseTransferData"
+              :titles="['可选用例', '已选用例']"
+              filterable
+              filter-placeholder="搜索用例"
+            />
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -189,7 +196,8 @@ const projectStore = useProjectStore()
 const planStore = usePlanStore()
 const caseStore = useCaseStore()
 
-const filterProjectId = ref<string | null>(null)
+const currentProjectId = computed(() => projectStore.currentProject?.id || '')
+const currentProjectName = computed(() => projectStore.currentProject?.name || '未选择项目')
 const loading = ref(false)
 const expandedPlans = ref<string[]>([])
 const planCases = ref<Record<string, any[]>>({})
@@ -211,9 +219,9 @@ const groupedPlans = computed(() => {
     const allPlans = safeArray(planStore.plans)
     const allProjects = safeArray(projectStore.projects)
 
-    const filtered = filterProjectId.value
-      ? allPlans.filter(p => p.projectId === filterProjectId.value)
-      : allPlans
+    const filtered = currentProjectId.value
+      ? allPlans.filter(p => p.projectId === currentProjectId.value)
+      : []
 
     filtered.forEach(p => {
       const projectName = allProjects.find(pr => pr.id === p.projectId)?.name || '未知项目'
@@ -338,9 +346,10 @@ const handleCollapseChange = (activeNames: string[] | string) => {
 async function loadData() {
   loading.value = true
   try {
+    await projectStore.fetchProjects().catch(() => {})
+    const projectId = currentProjectId.value
     await Promise.all([
-      projectStore.fetchProjects().catch(() => {}),
-      planStore.fetchPlans().catch(() => {}),
+      projectId ? planStore.fetchPlans(projectId).catch(() => {}) : Promise.resolve(),
       caseStore.fetchCases().catch(() => {})
     ])
     const allPlans = safeArray(planStore.plans)
@@ -365,14 +374,19 @@ onMounted(() => {
   loadData()
 })
 
-function handleFilterChange() {
+// 顶部切换项目后，本页数据跟随刷新
+watch(currentProjectId, (id, prev) => {
+  if (!id || id === prev) return
+  planCases.value = {}
+  planCaseCounts.value = {}
+  expandedPlans.value = []
   loadData()
-}
+})
 
 function showCreateDialog() {
   isEditing.value = false
   editingPlanId.value = null
-  form.value = { name: '', projectId: '', description: '', caseIds: [] }
+  form.value = { name: '', projectId: currentProjectId.value, description: '', caseIds: [] }
   createDialogVisible.value = true
 }
 
@@ -394,7 +408,7 @@ async function confirmSave() {
     return
   }
   if (!isEditing.value && !form.value.projectId) {
-    ElMessage.warning('请选择所属项目')
+    ElMessage.warning('请先在顶部导航栏选择当前项目')
     return
   }
   saving.value = true
@@ -488,6 +502,7 @@ async function handleExecutePlan(plan: TestPlan) {
   }
 
   try {
+    // 不指定环境：计划内各用例按自己的"执行环境"设置执行
     const result = await planStore.runPlan(plan.id)
     if (result) {
       executingBatchId.value = result.batchId
@@ -551,7 +566,7 @@ function formatExecTime(dateStr: string): string {
     display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;
     background: #fff; padding: 16px 20px; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.08);
     .toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 12px; }
-    .project-filter { width: 200px; }
+    .project-scope { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; color: #303133; }
   }
   .plans-list {
     .project-group {
@@ -586,7 +601,16 @@ function formatExecTime(dateStr: string): string {
     }
   }
   .full-width { width: 100%; }
+  .project-fixed { font-size: 14px; color: #303133; }
   .dialog-subtitle { margin: 0 0 12px; color: #606266; }
+}
+.plan-case-transfer {
+  width: 100%;
+  :deep(.el-transfer) {
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  :deep(.el-transfer-panel) { width: 300px; }
+  :deep(.el-transfer__buttons) { padding: 0 16px; flex: 0 0 auto; }
 }
 .add-cases-dialog {
   .dialog-header {

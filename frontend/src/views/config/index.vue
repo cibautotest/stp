@@ -41,7 +41,7 @@
                 v-model="formData.apiKey"
                 type="password"
                 show-password
-                placeholder="输入API Key"
+                :placeholder="apiKeyPlaceholder"
               />
             </el-form-item>
             <el-form-item label="模型名称" prop="modelName">
@@ -72,6 +72,20 @@
                 <el-option label="Claude" value="claude" />
                 <el-option label="Gemini" value="gemini" />
                 <el-option label="其他" value="other" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="代码执行截图" prop="codeScreenshotMode">
+              <template #label>
+                <span>
+                  代码执行截图
+                  <el-tooltip content="CODE 执行模式的步骤截图策略：仅错误=只在失败/AI兜底步骤截图（报告小）；全步骤=每步都截图便于人工审读（报告较大）" placement="top">
+                    <el-icon class="tip-icon"><InfoFilled /></el-icon>
+                  </el-tooltip>
+                </span>
+              </template>
+              <el-select v-model="formData.codeScreenshotMode" class="full-width">
+                <el-option label="仅错误步骤（默认）" value="ERROR" />
+                <el-option label="全步骤截图" value="ALL" />
               </el-select>
             </el-form-item>
             <el-form-item>
@@ -147,7 +161,8 @@ const formData = reactive({
   baseUrl: '',
   apiKey: '',
   modelName: '',
-  modelFamily: ''
+  modelFamily: '',
+  codeScreenshotMode: 'ERROR' as 'ERROR' | 'ALL'
 })
 
 // 浏览器模式
@@ -157,6 +172,8 @@ const browserMode = ref<'headless' | 'headful'>('headless')
 const saving = ref(false)
 const savingBrowser = ref(false)
 const formRef = ref()
+// 后端返回的 apiKey 是脱敏占位（****xxxx），不能回填到表单：留空=不修改，后端保留原 key
+const apiKeyPlaceholder = ref('输入API Key')
 
 // 加载配置
 const loadConfig = async () => {
@@ -164,9 +181,13 @@ const loadConfig = async () => {
   const config = configStore.aiConfig
 
   formData.baseUrl = config.baseUrl || ''
-  formData.apiKey = config.apiKey || ''
+  formData.apiKey = ''
+  apiKeyPlaceholder.value = config.apiKey
+    ? `已配置（${config.apiKey}），不修改请留空`
+    : '输入API Key'
   formData.modelName = config.modelName || ''
   formData.modelFamily = config.modelFamily || ''
+  formData.codeScreenshotMode = config.codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR'
   browserMode.value = config.browserMode || 'headless'
 }
 
@@ -176,10 +197,13 @@ const handleSave = async () => {
   try {
     const success = await configStore.updateAIConfig({
       ...formData,
-      browserMode: browserMode.value
+      apiKey: formData.apiKey.trim(),
+      browserMode: browserMode.value,
+      codeScreenshotMode: formData.codeScreenshotMode
     })
     if (success) {
       ElMessage.success('配置保存成功')
+      await loadConfig()
     }
   } catch (error) {
     ElMessage.error('保存失败')
@@ -207,6 +231,7 @@ const handleSaveBrowserMode = async () => {
 const handleReset = () => {
   formData.baseUrl = ''
   formData.apiKey = ''
+  apiKeyPlaceholder.value = '输入API Key'
   formData.modelName = ''
   formData.modelFamily = ''
 }

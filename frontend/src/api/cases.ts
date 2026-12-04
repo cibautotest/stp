@@ -1,5 +1,5 @@
 import request from './axios'
-import type { TestCase, BatchExecuteResult, BatchProgress } from '@/types'
+import type { TestCase, BatchExecuteResult, BatchProgress, CaseCacheShard, PlaceholderResolution } from '@/types'
 
 // 获取所有用例 - 后端直接返回数组
 export const getCases = () => {
@@ -25,6 +25,8 @@ export interface LoginMethod {
   stepsNlp?: string
   yamlScript?: string
   cacheStatus?: 'uncached' | 'cached'
+  /** 是否启用统一登录：1 启用（默认）/ 0 禁用（由用例脚本自行登录） */
+  enabled?: number
 }
 export const getLoginMethods = (projectId: string) => request.get<LoginMethod[]>('/platform/login-methods', { params: { projectId } })
 export const createLoginMethod = (data: Omit<LoginMethod, 'id' | 'cacheStatus'>) => request.post<LoginMethod>('/platform/login-methods', data)
@@ -40,6 +42,7 @@ export const createCase = (data: {
   description?: string
   nlp: string
   yamlFlow?: string
+
   aiConfig?: any
 }) => {
   return request.post<TestCase>('/platform/cases', data)
@@ -56,12 +59,20 @@ export const deleteCase = (id: string) => {
 }
 
 // 执行已有用例 - 调用 POST /api/platform/execute/cases/{id}
-export type ExecutionMode = 'NLP' | 'YAML'
-export const executeCase = (id: string, customYaml?: string, headless?: boolean, executionMode: ExecutionMode = 'NLP') => {
+export type ExecutionMode = 'NLP' | 'YAML' | 'CODE'
+export interface ExecuteOptions {
+  /** 环境 ID（空 → 项目当前环境） */
+  environmentId?: string | null
+  /** 参数覆盖值（留空 = 不覆盖） */
+  params?: Record<string, string>
+}
+export const executeCase = (id: string, customYaml?: string, headless?: boolean, executionMode: ExecutionMode = 'NLP', options?: ExecuteOptions) => {
   return request.post<{ caseId: string; executionId: string }>(`/platform/execute/cases/${encodeURIComponent(id)}`, {
     customYaml: customYaml || '',
     headless,
-    executionMode
+    executionMode,
+    environmentId: options?.environmentId || undefined,
+    params: options?.params && Object.keys(options.params).length ? options.params : undefined
   })
 }
 
@@ -70,6 +81,45 @@ export const getCase = (id: string) => {
   return request.get<TestCase>(`/platform/cases/${encodeURIComponent(id)}`)
 }
 export const getCaseCache = (id: string) => request.get<string>(`/platform/cases/${encodeURIComponent(id)}/cache`, { responseType: 'text' })
+
+// 用例缓存：单一缓存 + 各环境分片缓存（含占位符的用例按环境保存）
+export const getCaseCaches = (id: string) =>
+  request.get<{ caseId: string; cacheContent: string; shards: CaseCacheShard[] }>(`/platform/cases/${encodeURIComponent(id)}/caches`)
+
+// 占位符来源分析：返回每个 ${路径} 的取值、来源（override > env）与未解析项
+export interface ResolvePlaceholdersRequest {
+  projectId: string
+  environmentId?: string | null
+
+  /** 参与扫描的文本（nlp / yaml / script / url / 登录方式字段） */
+  texts?: string[]
+}
+export const resolvePlaceholders = (data: ResolvePlaceholdersRequest) =>
+  request.post<PlaceholderResolution>('/platform/params/resolve', data)
+
+// 最终下发执行机的 Midscene 脚本预览（后端按执行链路组装：剔除登录 task / 剥离登录前缀 / 提取 targetUrl / 登录 YAML 模板）
+export interface FinalScriptPreview {
+  executionMode: ExecutionMode
+  yamlScript?: string
+  nlp?: string
+  script?: string
+  scriptStatus?: 'NONE' | 'RECORDED' | 'STALE'
+  targetUrl?: string
+  headless?: boolean
+  timeout?: number
+  loginMethod?: {
+    id: string
+    type: LoginMethodType
+    loginUrl?: string
+    username?: string
+    password?: string
+    stepsNlp?: string
+    yamlScript?: string
+  }
+  loginYamlPreview?: string
+  warnings?: string[]
+}
+export const getFinalScript = (id: string) => request.get<FinalScriptPreview>(`/platform/cases/${encodeURIComponent(id)}/final-script`)
 // 批量标准化项目下存量用例的 NLP 步骤说明
 export const standardizeBatch = (projectId: string) => request.post<{ total: number; changed: number; failed: number }>('/platform/cases/standardize-batch', null, { params: { projectId } })
 
@@ -84,19 +134,20 @@ export const createAndExecute = (data: {
   customYaml?: string
   headless?: boolean
   executionMode?: ExecutionMode
+  environmentId?: string | null
 }) => {
   return request.post<{ caseId: string; executionId: string | null; success: boolean; error?: string }>('/platform/execute/create-and-execute', data)
 }
 
 // 调试当前草稿：仅执行，不创建测试用例。
-export const debugExecute = (data: { projectId: string; name?: string; nlp: string; yamlScript?: string; headless?: boolean; executionMode?: ExecutionMode }) => {
+export const debugExecute = (data: { projectId: string; name?: string; nlp: string; yamlScript?: string; headless?: boolean; executionMode?: ExecutionMode; environmentId?: string | null; params?: Record<string, string> }) => {
   return request.post<{ executionId: string; status: string }>('/platform/execute/debug', data)
 }
 export const cancelDebugExecute = (executionId: string) => request.post(`/platform/execute/debug/${encodeURIComponent(executionId)}/cancel`)
 
-// 批量执行用例
-export const batchExecuteCases = (caseIds: string[]) => {
-  return request.post<BatchExecuteResult>('/platform/execute/batch', { caseIds })
+// 批量执行用例（可指定环境；空 → 各用例项目的当前环境）
+export const batchExecuteCases = (caseIds: string[], environmentId?: string | null) => {
+  return request.post<BatchExecuteResult>('/platform/execute/batch', { caseIds, environmentId: environmentId || undefined })
 }
 
 // 查询批量执行进度
@@ -136,3 +187,25 @@ export const streamNlpToYaml = async (
   }
   return complete
 }
+
+// ── 变量引用（只与叶子路径有关，与环境无关） ──
+export interface VariableUsageCase {
+  caseId: string
+  caseName: string
+  executionMode?: string
+  directoryId?: string
+}
+
+export interface VariableUsageResponse {
+  /** 变量路径 → 引用它的用例 */
+  usages: Record<string, VariableUsageCase[]>
+  /** 有引用的路径数 */
+  paths: number
+}
+
+export const getVariableUsage = (projectId: string) =>
+  request.get<VariableUsageResponse>('/platform/cases/variable-usage', { params: { projectId } })
+
+/** 重建项目内用例的引用索引（历史数据补齐 / 漂移兜底） */
+export const rebuildVariableRefs = (projectId: string) =>
+  request.post<{ updated: number }>('/platform/cases/rebuild-variable-refs', null, { params: { projectId } })

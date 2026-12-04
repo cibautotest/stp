@@ -9,7 +9,8 @@ export const useConfigStore = defineStore('config', () => {
     apiKey: '',
     modelName: '',
     modelFamily: '',
-    browserMode: 'headless'
+    browserMode: 'headless',
+    codeScreenshotMode: 'ERROR'
   })
   const loading = ref(false)
 
@@ -23,7 +24,8 @@ export const useConfigStore = defineStore('config', () => {
           apiKey: (res as any).apiKey || '',
           modelName: (res as any).modelName || '',
           modelFamily: (res as any).modelFamily || '',
-          browserMode: (res as any).browserHeadless === false ? 'headful' : 'headless'
+          browserMode: (res as any).browserHeadless === false ? 'headful' : 'headless',
+          codeScreenshotMode: (res as any).codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR'
         }
       }
     } catch (error) {
@@ -40,7 +42,8 @@ export const useConfigStore = defineStore('config', () => {
         apiKey: config.apiKey,
         modelName: config.modelName,
         modelFamily: config.modelFamily,
-        browserHeadless: config.browserMode === 'headless'
+        browserHeadless: config.browserMode === 'headless',
+        codeScreenshotMode: config.codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR'
       })
       aiConfig.value = { ...config }
       return true
@@ -53,12 +56,14 @@ export const useConfigStore = defineStore('config', () => {
   const updateBrowserMode = async (mode: 'headless' | 'headful') => {
     try {
       const config = { ...aiConfig.value, browserMode: mode }
+      // aiConfig.apiKey 是后端脱敏占位（****xxxx），不能回传；留空=不修改，后端保留原 key
       await saveAIConfig({
         baseUrl: config.baseUrl,
-        apiKey: config.apiKey,
+        apiKey: '',
         modelName: config.modelName,
         modelFamily: config.modelFamily,
-        browserHeadless: mode === 'headless'
+        browserHeadless: mode === 'headless',
+        codeScreenshotMode: config.codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR'
       })
       aiConfig.value = { ...config, browserMode: mode }
       return true

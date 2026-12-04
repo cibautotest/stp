@@ -27,6 +27,8 @@
       </el-col>
     </el-row>
 
+    <ScheduledTaskBoard />
+
     <el-row :gutter="20" class="charts-row">
       <el-col :span="12">
         <div class="chart-card">
@@ -119,6 +121,7 @@ import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { Folder, Document, CircleCheck, CircleClose, QuestionFilled } from '@element-plus/icons-vue'
 import { BarChart, LineChart, SuccessRateChart } from '@/components/charts'
+import ScheduledTaskBoard from '@/components/ScheduledTaskBoard.vue'
 import { useProjectStore, useCaseStore } from '@/stores'
 import { formatDate } from '@/utils'
 

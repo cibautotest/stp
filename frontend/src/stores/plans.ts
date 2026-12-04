@@ -58,11 +58,12 @@ export const usePlanStore = defineStore('plan', () => {
 
   /**
    * 执行测试计划
+   * @param environmentId 本次执行所用环境（空 → 各用例项目的当前环境）
    * @returns batchId 或 null（执行失败时）
    */
-  async function runPlan(planId: string): Promise<PlanExecuteResult | null> {
+  async function runPlan(planId: string, environmentId?: string | null): Promise<PlanExecuteResult | null> {
     try {
-      const res = await executePlan(planId)
+      const res = await executePlan(planId, environmentId)
       if (res) {
         executingBatches.value[planId] = res.batchId
       }

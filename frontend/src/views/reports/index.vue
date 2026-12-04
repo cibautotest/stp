@@ -43,6 +43,9 @@
         <el-table-column prop="projectName" label="项目" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.projectName || row.projectId || '-' }}</template>
         </el-table-column>
+        <el-table-column label="环境" min-width="110" show-overflow-tooltip>
+          <template #default="{ row }">{{ environmentLabel(row) }}</template>
+        </el-table-column>
         <el-table-column prop="createdAt" label="创建时间" width="176" align="center">
           <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
         </el-table-column>
@@ -73,6 +76,9 @@
     </section>
 
     <el-drawer v-model="detailVisible" :title="selectedReport?.name || '报告详情'" size="92%" class="report-detail-drawer">
+      <div v-if="selectedReport?.environmentId" class="report-env">
+        环境：<el-tag size="small" :type="selectedReport.environmentName ? 'primary' : 'info'" effect="plain">{{ environmentLabel(selectedReport) }}</el-tag>
+      </div>
       <el-tabs v-model="activeTab" class="report-tabs">
         <el-tab-pane label="原生报告" name="native">
           <div v-if="nativeReportLoading" class="native-report-state">
@@ -599,6 +605,11 @@ const getStatusName = (s: string | undefined) => {
 
 const formatDateTime = (d: string | undefined) => d ? formatDate(d, 'YYYY-MM-DD HH:mm:ss') : '-'
 const formatTime = (d: string | undefined) => d ? formatDate(d, 'HH:mm:ss') : '-'
+/** 报告执行环境：未使用环境显示 -；环境已删除显示"（已删除）" */
+const environmentLabel = (row: { environmentId?: string | null; environmentName?: string | null }) => {
+  if (!row.environmentId && !row.environmentName) return '-'
+  return row.environmentName || '（已删除）'
+}
 const formatDuration = (ms: number | undefined) => {
   if (!ms && ms !== 0) return '-'
   const totalSec = Math.round(ms / 1000)
@@ -1341,6 +1352,7 @@ onBeforeUnmount(() => {
 .pagination-wrap { display: flex; justify-content: center; padding: 20px 0 4px; }
 
 :deep(.report-detail-drawer .el-drawer__body) { padding: 0 20px 20px; background: #f5f7fb; }
+.report-env { margin-bottom: 10px; font-size: 13px; color: #606266; }
 .report-tabs { height: 100%; }
 .native-report-frame { height: calc(100vh - 150px); background: #fff; border: 1px solid #e4e7ed; border-radius: 8px; overflow: hidden; }
 .native-report-frame iframe { width: 100%; height: 100%; border: 0; background: #fff; }

@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { TestCase } from '@/types'
-import { getCases, createCase, deleteCase, executeCase, createAndExecute, request, type ExecutionMode } from '@/api'
+import { getCases, createCase, deleteCase, executeCase, createAndExecute, request, type ExecutionMode, type ExecuteOptions } from '@/api'
 
 export type CaseStatus = 'all' | 'SUCCESS' | 'FAILED' | 'RUNNING' | 'PENDING'
 
@@ -58,6 +58,10 @@ export const useCaseStore = defineStore('cases', () => {
     description?: string
     nlp: string
     yamlFlow?: string
+    /** 参数定义 JSON 数组字符串 */
+    params?: string
+    /** 用例执行环境 ID（用例级，仅对该用例生效） */
+    environmentId?: string
     aiConfig?: any
   }) => {
     try {
@@ -86,14 +90,14 @@ export const useCaseStore = defineStore('cases', () => {
   }
 
   // 执行用例 - 调用 POST /cases/{id}/execute，返回 executionId
-  const runCase = async (id: string, customYaml?: string, headless?: boolean, executionMode: ExecutionMode = 'NLP') => {
+  const runCase = async (id: string, customYaml?: string, headless?: boolean, executionMode: ExecutionMode = 'NLP', options?: ExecuteOptions) => {
     try {
       const caseItem = cases.value.find(c => c.id === id)
       if (!caseItem) {
         console.error('用例不存在:', id)
         return null
       }
-      const res = await executeCase(id, customYaml, headless, executionMode)
+      const res = await executeCase(id, customYaml, headless, executionMode, options)
       // 返回 { caseId, executionId }
       return res
     } catch (error) {
@@ -104,7 +108,7 @@ export const useCaseStore = defineStore('cases', () => {
 
   // 异步执行用例：创建 → 轮询状态 → 回调更新后端
   const runCaseAsync = async (
-    data: { projectId: string; directoryId: string; loginMethodId?: string; name: string; description?: string; nlp: string; customYaml?: string; headless?: boolean; executionMode?: ExecutionMode },
+    data: { projectId: string; directoryId: string; loginMethodId?: string; name: string; description?: string; nlp: string; customYaml?: string; headless?: boolean; executionMode?: ExecutionMode; environmentId?: string | null },
     onStatusUpdate?: (status: string, reportUrl?: string, queuePosition?: number, errorDetail?: string) => void
   ): Promise<{ caseId: string; executionId: string | null; success: boolean; errorType?: string; errorDetail?: string } | null> => {
     try {

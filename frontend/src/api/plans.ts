@@ -86,7 +86,8 @@ export interface PlanExecuteResult {
 
 /**
  * 执行测试计划（串行执行所有用例）
+ * @param environmentId 本次执行所用环境（空 → 各用例项目的当前环境）
  */
-export function executePlan(planId: string) {
-  return request.post<PlanExecuteResult>(`/platform/plans/${planId}/execute`)
+export function executePlan(planId: string, environmentId?: string | null) {
+  return request.post<PlanExecuteResult>(`/platform/plans/${planId}/execute`, { environmentId: environmentId || undefined })
 }

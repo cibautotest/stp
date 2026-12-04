@@ -28,7 +28,7 @@
           <!-- 免登录：仅需网址 -->
           <div v-if="loginType === 'none'" class="form-item">
             <label class="form-label">目标网址 <span class="required">*</span></label>
-            <el-input v-model="noneUrl" placeholder="例如：https://www.example.com" />
+            <PlaceholderInput v-model="noneUrl" placeholder="例如：https://www.example.com（可用 ${baseUrl} 引用环境地址）" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
           </div>
 
           <div v-if="loginType && loginType !== 'none'" class="form-item login-role-item">
@@ -44,15 +44,15 @@
             <div v-if="selectedLoginMethodId === '__NEW__'" class="login-new-form">
               <div class="login-field-row">
                 <span class="login-field-label">登录网址</span>
-                <el-input v-model="newLogin.loginUrl" placeholder="例如：https://sso.example.com/login" class="login-field-input" />
+                <PlaceholderInput v-model="newLogin.loginUrl" placeholder="例如：https://sso.example.com/login" class="login-field-input" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
               </div>
               <div class="login-field-row">
                 <span class="login-field-label">账号</span>
-                <el-input v-model="newLogin.username" placeholder="登录账号" class="login-field-input" />
+                <PlaceholderInput v-model="newLogin.username" placeholder="登录账号（可用 ${name} 引用参数）" class="login-field-input" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
               </div>
               <div class="login-field-row">
                 <span class="login-field-label">密码</span>
-                <el-input v-model="newLogin.password" placeholder="登录密码" show-password class="login-field-input" />
+                <PlaceholderInput v-model="newLogin.password" placeholder="登录密码" show-password class="login-field-input" :resolution="resolution" :environment-name="environmentName" />
               </div>
               <div v-for="(step, si) in newLogin.extraSteps" :key="si" class="login-extra-step">
                 <div class="login-field-row">
@@ -103,17 +103,29 @@
             />
           </div>
 
+          <!-- 执行环境：用例自己的环境（仅对该用例生效），随用例保存；不选 = 不使用环境 -->
+          <div class="form-item">
+            <label class="form-label">执行环境</label>
+            <EnvironmentSelect v-model="caseEnvId" :project-id="currentProjectId" placeholder="不使用环境" />
+            <span class="env-tip">仅对本用例生效；脚本中的 ${xxx} 从所选环境取值，可在下拉末尾"环境配置"里新建</span>
+          </div>
+
           <!-- NLP指令输入 -->
           <div class="form-item">
             <label class="form-label">测试指令（NLP） <span class="required">*</span></label>
-            <el-input
+            <PlaceholderEditor
               v-model="nlpInstruction"
-              type="textarea"
-              :rows="4"
+              class="nlp-editor"
+              :min-rows="4"
               placeholder="登录后的步骤：输入xxx，点击xxx，验证xxx（登录步骤由上方登录方式自动处理，无需在此描述）"
+              :variables="variables"
+              :resolution="resolution"
+             
+              :environment-name="environmentName"
             />
           </div>
 
+          <!-- 用例参数：声明参数（默认值 / 说明），并展示脚本中占位符的来源 -->
           <!-- 按钮组 -->
           <div class="form-item">
             <label class="form-label">执行方式</label>
@@ -127,6 +139,15 @@
               <el-icon><VideoPlay /></el-icon>有头调试
               <template #dropdown><el-dropdown-menu><el-dropdown-item :command="false">有头调试</el-dropdown-item><el-dropdown-item :command="true">无头调试</el-dropdown-item></el-dropdown-menu></template>
             </el-dropdown>
+            <el-button @click="previewVisible = true">替换预览</el-button>
+            <el-tooltip :disabled="Boolean(caseEnvId)" content="请先选择执行环境" placement="top">
+              <span class="action-btn-wrap">
+                <el-button :disabled="!caseEnvId || !nlpInstruction.trim()" @click="openParameterize">
+                  <el-icon><MagicStick /></el-icon>
+                  AI 参数化
+                </el-button>
+              </span>
+            </el-tooltip>
             <el-button v-if="debugExecutionId" type="danger" :loading="stopping" @click="stopDebug">停止调试</el-button>
             <el-button type="primary" :disabled="!currentProjectId" @click="handleCreateCase">
               <el-icon><Document /></el-icon>
@@ -155,6 +176,10 @@
             v-model="yamlConfig"
             v-model:yaml-value="yamlContent"
             :case-name="caseName"
+            :variables="variables"
+            :placeholder-resolution="resolution"
+           
+            :environment-name="environmentName"
           />
         </div>
       </el-col>
@@ -166,8 +191,31 @@
       v-model:yaml="streamedScript"
       :reasoning="streamedReasoning"
       :generating="generatingScript"
+      :project-id="currentProjectId || null"
+      :environment-id="caseEnvId"
+      :variables="variables"
       @regenerate="generateScript"
       @confirm="confirmGeneratedScript"
+    />
+
+    <!-- 替换预览：由"替换预览"按钮打开，按当前环境解析结果展示占位符替换后的内容 -->
+    <el-dialog v-model="previewVisible" title="替换预览" width="760px" append-to-body>
+      <div class="preview-dialog">
+        <ResolvedPreview :text="noneUrl" :resolution="resolution" title="测试地址" />
+        <ResolvedPreview :text="nlpInstruction" :resolution="resolution" title="测试指令（NLP）" />
+        <ResolvedPreview :text="yamlContent" :resolution="resolution" title="YAML 脚本" />
+        <el-empty v-if="!previewHasPlaceholder" description="当前内容没有占位符（如 ${name}），无需替换" :image-size="60" />
+      </div>
+    </el-dialog>
+
+    <!-- AI 参数化：把描述里写死的数据换成 ${环境变量}，确认后同时写回 NLP 与 YAML 编辑器 -->
+    <ParameterizeDialog
+      v-model="parameterizeVisible"
+      :project-id="currentProjectId || null"
+      :environment-id="caseEnvId"
+      :nlp="nlpInstruction"
+      :yaml="yamlContent"
+      @apply="onParameterizeApply"
     />
   </div>
 </template>
@@ -177,8 +225,13 @@ import { ref, onMounted, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ChatLineSquare, MagicStick, VideoPlay, Document } from '@element-plus/icons-vue'
 import { YamlEditor } from '@/components/yaml'
-import { AiScriptGeneratorDialog, ExecutionTerminal } from '@/components/common'
+import { AiScriptGeneratorDialog, ExecutionTerminal, PlaceholderInput, ResolvedPreview, ParameterizeDialog } from '@/components/common'
+import { PlaceholderEditor } from '@/components/code'
+import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
+import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
+import { placeholderNames as placeholderNamesOf } from '@/utils/placeholder'
 import { useProjectStore, useCaseStore, useConfigStore } from '@/stores'
+import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
 import { nlpToActions, debugExecute, cancelDebugExecute, getCaseDirectories, streamNlpToYaml, getLoginMethods, createLoginMethod, type CaseDirectory, type LoginMethod, type LoginMethodType } from '@/api/cases'
 import yamlLib from 'js-yaml'
 import { request } from '@/api'
@@ -336,6 +389,42 @@ const executionLogs = ref<LogEntry[]>([])
 const executionStatus = ref<'idle' | 'running' | 'success' | 'failed'>('idle')
 
 const currentProjectId = computed(() => projectStore.currentProject?.id || '')
+
+// ── 用例参数与占位符解析 ──
+/** 用例自己的执行环境（随用例保存到 test_cases.environment_id）；null = 不使用环境 */
+const caseEnvId = ref<string | null>(null)
+/** 参与占位符扫描的文本：NLP、YAML（原始 + 表单）、目标网址、内联新建登录方式的字段 */
+const placeholderTexts = computed(() => [
+  nlpInstruction.value, yamlContent.value, JSON.stringify(yamlConfig.value), noneUrl.value,
+  newLogin.value.loginUrl, newLogin.value.username, newLogin.value.password,
+])
+const placeholderNames = computed(() => placeholderNamesOf(placeholderTexts.value))
+const { resolution, environmentName } = usePlaceholderResolution(
+  currentProjectId,
+  placeholderTexts,
+  computed(() => caseEnvId.value),
+)
+
+/** 变量树：提前加载当前项目的环境，按表单里选的执行环境算出（供补全与状态判定） */
+const { variables } = usePlaceholderSuggestions(currentProjectId, caseEnvId)
+
+/** 替换预览弹窗（"替换预览"按钮打开）：测试地址 / 测试指令 / YAML 中任一含占位符时才显示预览块 */
+const previewVisible = ref(false)
+/** AI 参数化弹窗：候选计算在后端；应用后同时写回 NLP 与 YAML 编辑器（表单模式经 loadFromYaml 重建） */
+const parameterizeVisible = ref(false)
+const openParameterize = () => {
+  if (!nlpInstruction.value.trim()) return
+  yamlEditorRef.value?.syncFormToYaml()
+  parameterizeVisible.value = true
+}
+const onParameterizeApply = ({ nlp, yaml }: { nlp: string; yaml: string | null; yamlReplaced: number }) => {
+  nlpInstruction.value = nlp
+  if (yaml !== null) {
+    yamlContent.value = yaml
+    yamlEditorRef.value?.loadFromYaml(yaml)
+  }
+}
+const previewHasPlaceholder = computed(() => placeholderNamesOf([noneUrl.value, nlpInstruction.value, yamlContent.value]).length > 0)
 
 const cleanNlp = (nlp: string): string => {
   return nlp.replace(/\s*\|\s*YAML已更新[：:].*$/g, '').trim()
@@ -503,7 +592,7 @@ watch(currentProjectId, async id => {
   await loadLoginMethods(id)
 }, { immediate: true })
 
-const handleClear = () => { caseName.value = ''; caseDescription.value = ''; nlpInstruction.value = ''; directoryId.value = ''; yamlEditorRef.value?.reset() }
+const handleClear = () => { caseName.value = ''; caseDescription.value = ''; nlpInstruction.value = ''; directoryId.value = ''; caseEnvId.value = null; yamlEditorRef.value?.reset() }
 
 const addLog = (message: string, type: LogEntry['type'] = 'info') => {
   const now = new Date()
@@ -533,7 +622,9 @@ const handleDebug = async (headless: boolean) => {
       nlp: mergeNlpForGeneration(nlpInstruction.value),
       yamlScript: yaml,
       executionMode: executionMode.value,
-      headless
+      headless,
+      // 环境 = 表单里给用例选的环境（空则不使用环境，占位符无值）
+      environmentId: caseEnvId.value,
     })
     debugExecutionId.value = result.executionId
     addLog(`调试任务已提交，任务 ID: ${result.executionId}`, 'info')
@@ -590,6 +681,7 @@ const handleCreateCase = async () => {
   if (!caseName.value.trim()) { ElMessage.warning('请输入用例名称'); return }
   if (!nlpInstruction.value.trim()) { ElMessage.warning('请输入测试指令（NLP）'); return }
   if (!directoryId.value) { ElMessage.warning('请选择所属目录'); return }
+
   const loginMethodId = await ensureLoginMethodId()
   if (loginMethodId === null) return
   yamlEditorRef.value?.syncFormToYaml()
@@ -603,7 +695,10 @@ const handleCreateCase = async () => {
       description: caseDescription.value.trim() || undefined,
       nlp: nlpInstruction.value.trim(),
       // 免登录：把用户填写的目标网址写入 web.url（否则执行已有用例时打开的是模板默认的 baidu）
-      yamlFlow: loginType.value === 'none' ? injectUrlToYaml(yaml, noneUrl.value) : yaml
+      yamlFlow: loginType.value === 'none' ? injectUrlToYaml(yaml, noneUrl.value) : yaml,
+      // 用例自己的执行环境（空 = 不使用环境）
+      environmentId: caseEnvId.value || undefined,
+
     })
     if (!created) throw new Error('创建测试用例失败')
     ElMessage.success('测试用例创建成功')
@@ -642,7 +737,8 @@ const handleExecuteAndSave = async () => {
         // 非免登录时剔除 YAML 中的登录 task（登录由登录方式独立缓存执行）；免登录时注入目标网址到 web.url
         customYaml: loginMethodId ? stripLoginTask(yamlContent.value) : injectUrlToYaml(yamlContent.value, noneUrl.value),
         executionMode: executionMode.value,
-        headless: configStore.aiConfig.browserMode === 'headless'
+        headless: configStore.aiConfig.browserMode === 'headless',
+        environmentId: caseEnvId.value || undefined,
       },
       (status, reportUrl, queuePosition, errorDetail) => {
         if (status === 'queued') {
@@ -743,6 +839,9 @@ const handleExecuteAndSave = async () => {
     }
     .project-selector { display: flex; gap: 12px; .project-select { flex: 1; } }
     .action-buttons { display: flex; gap: 12px; flex-wrap: wrap; }
+    .action-btn-wrap { display: inline-flex; }
+
+    .preview-dialog { display: flex; flex-direction: column; gap: 12px; }
     .login-role-item {
       .cache-tag {
         float: right; font-size: 12px; padding: 1px 8px; border-radius: 8px;
@@ -771,8 +870,10 @@ const handleExecuteAndSave = async () => {
   }
   .terminal-section { margin-top: 20px; }
   .editor-panel {
-    background: #fff; border-radius: 12px; padding: 24px;
-    box-shadow: 0 2px 16px rgba(0,0,0,0.06);
+  background: #fff; border-radius: 12px; padding: 24px;
+  box-shadow: 0 2px 16px rgba(0,0,0,0.06);
   }
-}
+  .nlp-editor { font-size: 15px; }
+  .env-tip { color: #94a3b8; font-size: 12px; margin-top: 4px; }
+  }
 </style>
