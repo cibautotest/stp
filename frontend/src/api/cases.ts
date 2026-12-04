@@ -43,6 +43,13 @@ export const createCase = (data: {
   description?: string
   nlp: string
   yamlFlow?: string
+  /** 用例自己的执行环境 */
+  environmentId?: string
+  /** 目标网址（不用登录时必填；执行时优先于 YAML 的 web.url） */
+  url?: string
+  executionMode?: 'NLP' | 'YAML' | 'CODE'
+  /** 请求侧标记：nlp 已由统一 NLP 优化服务产出，创建时不再二次标准化 */
+  nlpOptimized?: boolean
 
   aiConfig?: any
 }) => {

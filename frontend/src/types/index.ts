@@ -21,6 +21,8 @@ export interface Environment {
   baseUrl?: string
   /** 环境变量：嵌套 JSON 对象字符串（叶子保留原类型，按路径引用） */
   variables?: string
+  /** 环境默认登录账户（login_methods.id）：未单独指定账户的用例执行时用它登录 */
+  defaultLoginMethodId?: string | null
   createdAt?: string
   updatedAt?: string
 }

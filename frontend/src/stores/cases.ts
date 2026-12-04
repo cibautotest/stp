@@ -63,6 +63,11 @@ export const useCaseStore = defineStore('cases', () => {
     params?: string
     /** 用例执行环境 ID（用例级，仅对该用例生效） */
     environmentId?: string
+    /** 目标网址（不用登录时必填） */
+    url?: string
+    executionMode?: 'NLP' | 'YAML' | 'CODE'
+    /** nlp 已由统一 NLP 优化服务产出，创建时不再二次标准化 */
+    nlpOptimized?: boolean
     aiConfig?: any
   }) => {
     try {

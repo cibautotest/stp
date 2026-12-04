@@ -124,7 +124,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -179,10 +179,13 @@ const toggleCollapse = () => {
   }
 }
 const changeProject = (id: string) => projectStore.selectProject(projectStore.projects.find(p => p.id === id) || null)
+// 项目列表：App.vue 首屏可能在登录态恢复前就挂载布局（直接刷新页面时），所以不能只在 onMounted 里按当时的登录态加载一次；
+// 这里在登录态就绪后再拉取，列表已有数据时不重复请求
+watch(() => authStore.isAuthenticated, (authenticated) => {
+  if (authenticated && !projectStore.projects.length) projectStore.fetchProjects()
+}, { immediate: true })
+
 onMounted(() => {
-  if (authStore.isAuthenticated) {
-    projectStore.fetchProjects()
-  }
   if (typeof window !== 'undefined' && window.matchMedia) {
     const mql = window.matchMedia(NARROW_SCREEN_QUERY)
     narrowScreenListener = (event: MediaQueryListEvent) => { narrowScreen.value = event.matches }
