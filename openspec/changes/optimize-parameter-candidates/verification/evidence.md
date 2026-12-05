@@ -34,3 +34,33 @@ PASS D5 应用后写回测试描述 | "打开 ${baseUrl}/order?no=1001\n在客�
 - `state-07-optimize-result.png`：推测参数已替换、暖色高亮、"待确认"标记与说明
 - `state-08-pick-dropdown.png`：候选下拉（当前 / 模型判断 / 规则推荐 + 自定义输入）
 - `state-09-after-custom.png`：换成自定义变量后的气泡
+
+## 补充：模型服务调用失败的提示带原因（2026-12-05）
+
+用户反馈：在「参数配置」改了模型后，点"AI 优化"返回 500。
+
+定位：平台返回的是 503，真正的 500 来自模型服务。用保存的配置直接调用 DashScope（密钥未输出）：
+
+```
+model=qwen3.8-omni-flash-realtime
+current (saved config): HTTP 500 {"code":"internal_error","type":"internal_error",...}
+current + modalities text: HTTP 500 internal_error
+current + stream: HTTP 200 + 事件流里夹着 invalid_value / internal_error
+qwen-plus (same key): HTTP 403 AllocationQuota.FreeTierOnly（免费额度已用完）
+qwen3.8-omni-flash (same key): HTTP 403 AllocationQuota.FreeTierOnly
+qwen-vl-plus (same key): HTTP 404 model_not_found
+```
+
+结论：`-realtime` 是实时对话模型，不能通过 `/chat/completions` 调用；换成对话模型后同一个 Key 还会遇到免费额度用完。
+
+改动（`ParameterizationAiClient`）：失败提示由 `AI request failed: HTTP 500` 改为"模型服务调用失败：模型 …，HTTP …（上游错误码）：上游消息。排查方向；请到「参数配置」检查 …"，按状态码和错误码给出方向（额度 / API Key / 模型名称 / 模型不支持对话接口）。未配置模型时的提示也改为中文并指向「参数配置」。
+
+单测（红 → 绿）：`ParameterizationAiClientErrorTest` 6 例，实现前编译失败（`找不到符号 describeUpstreamError`）。后端全量 244 例 0 失败。
+
+浏览器实测（真实 Chrome + 真实后端 + 用户当前的模型配置，`screenshots/optimize-error.jpg`）：
+
+```
+PASS B1 AI 优化失败提示包含模型名 | AI 优化失败: 模型服务调用失败：模型 qwen3.8-omni-flash-realtime，HTTP 500（internal_error）：An internal error has occured…。模型服务内部错误，常见原因是该模型不支持对话接口（例如 realtime 模型）；请到「参数配置」检查 Base URL、模型名称和 API Key
+PASS B1 提示包含 HTTP 状态与上游错误码
+PASS B1 提示指出排查方向
+```
