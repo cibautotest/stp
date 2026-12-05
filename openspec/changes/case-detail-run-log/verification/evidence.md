@@ -132,3 +132,27 @@ GET /api/platform/cases/2128864797369794561 →
 | 登录账户 `p5auto` / `p5cas` | `DELETE /api/platform/login-methods/{id}` | 204 |
 
 清理后复核：登录账户 0 个，环境仅 `sit`（默认账户为空），名称以"P5"开头的用例 0 条。
+
+## 补充：用例管理页不再常驻"等待执行"日志条（2026-12-05）
+
+用户反馈：一进用例管理页，底部就有一条"等待执行"的黑色日志条（`screenshots/cases-noidle.jpg` 为修复后的初始状态）。
+
+改动：
+- 日志条只在本次页面里跑过有头调试之后才渲染（`runStatus !== 'idle'`）
+- `ExecutionTerminal` 新增 `closable` 属性与 `close` 事件；`useExecutionRunLog` 新增 `clear()`
+- 用例管理页关闭日志条时调用 `clearRunLog()`；详情页的运行日志面板不变
+
+单测（红 → 绿）：`frontend/src/composables/useExecutionRunLog.test.ts` 2 例，实现前报 `run.clear is not a function`。
+
+浏览器实测（真实 Chrome + 真实后端，`logs` 已清理，脚本未归档）：
+
+```
+PASS A1 用例管理页初始没有"等待执行"条
+EXEC_REQ /api/platform/execute/cases/2128679488178868225
+TERMINAL_SHOWN text=运行日志（有头调试）
+PASS C1 关闭后日志条消失
+```
+
+截图：`cases-runlog-shown.jpg`（有头调试后出现，带关闭按钮）、`cases-runlog-closed.jpg`（关闭后）。
+
+检查：`vue-tsc --noEmit` 通过；`read_lints` 三个文件 0 条；前端全量单测 14 文件 186 例通过。

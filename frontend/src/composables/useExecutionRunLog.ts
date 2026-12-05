@@ -54,6 +54,16 @@ export function useExecutionRunLog() {
     status.value = result
   }
 
+  /** 关闭日志条：断开进度流、清空日志、回到 idle（之后不再显示"等待执行"） */
+  const clear = () => {
+    stop()
+    logs.value = []
+    live.value = false
+    streamEnded.value = false
+    concluded.value = false
+    status.value = 'idle'
+  }
+
   /**
    * 订阅进度流，直到引擎给出终态、连接关闭或被 stop 打断。
    * 这是一路旁路信息，任何异常都在内部消化，不向调用方抛出。
@@ -107,5 +117,5 @@ export function useExecutionRunLog() {
     onScopeDispose(stop)
   }
 
-  return { logs, status, live, streamEnded, add, start, finish, follow, stop }
+  return { logs, status, live, streamEnded, add, start, finish, clear, follow, stop }
 }

@@ -10,6 +10,9 @@
           <VideoPause v-else />
         </el-icon>
         <span class="status-text">{{ statusText }}</span>
+        <el-button v-if="closable" class="close-btn" text size="small" title="关闭日志" @click.stop="emit('close')">
+          <el-icon><Close /></el-icon>
+        </el-button>
         <el-icon class="expand-icon"><ArrowDown /></el-icon>
       </div>
     </div>
@@ -26,6 +29,10 @@
           <el-button size="small" text @click="toggleCollapse">
             <el-icon><ArrowUp /></el-icon>
             收起
+          </el-button>
+          <el-button v-if="closable" size="small" text @click="emit('close')">
+            <el-icon><Close /></el-icon>
+            关闭
           </el-button>
         </div>
       </div>
@@ -59,8 +66,11 @@ import {
   CircleClose,
   VideoPause,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  Close
 } from '@element-plus/icons-vue'
+
+const emit = defineEmits<{ (e: 'close'): void }>()
 
 interface LogEntry {
   time: string
@@ -75,11 +85,14 @@ const props = withDefaults(
     logs?: LogEntry[]
     status?: 'idle' | 'running' | 'success' | 'failed'
     title?: string
+    /** 显示关闭按钮；点击后由调用方决定是否隐藏（emit close） */
+    closable?: boolean
   }>(),
   {
     logs: () => [],
     status: 'idle',
-    title: '执行日志'
+    title: '执行日志',
+    closable: false
   }
 )
 
@@ -189,6 +202,16 @@ watch(() => props.logs.length, async () => {
       color: #d4d4d4;
       font-size: 13px;
       flex: 1;
+    }
+
+    .close-btn {
+      color: #808080;
+      padding: 2px;
+
+      &:hover {
+        color: #d4d4d4;
+        background: #3a3a3a;
+      }
     }
 
     .expand-icon {
