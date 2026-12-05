@@ -52,6 +52,10 @@ public class YamlGeneratorService {
             "2. 下载文件：- downloadFile: 下载按钮或链接描述\n    file: 保存文件名（可省略，默认用服务器文件名）\n" +
             "3. 断言文件：- assertFile: 文件名（下载目录内）或完整路径\n    contains: 需要包含的文本（可选）\n    titleContains: 文件名需要包含的片段（可选）\n" +
             "4. 上传/下载/断言文件步骤必须放在 flow 中与其他步骤并列，保持执行顺序（先点击下载再断言）。\n" +
+            "表单批量填写步骤（自定义，非标准 ai 动作）：\n" +
+            "1. 形如「批量填写：输入[姓名]=张三；选择[用户类型]=企业用户；勾选[协议]；取消勾选[通知]；单选[性别]=男」的步骤，原样转换为一个 formFill 动作：" +
+            "- formFill: [{ type: input, field: 姓名, value: 张三 }, { type: select, field: 用户类型, value: 企业用户 }, { type: check, field: 协议 }, { type: uncheck, field: 通知 }, { type: radio, field: 性别, value: 男 }]。字段名与取值照抄步骤描述，不得拆成多个 aiInput，也不得虚构字段。\n" +
+            "2. 只有步骤本身是「批量填写：…」格式时才生成 formFill；其它普通输入 / 点击步骤仍用 aiInput / aiTap 等动作。\n" +
             "任务拆分规则（重要）：\n" +
             "1. 若输入内容包含登录步骤（打开登录页、输入登录名/账号、输入密码、验证码处理、点击登录按钮），必须将这些步骤放在一个 name 为「登录」的独立 task 中。\n" +
             "2. 登录之后的业务步骤放在后续 task 中（一个或多个）。\n" +
