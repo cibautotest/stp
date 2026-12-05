@@ -95,17 +95,17 @@ const copyContent = async () => {
   align-items: baseline;
   gap: 10px;
 
-  .title { font-size: 14.5px; font-weight: 600; color: #0f172a; }
+  .title { font-size: 14.5px; font-weight: 600; color: var(--color-text-primary); }
 
   .meta {
     font-family: Consolas, 'Courier New', monospace;
     font-size: 11px;
-    color: #94a3b8;
+    color: var(--color-text-secondary);
   }
 }
 
 .skeleton { padding: 6px 0; }
-.cache-empty { padding: 24px 0; text-align: center; color: #909399; font-size: 13px; }
+.cache-empty { padding: 24px 0; text-align: center; color: var(--color-text-secondary); font-size: 13px; }
 .cache-group { margin-bottom: 12px; }
 .cache-group-title {
   display: flex;
@@ -114,8 +114,8 @@ const copyContent = async () => {
   margin-bottom: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: #475569;
-  .cache-key { font-weight: 400; color: #94a3b8; }
+  color: var(--color-text-regular);
+  .cache-key { font-weight: 400; color: var(--color-text-secondary); }
 }
 
 .cache-body {
@@ -123,8 +123,8 @@ const copyContent = async () => {
   padding: 14px 16px;
   max-height: 56vh;
   overflow: auto;
-  background: #0d1117;
-  color: #c9d6e4;
+  background: var(--code-bg);
+  color: var(--code-text);
   border-radius: 7px;
   font-family: Consolas, 'Courier New', monospace;
   font-size: 11.5px;

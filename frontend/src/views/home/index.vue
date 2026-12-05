@@ -1,5 +1,32 @@
 <template>
   <div class="home-view">
+    <!-- AI 优化采纳率：衡量 AI 优化结果被原样保留的程度，放在首屏最上面 -->
+    <section class="adopt-banner" aria-label="AI 优化采纳率">
+      <div class="adopt-main">
+        <div class="adopt-label">
+          AI 优化采纳率
+          <el-tooltip placement="bottom" :width="300" content="已应用的优化结果里，原样保留（未修改、未删除）的 AI 步骤占 AI 产出步骤的比例。统计近 30 天全部用户的优化。">
+            <el-icon class="adopt-help"><Help /></el-icon>
+          </el-tooltip>
+        </div>
+        <div class="adopt-value" :class="{ 'is-empty': adoption?.stepAdoptionRate == null }">{{ pct(adoption?.stepAdoptionRate) }}</div>
+        <div class="adopt-sub">
+          近 {{ adoption?.windowDays || 30 }} 天 · 优化 {{ adoption?.optimizeCount ?? 0 }} 次 · 应用 {{ adoption?.appliedCount ?? 0 }} 次<span v-if="adoption?.applyRate != null">（应用率 {{ pct(adoption.applyRate) }}）</span>
+        </div>
+      </div>
+      <div class="adopt-metrics">
+        <div class="adopt-metric"><span class="num">{{ adoption?.aiStepCount ?? 0 }}</span><span class="lbl">AI 产出步骤</span></div>
+        <div class="adopt-metric"><span class="num">{{ adoption?.adoptedStepCount ?? 0 }}</span><span class="lbl">原样采纳步骤</span></div>
+        <div class="adopt-metric"><span class="num">{{ todayOptimizeCount }}</span><span class="lbl">今日优化</span></div>
+      </div>
+      <div class="adopt-days">
+        <div v-for="d in adoption?.daily ?? []" :key="d.date" class="adopt-day" :title="`${d.date} 采纳率 ${pct(d.stepAdoptionRate)} · 优化 ${d.optimizeCount} 次`">
+          <div class="adopt-bar"><div class="adopt-fill" :class="{ 'is-none': d.stepAdoptionRate == null }" :style="{ height: d.stepAdoptionRate == null ? '4px' : `${d.stepAdoptionRate}%` }" /></div>
+          <span class="adopt-day-label">{{ d.date.slice(5) }}</span>
+        </div>
+      </div>
+    </section>
+
     <div class="stats-grid">
       <div class="stat-card">
         <div class="stat-icon projects"><el-icon><Folder /></el-icon></div>
@@ -55,7 +82,7 @@
                 <p style="margin:2px 0;"><el-tag type="success" size="small">绿色</el-tag>&nbsp; ≥ 设置的阈值，达标</p>
                 <p style="margin:2px 0;"><el-tag type="danger" size="small">红色</el-tag>&nbsp; &lt; 设置的阈值，需关注</p>
                 <p style="margin:2px 0;"><el-tag type="warning" size="small">黄色</el-tag>&nbsp; 未设置阈值</p>
-                <p style="margin:8px 0 0;color:#909399;font-size:12px;">前往【用例管理】→【设置告警】配置</p>
+                <p style="margin:8px 0 0;color:var(--color-text-secondary);font-size:12px;">前往【用例管理】→【设置告警】配置</p>
               </div>
             </el-popover>
           </div>
@@ -102,6 +129,7 @@ import { ElMessageBox } from 'element-plus'
 import { Folder, Document, CircleCheck, CircleClose, Help } from '@element-plus/icons-vue'
 import { BarChart, LineChart, SuccessRateChart } from '@/components/charts'
 import ScheduledTaskBoard from '@/components/ScheduledTaskBoard.vue'
+import { getOptimizeStats, type NlpOptimizeStats } from '@/api/nlp'
 import { useProjectStore, useCaseStore } from '@/stores'
 import { formatDate } from '@/utils'
 
@@ -133,6 +161,15 @@ const stats = computed(() => {
   const c = caseStore.cases
   return { totalProjects: projectStore.projects.length, totalCases: c.length, successCount: c.filter(x => x.status === 'SUCCESS').length, failedCount: c.filter(x => x.status === 'FAILED').length }
 })
+
+// ── AI 优化采纳率：后端统计（步骤级），拿不到数据时显示 "--" 不影响看板其它部分 ──
+const ADOPT_WINDOW_DAYS = 30
+const adoption = ref<NlpOptimizeStats | null>(null)
+const loadAdoption = async () => {
+  try { adoption.value = await getOptimizeStats(ADOPT_WINDOW_DAYS) } catch { adoption.value = null }
+}
+const pct = (v: number | null | undefined) => (v == null ? '--' : `${v.toFixed(1)}%`)
+const todayOptimizeCount = computed(() => adoption.value?.daily.slice(-1)[0]?.optimizeCount ?? 0)
 
 const executionStats = computed(() => projectStore.projects.map(p => {
   const pc = pcasesByProjectId(p.id)
@@ -247,8 +284,8 @@ const checkHomeAlerts = () => {
       ElMessageBox({
         title: '成功率告警',
         message:
-          `<div>${alerts.map(a => `<p style="margin:8px 0;color:#e6a23c;">⚠️ ${a}</p>`).join('')}</div>
-           <p style="margin-top:12px;color:#909399;font-size:12px;">如需修改阈值，请前往【用例管理】→【设置告警】</p>`,
+          `<div>${alerts.map(a => `<p style="margin:8px 0;color:var(--color-warning);">⚠️ ${a}</p>`).join('')}</div>
+           <p style="margin-top:12px;color:var(--color-text-secondary);font-size:12px;">如需修改阈值，请前往【用例管理】→【设置告警】</p>`,
         dangerouslyUseHTMLString: true,
         type: 'warning',
         showCancelButton: true,
@@ -266,10 +303,78 @@ const checkHomeAlerts = () => {
   } catch {}
 }
 
-onMounted(async () => { await fetchData(); checkHomeAlerts() })
+onMounted(async () => { await fetchData(); checkHomeAlerts(); void loadAdoption() })
 </script>
 
 <style lang="scss" scoped>
+.adopt-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 28px;
+  margin-bottom: 16px;
+  padding: 18px 24px;
+  border: 1px solid var(--color-border-light);
+  border-left: 4px solid var(--el-color-primary);
+  border-radius: var(--border-radius-base);
+  background: var(--color-bg-card);
+
+  .adopt-main { min-width: 260px; }
+  .adopt-label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-text-primary);
+    .adopt-help { font-size: 14px; color: var(--color-text-secondary); cursor: help; }
+  }
+  .adopt-value {
+    font-size: 40px;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--el-color-primary);
+    &.is-empty { color: var(--color-text-placeholder); }
+  }
+  .adopt-sub { margin-top: 2px; font-size: 12px; color: var(--color-text-secondary); }
+
+  .adopt-metrics {
+    display: flex;
+    gap: 32px;
+    padding-left: 28px;
+    border-left: 1px solid var(--color-border-lighter);
+  }
+  .adopt-metric {
+    display: flex;
+    flex-direction: column;
+    .num { font-size: 22px; font-weight: 600; line-height: 1.3; color: var(--color-text-primary); }
+    .lbl { font-size: 12px; color: var(--color-text-secondary); }
+  }
+
+  .adopt-days {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .adopt-day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    .adopt-bar {
+      width: 22px;
+      height: 44px;
+      display: flex;
+      align-items: flex-end;
+      border-radius: 4px;
+      background: var(--el-fill-color);
+      overflow: hidden;
+    }
+    .adopt-fill { width: 100%; border-radius: 4px; background: var(--el-color-primary); &.is-none { background: var(--el-color-primary-light-7); } }
+    .adopt-day-label { font-size: 11px; color: var(--color-text-secondary); }
+  }
+}
 // 卡片统一为 1px 边框、无阴影；网格用 minmax(0, 1fr) 保证窄屏下不撑破容器
 .home-view {
   display: flex;

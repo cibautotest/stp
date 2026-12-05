@@ -5,6 +5,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import * as echarts from 'echarts'
+import { chartColors } from '@/utils/designTokens'
 
 interface DataItem {
   name: string
@@ -70,7 +71,7 @@ const initChart = () => {
         stack: 'total',
         data: props.data.map((d) => d.success),
         itemStyle: {
-          color: '#67c23a'
+          color: chartColors.success()
         }
       },
       {
@@ -79,7 +80,7 @@ const initChart = () => {
         stack: 'total',
         data: props.data.map((d) => d.failed),
         itemStyle: {
-          color: '#f56c6c'
+          color: chartColors.danger()
         }
       }
     ]

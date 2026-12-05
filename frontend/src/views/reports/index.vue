@@ -1428,8 +1428,8 @@ $monospace: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation M
   margin: 0;
   padding: 12px;
   border-radius: var(--border-radius-base);
-  background: #111827;
-  color: #dbeafe;
+  background: var(--code-bg);
+  color: var(--code-text);
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1500,7 +1500,7 @@ $monospace: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation M
 :deep(.block-title em) { color: var(--el-color-warning); font-style: normal; font-weight: 500; }
 :deep(.block-viewer pre) {
   margin: 0; min-height: 92px; max-height: 260px; overflow: auto; padding: 12px; border-radius: var(--border-radius-base);
-  background: #111827; color: #dbeafe; font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word;
+  background: var(--code-bg); color: var(--code-text); font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word;
 }
 
 // 抽屉宽度是视口的百分比，窄屏判断以抽屉自身宽度为准（容器查询），而不是整个视口

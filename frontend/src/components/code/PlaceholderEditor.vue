@@ -202,14 +202,14 @@ defineExpose({ focus: () => view?.focus(), getText: () => view?.state.doc.toStri
 .placeholder-editor {
   position: relative;
   width: 100%;
-  border: 1px solid #dcdfe6;
+  border: 1px solid var(--color-border-base);
   border-radius: 4px;
-  background: #fff;
+  background: var(--color-bg-card);
   font-size: 13px;
-  transition: border-color 0.2s;
-  &:hover { border-color: #c0c4cc; }
+  transition: border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
+  &:hover { border-color: var(--color-border-base); }
   &:focus-within { border-color: var(--el-color-primary); }
-  &.is-disabled { background: #f5f7fa; border-color: #e4e7ed; }
+  &.is-disabled { background: var(--color-bg-page); border-color: var(--color-border-base); }
   :deep(.cm-editor) { height: 100%; min-height: inherit; }
   :deep(.cm-scroller) {
     font-family: inherit;
@@ -220,18 +220,18 @@ defineExpose({ focus: () => view?.focus(), getText: () => view?.state.doc.toStri
   }
   :deep(.cm-content) { min-height: inherit; }
   :deep(.cm-line) { padding: 0; }
-  :deep(.cm-placeholder) { color: #a8abb2; }
+  :deep(.cm-placeholder) { color: var(--color-text-placeholder); }
 }
 .pe-popover {
   position: fixed;
   z-index: 9999;
   width: max-content;
   max-width: min(420px, calc(100vw - 16px));
-  background: #fff;
-  border: 1px solid #e4e7ed;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-base);
   border-radius: 6px;
   padding: 10px 12px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-dark);
   max-height: 70vh;
   overflow: auto;
 }

@@ -94,9 +94,9 @@ export function placeholderExtension(options: PlaceholderExtensionOptions): Exte
       textDecoration: 'underline',
       textDecorationStyle: 'dotted',
     },
-    '.cm-placeholder-token.is-ok': { backgroundColor: 'rgba(64, 158, 255, 0.18)' },
-    '.cm-placeholder-token.is-unresolved': { backgroundColor: 'rgba(230, 162, 60, 0.22)' },
-    '.cm-placeholder-token.is-invalid': { backgroundColor: 'rgba(245, 108, 108, 0.24)' },
+    '.cm-placeholder-token.is-ok': { backgroundColor: 'color-mix(in srgb, var(--color-primary) 18%, transparent)' },
+    '.cm-placeholder-token.is-unresolved': { backgroundColor: 'color-mix(in srgb, var(--color-warning) 22%, transparent)' },
+    '.cm-placeholder-token.is-invalid': { backgroundColor: 'color-mix(in srgb, var(--color-danger) 24%, transparent)' },
     '.cm-placeholder-token:hover': { filter: 'brightness(0.95)' },
   })
 

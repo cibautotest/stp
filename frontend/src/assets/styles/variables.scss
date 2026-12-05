@@ -13,6 +13,10 @@ $success: #2e9e6e;
 $warning: #d9852b;
 $danger:  #d64545;
 $info:    #646a7b;
+// 分类色：动作类型 / 变量类型等需要与状态色区分开的场景（YAML 步骤类型、标签）
+$violet:  #7c3aed;
+$orange:  #ea580c;
+$cyan:    #0891b2;
 
 $text-primary:     #252930;
 $text-regular:     #4a5060;
@@ -30,6 +34,28 @@ $border-extra-light: #f2f4f8;
 $bg-page:  #f5f6f8;
 $bg-card:  #ffffff;
 $bg-hover: #f2f3f7;
+
+// 代码区主题：脚本面板、执行终端、YAML 源码框、缓存查看、AI 推理代码块共用这一套深色
+$code-bg:            #0d1117;
+$code-bg-elev:       #161b22;   // 标题栏、工具条（比画布略亮一层）
+$code-bg-hover:      #1a222c;   // 悬停行、胶囊底
+$code-border:        #21262d;
+$code-border-strong: #30363d;
+$code-text:          #c9d6e4;
+$code-text-secondary: #8b97a8;
+$code-text-muted:    #5d6b7d;
+$code-success:       #3fb950;
+$code-warning:       #d29922;
+$code-danger:        #ff7b72;
+// 代码高亮的语法色（深色代码区专用）
+$code-syn-keyword:   #c678dd;
+$code-syn-variable:  #e06c75;
+$code-syn-function:  #61afef;
+$code-syn-constant:  #d19a66;
+$code-syn-type:      #e5c07b;
+$code-syn-operator:  #56b6c2;
+$code-syn-comment:   #7d8799;
+$code-syn-string:    #98c379;
 
 $font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
 
@@ -57,6 +83,10 @@ $radius-large: 12px;
   --color-warning: #{$warning};
   --color-danger: #{$danger};
   --color-info: #{$info};
+  // 分类色
+  --color-violet: #{$violet};
+  --color-orange: #{$orange};
+  --color-cyan: #{$cyan};
 
   // 文字色
   --color-text-primary: #{$text-primary};
@@ -78,6 +108,41 @@ $radius-large: 12px;
   --color-bg-card: #{$bg-card};
   --color-bg-hover: #{$bg-hover};
 
+  // 状态色 / 分类色的四级衍生：浅底（标签、提示条）→ 浅底悬停 → 浅底上的边框 → 浅底上的深字。
+  // 彩色标签、徽标、提示块统一用这组配对，不在页面里各自配色。
+  // key 一律加引号：violet / orange / cyan 是 CSS 颜色名，不加引号会被 Sass 当成颜色值
+  @each $name, $color in ("primary": $primary, "success": $success, "warning": $warning, "danger": $danger, "info": $info, "violet": $violet, "orange": $orange, "cyan": $cyan) {
+    --color-#{$name}-soft: #{solid(mix(#fff, $color, 92%))};
+    --color-#{$name}-soft-hover: #{solid(mix(#fff, $color, 84%))};
+    --color-#{$name}-border: #{solid(mix(#fff, $color, 70%))};
+    --color-#{$name}-text: #{solid(mix(#000, $color, 20%))};
+  }
+
+  // 代码区主题
+  --code-bg: #{$code-bg};
+  --code-bg-elev: #{$code-bg-elev};
+  --code-bg-hover: #{$code-bg-hover};
+  --code-border: #{$code-border};
+  --code-border-strong: #{$code-border-strong};
+  --code-text: #{$code-text};
+  --code-text-secondary: #{$code-text-secondary};
+  --code-text-muted: #{$code-text-muted};
+  --code-success: #{$code-success};
+  --code-warning: #{$code-warning};
+  --code-danger: #{$code-danger};
+  // 代码区里的警示块（终端顶部错误条）
+  --code-warning-bg: #221a06;
+  --code-warning-border: #4a3a12;
+  --code-warning-text: #fbbf24;
+  --code-syn-keyword: #{$code-syn-keyword};
+  --code-syn-variable: #{$code-syn-variable};
+  --code-syn-function: #{$code-syn-function};
+  --code-syn-constant: #{$code-syn-constant};
+  --code-syn-type: #{$code-syn-type};
+  --code-syn-operator: #{$code-syn-operator};
+  --code-syn-comment: #{$code-syn-comment};
+  --code-syn-string: #{$code-syn-string};
+
   // 阴影
   --shadow-base: #{$shadow-base};
   --shadow-light: #{$shadow-light};
@@ -93,8 +158,21 @@ $radius-large: 12px;
   --spacing-base: 16px;
   --spacing-large: 24px;
 
-  // 过渡
+  // ── 过渡 ──
   --transition-base: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+
+  // ── 动效令牌：全站统一的时长与缓动（页面里写过渡一律引用这组变量，不写死秒数） ──
+  // 状态变化（颜色 / 边框 / 阴影）→ fast；淡入淡出与轻位移 → base；展开收起 → slow
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  // 进入用减速曲线（快进慢停），离开用加速曲线（慢起快走）
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-leave: cubic-bezier(0.4, 0, 1, 1);
+  // Element Plus 自带过渡（折叠、弹层、消息）跟随同一组时长
+  --el-transition-duration: 300ms;
+  --el-transition-duration-fast: 200ms;
 
   // ── Element Plus 主题变量 ──
   --el-color-primary: #{$primary};
@@ -205,5 +283,14 @@ $radius-large: 12px;
 
   @media (min-width: 2200px) {
     --content-max-width: 1800px;
+  }
+
+  // 系统开启"减少动态效果"时动画基本归零，只保留状态切换本身
+  @media (prefers-reduced-motion: reduce) {
+    --duration-fast: 1ms;
+    --duration-base: 1ms;
+    --duration-slow: 1ms;
+    --el-transition-duration: 1ms;
+    --el-transition-duration-fast: 1ms;
   }
 }

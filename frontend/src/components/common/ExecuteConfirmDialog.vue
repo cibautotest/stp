@@ -31,19 +31,23 @@
             </el-option>
           </el-select>
         </div>
-        <div v-if="loginDiffersFromBinding" class="ec-row ec-remember">
-          <el-checkbox v-model="rememberLogin">后续都用这个账户</el-checkbox>
-          <span class="ec-muted">写入该用例的登录账户，之后点"执行"直接按它运行，不需要再在这里确认</span>
-        </div>
+        <el-collapse-transition>
+          <div v-if="loginDiffersFromBinding" class="ec-row ec-remember">
+            <el-checkbox v-model="rememberLogin">后续都用这个账户</el-checkbox>
+            <span class="ec-muted">写入该用例的登录账户，之后点"执行"直接按它运行，不需要再在这里确认</span>
+          </div>
+        </el-collapse-transition>
       </template>
-      <el-alert
-        v-if="unresolved.length"
-        type="warning"
-        :closable="false"
-        show-icon
-        class="ec-alert"
-        :title="`未解析占位符：${unresolved.join(', ')}（执行时将原样输出）`"
-      />
+      <transition name="fade">
+        <el-alert
+          v-if="unresolved.length"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="ec-alert"
+          :title="`未解析占位符：${unresolved.join(', ')}（执行时将原样输出）`"
+        />
+      </transition>
       <div v-if="rows.length" class="ec-params">
         <div class="ec-sub">参数（留空 = 不覆盖，沿用环境取值）</div>
         <el-table :data="rows" size="small">
@@ -206,7 +210,7 @@ const confirm = () => {
   margin-bottom: 12px;
   font-size: 13px;
 }
-.ec-label { width: 70px; flex: none; color: #909399; }
+.ec-label { width: 70px; flex: none; color: var(--color-text-secondary); }
 .ec-login { flex: 1; }
 .ec-login-tag { margin-left: 8px; }
 .ec-remember {
@@ -214,12 +218,12 @@ const confirm = () => {
   .ec-muted { flex-basis: 100%; padding-left: 24px; }
 }
 .ec-hint { margin-left: auto; }
-.ec-muted { color: #909399; font-size: 12px; }
+.ec-muted { color: var(--color-text-secondary); font-size: 12px; }
 .ec-alert { margin-bottom: 12px; }
-.ec-sub { font-size: 12px; color: #606266; margin-bottom: 6px; }
+.ec-sub { font-size: 12px; color: var(--color-text-regular); margin-bottom: 6px; }
 .ec-noparams { margin-top: 8px; }
 code {
-  background: #f0f2f5;
+  background: var(--color-bg-page);
   padding: 0 6px;
   border-radius: 3px;
   font-family: Consolas, 'Courier New', monospace;

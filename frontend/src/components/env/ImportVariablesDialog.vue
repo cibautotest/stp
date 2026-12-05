@@ -468,19 +468,19 @@ const confirm = () => {
 
 <style scoped lang="scss">
 .iv-drop { padding: 26px 0; }
-.iv-drop-title { font-size: 14px; color: #303133; }
-.iv-drop-tip { margin-top: 6px; font-size: 12px; color: #909399; }
+.iv-drop-title { font-size: 14px; color: var(--color-text-primary); }
+.iv-drop-tip { margin-top: 6px; font-size: 12px; color: var(--color-text-secondary); }
 .iv-file {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  background: #f5f7fa;
+  background: var(--color-bg-page);
   border-radius: 6px;
   font-size: 13px;
 }
-.iv-file-name { font-weight: 600; color: #303133; }
-.iv-file-size { font-size: 12px; color: #909399; }
+.iv-file-name { font-weight: 600; color: var(--color-text-primary); }
+.iv-file-size { font-size: 12px; color: var(--color-text-secondary); }
 .iv-controls {
   display: flex;
   flex-wrap: wrap;
@@ -488,16 +488,16 @@ const confirm = () => {
   gap: 14px;
   margin: 12px 0 8px;
   font-size: 12px;
-  color: #606266;
+  color: var(--color-text-regular);
 }
 .iv-field { display: inline-flex; align-items: center; gap: 6px; }
 .iv-col { width: 132px; }
-.iv-preview { border: 1px solid #ebeef5; border-radius: 6px; overflow: hidden; }
+.iv-preview { border: 1px solid var(--color-border-lighter); border-radius: 6px; overflow: hidden; }
 .iv-preview-head {
   padding: 7px 10px;
-  background: #f5f7fa;
+  background: var(--color-bg-page);
   font-size: 12px;
-  color: #606266;
+  color: var(--color-text-regular);
   b { color: var(--el-color-primary); }
 }
 .iv-preview-body { max-height: 260px; overflow: auto; }
@@ -507,43 +507,43 @@ const confirm = () => {
   font-size: 12px;
   td {
     padding: 4px 8px;
-    border-bottom: 1px solid #f2f3f5;
-    border-right: 1px solid #f7f8fa;
+    border-bottom: 1px solid var(--color-border-lighter);
+    border-right: 1px solid var(--color-border-lighter);
     white-space: nowrap;
     max-width: 180px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  tr.is-skipped td { color: #c0c4cc; background: #fafafa; }
-  td.is-name { background: rgba(64, 158, 255, 0.12); }
-  td.is-value { background: rgba(103, 194, 58, 0.12); }
-  .iv-line { color: #c0c4cc; text-align: right; width: 44px; background: #fafbfc; }
+  tr.is-skipped td { color: var(--color-text-placeholder); background: var(--color-bg-page); }
+  td.is-name { background: color-mix(in srgb, var(--color-primary) 12%, transparent); }
+  td.is-value { background: color-mix(in srgb, var(--color-success) 12%, transparent); }
+  .iv-line { color: var(--color-text-placeholder); text-align: right; width: 44px; background: var(--color-bg-card); }
 }
-.iv-empty { padding: 20px; text-align: center; color: #909399; font-size: 12px; }
+.iv-empty { padding: 20px; text-align: center; color: var(--color-text-secondary); font-size: 12px; }
 .iv-json { margin: 12px 0; font-size: 13px; }
 .iv-json-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.iv-json-label { color: #909399; font-size: 12px; }
+.iv-json-label { color: var(--color-text-secondary); font-size: 12px; }
 .iv-merge { display: flex; align-items: center; gap: 12px; margin: 12px 0 8px; }
-.iv-merge-tip { font-size: 12px; color: #909399; }
+.iv-merge-tip { font-size: 12px; color: var(--color-text-secondary); }
 .iv-summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 14px;
   font-size: 12px;
-  color: #606266;
+  color: var(--color-text-regular);
   margin-bottom: 8px;
-  b { color: #303133; }
-  b.is-warn { color: #e6a23c; }
+  b { color: var(--color-text-primary); }
+  b.is-warn { color: var(--color-warning); }
 }
-.iv-hint { color: #c0c4cc; }
+.iv-hint { color: var(--color-text-placeholder); }
 .iv-issues { margin-top: 6px; }
 .iv-issue { font-size: 12px; line-height: 1.7; }
 .iv-alert { margin-bottom: 8px; }
 .iv-shift {
   font-size: 12px;
   line-height: 1.7;
-  color: #606266;
-  code { color: #1f2d3d; background: #f5f7fa; padding: 0 4px; border-radius: 3px; }
+  color: var(--color-text-regular);
+  code { color: var(--color-text-primary); background: var(--color-bg-page); padding: 0 4px; border-radius: 3px; }
 }
 </style>

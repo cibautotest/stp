@@ -1,6 +1,10 @@
 <template>
   <div class="step-bubbles">
-    <div v-if="!modelValue.length" class="bubbles-empty">{{ emptyText }}</div>
+    <transition name="fade">
+      <div v-if="!modelValue.length" class="bubbles-empty">{{ emptyText }}</div>
+    </transition>
+    <!-- 列表过渡：新增 / 删除 / 上下移动时其余气泡平滑补位 -->
+    <transition-group name="list">
     <div
       v-for="(step, index) in modelValue"
       :key="step.id"
@@ -10,7 +14,9 @@
       <span class="bubble-index">{{ index + 1 }}</span>
       <div class="bubble-body">
         <div class="bubble-head">
-          <span class="bubble-method">{{ step.method }}</span>
+          <!-- 操作类型未知（method 为空，如已落库的用例描述）时不显示类型标签 -->
+          <span v-if="step.method" class="bubble-method" :title="METHOD_LABELS[step.method] || ''">{{ step.method }}</span>
+          <span v-if="step.method === FORM_FILL_METHOD" class="bubble-method-label">{{ METHOD_LABELS[FORM_FILL_METHOD] }}</span>
           <span v-if="isDynamic(step.instruction)" class="bubble-flag is-dynamic">动态</span>
           <span v-if="step.status === 'needs_confirmation'" class="bubble-flag is-confirm">待确认</span>
           <span v-else-if="step.status === 'manual_review'" class="bubble-flag is-review">需人工检查</span>
@@ -102,11 +108,20 @@
           <span v-else class="bubble-blank">（空步骤，保存时会被忽略）</span>
         </div>
 
+        <!-- 表单批量填写：把「输入[字段]=值」拆成一行一个字段，一眼看清要填哪些控件 -->
+        <div v-if="step.method === FORM_FILL_METHOD" class="bubble-form">
+          <span v-for="(row, ri) in formFillRows(step)" :key="ri" class="form-row">
+            <span class="form-type">{{ FORM_FILL_TYPE_LABELS[row.type] }}</span>{{ row.field }}
+          </span>
+          <span v-if="!formFillRows(step).length" class="form-invalid">格式应为：批量填写：输入[字段]=值；选择[字段]=选项；勾选[字段]</span>
+        </div>
+
         <div v-if="step.issues.length" class="bubble-issues">
           <span v-for="(issue, ii) in step.issues" :key="ii">{{ issue }}</span>
         </div>
       </div>
     </div>
+    </transition-group>
     <el-button v-if="editable" link type="primary" class="bubble-add" @click="add">+ 添加步骤</el-button>
   </div>
 </template>
@@ -115,7 +130,10 @@
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowUp, ArrowDown, Delete } from '@element-plus/icons-vue'
-import { tokenizeInstruction, normalizeInstruction, moveStep, isDynamicInstruction, type BubbleStep } from '@/utils/stepBubbles'
+import {
+  tokenizeInstruction, normalizeInstruction, moveStep, isDynamicInstruction,
+  formFillRows, METHOD_LABELS, FORM_FILL_METHOD, FORM_FILL_TYPE_LABELS, isFormFillInstruction, type BubbleStep,
+} from '@/utils/stepBubbles'
 import type { ParameterPicker } from '@/composables/useParameterCandidates'
 
 /**
@@ -184,7 +202,12 @@ const chooseCustom = (from: string | undefined) => {
 }
 
 const applyEdit = (id: string, text: string) => {
-  emit('update:modelValue', props.modelValue.map(s => (s.id === id ? { ...s, instruction: normalizeInstruction(text) } : s)))
+  emit('update:modelValue', props.modelValue.map((s) => {
+    const instruction = normalizeInstruction(text)
+    // 改完后是不是「批量填写：」格式决定气泡类型，字段行跟着指令走
+    const method = isFormFillInstruction(instruction) ? FORM_FILL_METHOD : s.method === FORM_FILL_METHOD ? 'aiAct' : s.method
+    return s.id === id ? { ...s, instruction, method } : s
+  }))
 }
 
 const move = (index: number, offset: number) => {
@@ -198,7 +221,8 @@ const remove = (index: number) => {
 const add = () => {
   const step: BubbleStep = {
     id: `manual-${Date.now().toString(36)}-${addSeq++}`,
-    method: 'aiAct',
+    // 现有气泡都不知道操作类型时（已落库的用例描述），新增的步骤同样不标
+    method: props.modelValue.some(s => s.method) ? 'aiAct' : '',
     instruction: '',
     status: 'optimized',
     issues: [],
@@ -211,6 +235,8 @@ const add = () => {
 
 <style lang="scss" scoped>
 .step-bubbles {
+  // 列表过渡删除时脱离文档流，容器需要定位基准
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -228,6 +254,7 @@ const add = () => {
     border: 1px solid var(--color-border-lighter);
     border-radius: var(--border-radius-large);
     background: var(--color-bg-card);
+    transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
 
     &.is-needs_confirmation { border-color: var(--el-color-warning-light-5); background: var(--el-color-warning-light-9); }
     &.is-manual_review { border-color: var(--el-color-danger-light-5); background: var(--el-color-danger-light-9); }
@@ -285,7 +312,7 @@ const add = () => {
     display: inline-flex;
     gap: 2px;
     opacity: 0;
-    transition: opacity 0.15s;
+    transition: opacity var(--duration-fast) var(--ease-standard);
 
     .el-button + .el-button { margin-left: 0; }
   }
@@ -304,7 +331,7 @@ const add = () => {
       cursor: text;
       margin: -2px -6px;
       padding: 2px 6px;
-      transition: background-color 0.15s;
+      transition: background-color var(--duration-fast) var(--ease-standard);
 
       &:hover { background: var(--color-bg-hover); }
     }
@@ -316,6 +343,7 @@ const add = () => {
     border-radius: 4px;
     padding: 0 4px;
     font-weight: 500;
+    transition: background-color var(--duration-fast) var(--ease-standard);
 
     &.is-pickable {
       display: inline-flex;
@@ -340,6 +368,47 @@ const add = () => {
 
   .bubble-blank {
     color: var(--color-text-placeholder);
+  }
+
+  .bubble-method-label {
+    font-size: 12px;
+    line-height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary-dark-2);
+  }
+
+  .bubble-form {
+    margin-top: 6px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+
+    .form-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      line-height: 20px;
+      padding: 0 8px 0 4px;
+      border: 1px solid var(--color-border-lighter);
+      border-radius: 999px;
+      background: var(--color-bg-card);
+      color: var(--color-text-regular);
+    }
+
+    .form-type {
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--el-fill-color);
+      color: var(--color-text-secondary);
+    }
+
+    .form-invalid {
+      font-size: 12px;
+      color: var(--el-color-warning-dark-2);
+    }
   }
 
   .bubble-issues {
@@ -398,7 +467,7 @@ const add = () => {
     text-align: left;
     cursor: pointer;
     font: inherit;
-    transition: 0.15s;
+    transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
 
     &:hover { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
 

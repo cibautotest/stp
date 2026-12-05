@@ -70,9 +70,9 @@ const replacedTip = (seg: PreviewSegment) => {
 
 <style scoped lang="scss">
 .rp {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--color-border-base);
   border-radius: 8px;
-  background: #fbfcfe;
+  background: var(--color-bg-card);
   overflow: hidden;
 }
 
@@ -81,14 +81,14 @@ const replacedTip = (seg: PreviewSegment) => {
   align-items: center;
   gap: 10px;
   padding: 5px 10px;
-  border-bottom: 1px dashed #eef2f7;
+  border-bottom: 1px dashed var(--color-border-lighter);
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--color-text-secondary);
 
-  .rp-title { font-weight: 600; color: #475569; letter-spacing: 0.3px; }
-  .rp-env { color: #2563eb; }
+  .rp-title { font-weight: 600; color: var(--color-text-regular); letter-spacing: 0.3px; }
+  .rp-env { color: var(--color-primary-text); }
   .rp-legend { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; }
-  .rp-tip { color: #cbd5e1; }
+  .rp-tip { color: var(--color-text-placeholder); }
 }
 
 .rp-dot {
@@ -96,15 +96,15 @@ const replacedTip = (seg: PreviewSegment) => {
   width: 8px;
   height: 8px;
   border-radius: 2px;
-  &.hit { background: #fef3c7; border: 1px solid #f59e0b; }
-  &.miss { background: #fff; border: 1px dashed #94a3b8; margin-left: 8px; }
+  &.hit { background: var(--color-warning-soft-hover); border: 1px solid var(--color-warning); }
+  &.miss { background: var(--color-bg-card); border: 1px dashed var(--color-text-secondary); margin-left: 8px; }
 }
 
 .rp-body {
   padding: 8px 10px;
   font-size: 13px;
   line-height: 1.9;
-  color: #334155;
+  color: var(--color-text-primary);
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 180px;
@@ -112,24 +112,24 @@ const replacedTip = (seg: PreviewSegment) => {
 }
 
 .rp-hit {
-  background: #fef3c7;
-  color: #92400e;
-  border-bottom: 2px solid #f59e0b;
+  background: var(--color-warning-soft-hover);
+  color: var(--color-warning-text);
+  border-bottom: 2px solid var(--color-warning);
   border-radius: 3px;
   padding: 0 2px;
   cursor: help;
 
-  &.empty { color: #b45309; font-style: italic; }
+  &.empty { color: var(--color-warning-text); font-style: italic; }
 }
 
 .rp-miss {
-  color: #b45309;
-  background: #fff7ed;
-  border: 1px dashed #fdba74;
+  color: var(--color-warning-text);
+  background: var(--color-orange-soft);
+  border: 1px dashed var(--color-warning-border);
   border-radius: 3px;
   padding: 0 3px;
   cursor: help;
 }
 
-.rp-muted { color: #94a3b8; }
+.rp-muted { color: var(--color-text-secondary); }
 </style>

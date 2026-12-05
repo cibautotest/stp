@@ -320,13 +320,13 @@ onMounted(() => {
           .el-radio-button__inner {
             padding: 20px;
             // 选中态只靠边框和浅底表达，不用渐变、光晕和位移
-            border: 1px solid var(--color-border);
+            border: 1px solid var(--color-border-base);
             border-radius: var(--border-radius-large) !important;
             width: 100%;
             height: auto;
             display: flex;
             align-items: center;
-            transition: border-color .15s, background-color .15s;
+            transition: border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
             background: var(--color-bg-card);
             box-shadow: none;
 

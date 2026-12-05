@@ -67,26 +67,39 @@
           </div>
 
 
-          <PlaceholderEditor
-            v-model="nlpText"
-            class="desc-input"
-            :min-rows="4"
-            placeholder="用自然语言描述测试步骤，例如：打开 xxx 页面，输入账号密码，点击查询按钮，等待结果加载"
-            :variables="variables"
-            :resolution="resolution"
-           
-            :environment-name="environmentName"
-          />
+          <!-- 测试描述：默认以步骤气泡展示（一步一行一个气泡，可直接改、增删、排序），可切换回文本编辑 -->
+          <transition name="fade" mode="out-in">
+            <StepBubbles v-if="stepsVisible" v-model="steps" :picker="pick.picker" class="desc-steps" />
+            <PlaceholderEditor
+              v-else
+              v-model="nlpText"
+              class="desc-input"
+              :min-rows="4"
+              placeholder="用自然语言描述测试步骤，例如：打开 xxx 页面，输入账号密码，点击查询按钮，等待结果加载"
+              :variables="variables"
+              :resolution="resolution"
+              :environment-name="environmentName"
+            />
+          </transition>
           <div class="desc-foot">
             <span class="stat">{{ nlpLineCount }} 行 · {{ nlpText.length }} 字符</span>
-            <div class="grow" />
-            <el-button link type="primary" :disabled="!nlpText.trim()" @click="openOptimize">✦ AI 优化</el-button>
-            <el-button
-              link
-              type="primary"
-              :loading="generatingScript"
-              @click="openGenerateScript"
-            >✦ 根据描述重新生成脚本</el-button>
+            <div class="desc-foot-actions">
+              <el-button link class="desc-foot-btn" @click="stepsVisible ? switchToText() : switchToSteps()">
+                <el-icon><Switch /></el-icon>
+                {{ stepsVisible ? '切换为文本编辑' : '切换为步骤气泡' }}
+              </el-button>
+              <el-button link type="primary" :disabled="!nlpText.trim()" @click="openOptimize">
+                <el-icon><MagicStick /></el-icon>AI 优化
+              </el-button>
+              <el-button
+                link
+                type="primary"
+                :loading="generatingScript"
+                @click="openGenerateScript"
+              >
+                <el-icon><Refresh /></el-icon>根据描述重新生成脚本
+              </el-button>
+            </div>
           </div>
         </div>
       </section>
@@ -156,46 +169,56 @@
       :shard-labels="shardLabels"
     />
 
-    <!-- 登录方式管理 -->
-    <el-dialog v-model="loginDialog" title="登录方式管理" width="680px" :close-on-click-modal="false">
+    <!-- 登录方式管理：绑定已有登录方式，或展开表单新建 / 修改（字段行与创建页「新建登录账号」共用同一套样式） -->
+    <el-dialog v-model="loginDialog" title="登录方式管理" width="640px" class="login-dialog" :close-on-click-modal="false">
       <el-alert
+        class="login-dialog-alert"
         type="info"
         :closable="false"
         show-icon
-        style="margin-bottom:14px"
         title="修改登录信息（网址/账号/密码/补充步骤）后，原登录缓存将失效，下次执行时重新登录生成新缓存"
       />
-      <el-form label-width="92px" label-position="left">
-        <el-form-item label="绑定登录方式">
-          <el-select v-model="loginSelectedId" style="width:100%" placeholder="选择登录方式">
+      <div class="login-form">
+        <div class="login-field-row">
+          <span class="login-field-label">绑定登录方式</span>
+          <el-select v-model="loginSelectedId" class="login-field-input" placeholder="选择登录方式">
             <el-option value="" :label="unbindLoginLabel" />
-            <el-option v-for="m in bindableLoginMethods" :key="m.id" :value="m.id" :label="m.username || m.name">
+            <el-option v-for="m in bindableLoginMethods" :key="m.id" :value="m.id" :label="`${m.type === 'cas' ? 'CAS 登录' : '本地登录'} · ${m.username || m.name}`">
               <span>{{ m.type === 'cas' ? 'CAS 登录' : '本地登录' }} · {{ m.username || m.name }}</span>
-              <el-tag size="small" :type="m.cacheStatus === 'cached' ? 'success' : 'warning'" style="margin-left:8px">
+              <span class="cache-tag" :class="m.cacheStatus === 'cached' ? 'is-cached' : 'is-uncached'">
                 {{ m.cacheStatus === 'cached' ? '已缓存' : '未缓存' }}
-              </el-tag>
+              </span>
             </el-option>
-            <el-option value="__NEW__" label="➕ 新建登录方式…" />
+            <el-option value="__NEW__" label="新建登录方式…">
+              <span class="login-option-new"><el-icon><Plus /></el-icon>新建登录方式…</span>
+            </el-option>
           </el-select>
-        </el-form-item>
-        <template v-if="loginSelectedId">
-          <div class="login-form-divider">{{ loginSelectedId === '__NEW__' ? '新建登录方式信息' : '登录方式信息' }}</div>
-          <el-form-item label="类型">
-            <el-radio-group v-model="loginForm.type">
+        </div>
+      </div>
+      <el-collapse-transition>
+        <div v-if="loginSelectedId" class="login-form login-new-form">
+          <span class="login-form-title">{{ loginSelectedId === '__NEW__' ? '新建登录方式' : '登录方式信息' }}</span>
+          <div class="login-field-row">
+            <span class="login-field-label">类型</span>
+            <el-radio-group v-model="loginForm.type" class="login-field-input">
               <el-radio label="cas">CAS 登录</el-radio>
               <el-radio label="local">本地登录</el-radio>
             </el-radio-group>
-          </el-form-item>
-          <el-form-item label="登录网址">
-            <PlaceholderInput v-model="loginForm.loginUrl" placeholder="例如：https://sso.example.com/login" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
-          </el-form-item>
-          <el-form-item label="账号">
-            <PlaceholderInput v-model="loginForm.username" placeholder="登录账号（可用 ${name} 引用参数）" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
-          </el-form-item>
-          <el-form-item label="密码">
-            <PlaceholderInput v-model="loginForm.password" show-password placeholder="登录密码" :resolution="resolution" :environment-name="environmentName" />
-          </el-form-item>
-          <el-form-item label="统一登录">
+          </div>
+          <div class="login-field-row">
+            <span class="login-field-label">登录网址</span>
+            <PlaceholderInput v-model="loginForm.loginUrl" class="login-field-input" placeholder="例如：https://sso.example.com/login" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
+          </div>
+          <div class="login-field-row">
+            <span class="login-field-label">账号</span>
+            <PlaceholderInput v-model="loginForm.username" class="login-field-input" placeholder="登录账号（可用 ${name} 引用参数）" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
+          </div>
+          <div class="login-field-row">
+            <span class="login-field-label">密码</span>
+            <PlaceholderInput v-model="loginForm.password" class="login-field-input" show-password placeholder="登录密码" :resolution="resolution" :environment-name="environmentName" />
+          </div>
+          <div class="login-field-row">
+            <span class="login-field-label">统一登录</span>
             <div class="login-enabled-row">
               <el-switch
                 v-model="loginForm.enabled"
@@ -209,24 +232,29 @@
                 禁用后平台不再代登录，登录步骤需由用例自身的描述或脚本完成
               </span>
             </div>
-          </el-form-item>
-          <el-form-item label="补充步骤">
-            <div class="login-extra-steps">
-              <div v-for="(s, i) in loginForm.extraSteps" :key="i" class="login-extra-step-row">
-                <el-select v-model="s.valueType" placeholder="动态值类型" size="small" style="width:150px">
-                  <el-option v-for="opt in dynamicValueOptions" :key="opt" :label="opt" :value="opt" />
-                </el-select>
-                <el-input v-if="s.valueType === '自定义'" v-model="s.customName" size="small" placeholder="动态值名称" style="width:140px" />
-                <PlaceholderInput v-model="s.desc" size="small" placeholder="该动态值的处理步骤，如：识别图形验证码并填入" style="flex:1" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
-                <el-button type="danger" link size="small" @click="loginForm.extraSteps.splice(i, 1)">删除</el-button>
-              </div>
-              <el-button type="primary" link size="small" @click="loginForm.extraSteps.push({ valueType: '', customName: '', desc: '' })">
-                ➕ 新增补充步骤（验证码等动态值，执行时不缓存）
-              </el-button>
+          </div>
+          <div v-for="(s, i) in loginForm.extraSteps" :key="i" class="login-form login-extra-step">
+            <div class="login-field-row">
+              <span class="login-field-label">动态值类型</span>
+              <el-select v-model="s.valueType" placeholder="请选择动态值" class="login-field-input">
+                <el-option v-for="opt in dynamicValueOptions" :key="opt" :label="opt" :value="opt" />
+              </el-select>
             </div>
-          </el-form-item>
-        </template>
-      </el-form>
+            <div v-if="s.valueType === '自定义'" class="login-field-row">
+              <span class="login-field-label">自定义名称</span>
+              <el-input v-model="s.customName" class="login-field-input" placeholder="请输入动态值名称" />
+            </div>
+            <div class="login-field-row">
+              <span class="login-field-label">补充步骤</span>
+              <PlaceholderInput v-model="s.desc" class="login-field-input" placeholder="该动态值的处理步骤，如：识别图形验证码并填入" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
+              <el-button type="danger" link @click="loginForm.extraSteps.splice(i, 1)">删除</el-button>
+            </div>
+          </div>
+          <el-button type="primary" link @click="loginForm.extraSteps.push({ valueType: '', customName: '', desc: '' })">
+            <el-icon><Plus /></el-icon>新增补充步骤（验证码等动态值，执行时不缓存）
+          </el-button>
+        </div>
+      </el-collapse-transition>
       <template #footer>
         <div class="login-dialog-footer">
           <el-button
@@ -237,10 +265,10 @@
             @click="removeLoginMethod"
           >删除该登录方式</el-button>
           <div class="login-dialog-footer-right">
+            <el-button @click="loginDialog = false">关闭</el-button>
             <el-button type="primary" :loading="loginSaving" @click="applyLoginChanges">
               {{ loginSelectedId === '' ? '确认换绑' : loginSelectedId === '__NEW__' ? '保存并绑定' : '保存并应用' }}
             </el-button>
-            <el-button @click="loginDialog = false">关闭</el-button>
           </div>
         </div>
       </template>
@@ -262,11 +290,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { MagicStick, Plus, Refresh, Switch } from '@element-plus/icons-vue'
 import { CaseMetaBar, ScriptPanel, CacheDialog } from '@/components/detail'
-import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, ResolvedPreview, NlpOptimizeDialog, ExecutionTerminal } from '@/components/common'
+import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, ResolvedPreview, NlpOptimizeDialog, ExecutionTerminal, StepBubbles } from '@/components/common'
 import { PlaceholderEditor } from '@/components/code'
 import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
 import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
@@ -275,6 +304,10 @@ import { useExecutionRunLog } from '@/composables/useExecutionRunLog'
 import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable } from '@/utils/placeholder'
 import { candidateAccounts, loginDecision } from '@/utils/loginAccount'
 import type { ExecuteConfirmPayload } from '@/components/common/ExecuteConfirmDialog.vue'
+import { stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
+import { loadCaseSteps, saveCaseSteps, stepsFromText } from '@/utils/caseStepsStorage'
+import { useParameterCandidates } from '@/composables/useParameterCandidates'
+import { reportOptimizeAdoption } from '@/api/nlp'
 import { useCaseStore, useConfigStore } from '@/stores'
 import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
 import { getCase, getCaseCaches, updateCase, streamNlpToYaml, getEnvironments } from '@/api'
@@ -317,11 +350,68 @@ const previewVisible = ref(false)
 const previewHasPlaceholder = computed(() => placeholderNamesOf([testUrl.value, nlpText.value, yamlContent.value, scriptDraft.value]).length > 0)
 /** AI 优化弹窗（描述区底部按钮打开）：统一优化服务 full 模式，应用后把优化结果写回描述草稿 */
 const optimizeVisible = ref(false)
+// 待优化的是当前气泡合成的文本：用户在气泡上改过的内容会作为这一次优化的输入
 const openOptimize = () => { if (nlpText.value.trim()) optimizeVisible.value = true }
-const onOptimizeApply = ({ nlp }: { nlp: string }) => {
+const onOptimizeApply = ({ nlp, steps: appliedSteps, optimizeId, candidates }: {
+  nlp: string
+  steps?: BubbleStep[]
+  optimizeId?: string | null
+  candidates?: Parameters<typeof pick.reset>[0]
+}) => {
+  if (appliedSteps?.length) {
+    // 应用后直接以气泡展示优化结果（带操作类型、可继续修改）
+    syncing = true
+    steps.value = appliedSteps
+    stepsVisible.value = true
+    // 记住这批气泡的操作类型：刷新或从列表回到本页后仍带操作类型
+    saveCaseSteps(route.params.id as string, appliedSteps)
+    void nextTick(() => { syncing = false })
+  }
   nlpText.value = nlp
+  pick.reset(candidates ?? null)
+  void reportOptimizeAdoption(optimizeId, { action: 'apply', caseId: detail.value.id, finalNlp: nlp })
   ElMessage.success(yamlContent.value.trim() ? '测试描述已更新；YAML 脚本需根据新描述重新生成' : '测试描述已更新，保存后生效')
 }
+
+// ── 步骤气泡：用例描述默认一步一行一个气泡，气泡的增删改与文本（nlpText）双向同步 ──
+const steps = ref<BubbleStep[]>([])
+const stepsVisible = ref(false)
+const pick = useParameterCandidates(steps)
+/** 同一轮更新内由程序互相写入时不回头再同步，避免气泡对象被反复重建 */
+let syncing = false
+
+/** 加载用例后：默认按气泡展示；操作类型从会话记录里恢复（对不上则不标操作类型） */
+const initSteps = () => {
+  syncing = true
+  steps.value = loadCaseSteps(route.params.id as string, nlpText.value) ?? stepsFromText(nlpText.value)
+  pick.reset(null)
+  stepsVisible.value = !!nlpText.value.trim()
+  void nextTick(() => { syncing = false })
+}
+const switchToText = () => { stepsVisible.value = false }
+const switchToSteps = () => {
+  syncing = true
+  steps.value = stepsFromText(nlpText.value, steps.value)
+  stepsVisible.value = true
+  void nextTick(() => { syncing = false })
+}
+
+watch(steps, () => {
+  if (syncing || !stepsVisible.value) return
+  syncing = true
+  nlpText.value = stepsToNlp(steps.value)
+  saveCaseSteps(route.params.id as string, steps.value)
+  void nextTick(() => { syncing = false })
+}, { deep: true })
+
+// 文本在别处被改（切到文本编辑后修改、生成脚本回写）：切回气泡时以文本为准，操作类型沿用指令相同的步骤
+watch(nlpText, () => {
+  if (syncing || !stepsVisible.value) return
+  syncing = true
+  steps.value = stepsFromText(nlpText.value, steps.value)
+  saveCaseSteps(route.params.id as string, steps.value)
+  void nextTick(() => { syncing = false })
+})
 
 // ── 运行日志：过程日志来自引擎实时进度流，结论来自状态轮询 ──
 const { logs: runLogs, status: runStatus, live: runLive, streamEnded: runStreamEnded, add: addRunLog, start: startRunLog, finish: finishRunLog, follow: followRunLog } = useExecutionRunLog()
@@ -399,6 +489,7 @@ const fetchCaseDetail = async () => {
     const res = await getCase(id) as unknown as TestCase
     detail.value = res || {}
     nlpText.value = cleanNlp(res?.nlp || '')
+    initSteps()
     yamlContent.value = res?.yamlFlow || extractYamlFromScript(res?.script || '')
     scriptDraft.value = res?.script || ''
     testUrl.value = res?.url || ''
@@ -963,7 +1054,7 @@ onMounted(async () => {
   /* 抵消 MainLayout 的 20px 内边距，撑满内容区（header 60px + 上下 20px） */
   margin: -20px;
   height: calc(100vh - 100px);
-  background: #f4f6fa;
+  background: var(--color-bg-page);
   overflow: hidden;
 }
 
@@ -980,10 +1071,10 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-base);
   border-radius: 14px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-light);
   overflow: hidden;
 }
 
@@ -994,18 +1085,18 @@ onMounted(async () => {
   gap: 9px;
   height: 46px;
   padding: 0 16px;
-  border-bottom: 1px solid #eef2f7;
+  border-bottom: 1px solid var(--color-border-lighter);
 
   .idx {
     font-family: Consolas, monospace;
     font-size: 10px;
     font-weight: 600;
     letter-spacing: 1.4px;
-    color: #94a3b8;
+    color: var(--color-text-secondary);
   }
 
-  h2 { margin: 0; font-size: 13px; font-weight: 600; color: #334155; }
-  .hint { font-size: 11.5px; color: #94a3b8; }
+  h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
+  .hint { font-size: 11.5px; color: var(--color-text-secondary); }
 }
 
 .desc-body {
@@ -1029,12 +1120,24 @@ onMounted(async () => {
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.4px;
-    color: #94a3b8;
+    color: var(--color-text-secondary);
   }
 
   .url-input { flex: 1; }
   .url-tag { flex: 0 0 auto; }
-  .env-tip { color: #94a3b8; font-size: 12px; }
+}
+
+// 执行环境：提示文字另起一行，不被下拉挤成窄条
+.env-row {
+  flex-wrap: wrap;
+
+  .env-tip {
+    flex: 1 0 100%;
+    padding-left: 54px;
+    line-height: 1.5;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+  }
 }
 
 .desc-input {
@@ -1044,7 +1147,7 @@ onMounted(async () => {
   display: block;
   font-size: 14px;
 
-  &:focus-within { background: #fff; }
+  &:focus-within { background: var(--color-bg-card); }
   :deep(.cm-scroller) {
     line-height: 1.8;
     padding: 12px 14px;
@@ -1070,19 +1173,19 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   padding: 3px 10px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--color-border-base);
   border-radius: 6px;
-  background: #f8fafc;
-  color: #475569;
+  background: var(--color-bg-page);
+  color: var(--color-text-regular);
   font-size: 12px;
   cursor: pointer;
 
-  &:hover { border-color: #cbd5e1; color: #334155; }
+  &:hover { border-color: var(--color-border-base); color: var(--color-text-primary); }
 
-  .chev { font-size: 9px; color: #94a3b8; transition: transform 0.15s; }
+  .chev { font-size: 9px; color: var(--color-text-secondary); transition: transform var(--duration-fast) var(--ease-standard); }
   .chev.open { transform: rotate(90deg); }
-  .params-count { font-weight: 600; color: #2563eb; }
-  .params-ph { color: #94a3b8; }
+  .params-count { font-weight: 600; color: var(--color-primary-text); }
+  .params-ph { color: var(--color-text-secondary); }
 }
 
 .params-body {
@@ -1092,33 +1195,56 @@ onMounted(async () => {
   margin-bottom: 8px;
 }
 
+/* 步骤气泡：与文本编辑区占同样的位置，可滚动 */
+.desc-steps {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--border-radius-base);
+  background: var(--color-bg-card);
+}
+
 .desc-foot {
   flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding-top: 7px;
-  font-size: 11px;
-  .desc-foot-btn { display: inline-flex; }
-  color: #94a3b8;
+  gap: 6px 10px;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
 
-  .stat { font-family: Consolas, monospace; }
+  // 字数统计横排，不参与压缩
+  .stat { flex: none; white-space: nowrap; font-family: Consolas, monospace; }
+}
+
+// 操作按钮整组靠右；面板窄时整组换行，而不是把文字挤成竖排
+.desc-foot-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+
+  .el-button { margin-left: 0; }
 }
 
 .grow { flex: 1; }
 
-.login-form-divider {
-  font-size: 13px;
-  font-weight: 600;
-  color: #303133;
-  margin: 6px 0 14px;
-  padding-bottom: 10px;
-  border-bottom: 1px dashed #e8ecf1;
+.login-dialog-alert {
+  width: 100%;
+  margin-bottom: 14px;
 }
 
-.login-extra-steps {
-  width: 100%;
-  .login-extra-step-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+// 下拉里的「新建登录方式」入口
+.login-option-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-primary);
+  font-weight: 500;
 }
 
 .login-enabled-row {
@@ -1126,13 +1252,15 @@ onMounted(async () => {
   align-items: center;
   gap: 10px;
 
-  .login-enabled-hint { font-size: 12px; color: #94a3b8; line-height: 1.5; }
+  .login-enabled-hint { font-size: 12px; color: var(--color-text-secondary); line-height: 1.5; }
 }
 
 .login-dialog-footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
+
   .login-dialog-footer-right { display: flex; gap: 0; }
 }
 

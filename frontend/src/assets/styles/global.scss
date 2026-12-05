@@ -164,19 +164,48 @@ html, body {
   background: var(--color-text-secondary);
 }
 
-// 动画（克制：仅透明度与 8px 位移）
-.fade-enter-active,
+// ── 动效 ──
+// 统一约定（时长与缓动见 variables.scss 的动效令牌）：
+//   颜色 / 边框 / 阴影等状态变化 → --duration-fast
+//   淡入淡出、轻位移（提示条、面板切换、弹层）→ --duration-base
+//   展开 / 收起（用 <el-collapse-transition>）→ --duration-slow
+// 进入用减速曲线、离开用加速曲线，离开比进入略短，切换才不拖沓。
+// 用法：<Transition name="fade|slide|zoom" />、<TransitionGroup name="list" />
+//       路由切换用 name="page"（out-in：旧页快速淡出，新页淡入并上浮）
+
+// 淡入淡出：同一位置的显隐
+.fade-enter-active {
+  transition: opacity var(--duration-base) var(--ease-enter);
+}
 .fade-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity var(--duration-fast) var(--ease-leave);
 }
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
 }
 
-.slide-enter-active,
+// 路由切换：进入时带 6px 上浮，离开只做快速淡出，两段叠加才不拖沓
+.page-enter-active {
+  transition: opacity var(--duration-base) var(--ease-enter), transform var(--duration-base) var(--ease-enter);
+}
+.page-leave-active {
+  transition: opacity var(--duration-fast) var(--ease-leave);
+}
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.page-leave-to {
+  opacity: 0;
+}
+
+// 左右轻位移：层级返回 / 前进（fade 的方向版本）
+.slide-enter-active {
+  transition: opacity var(--duration-base) var(--ease-enter), transform var(--duration-base) var(--ease-enter);
+}
 .slide-leave-active {
-  transition: all 0.2s ease;
+  transition: opacity var(--duration-fast) var(--ease-leave), transform var(--duration-fast) var(--ease-leave);
 }
 .slide-enter-from {
   transform: translateX(-8px);
@@ -185,6 +214,127 @@ html, body {
 .slide-leave-to {
   transform: translateX(8px);
   opacity: 0;
+}
+
+// 进入向右滑、离开向左滑：标签页切换（进入与离开是两个元素，各用一个 name）
+.slide-left-enter-active {
+  transition: opacity var(--duration-base) var(--ease-enter), transform var(--duration-base) var(--ease-enter);
+}
+.slide-right-leave-active {
+  transition: opacity var(--duration-fast) var(--ease-leave), transform var(--duration-fast) var(--ease-leave);
+}
+.slide-left-enter-from {
+  transform: translateX(-8px);
+  opacity: 0;
+}
+.slide-right-leave-to {
+  transform: translateX(8px);
+  opacity: 0;
+}
+
+// 轻微缩放 + 淡入：弹层、浮层出现
+.zoom-enter-active {
+  transition: opacity var(--duration-base) var(--ease-enter), transform var(--duration-base) var(--ease-enter);
+}
+.zoom-leave-active {
+  transition: opacity var(--duration-fast) var(--ease-leave), transform var(--duration-fast) var(--ease-leave);
+}
+.zoom-enter-from,
+.zoom-leave-to {
+  transform: scale(0.97);
+  opacity: 0;
+}
+
+// 列表过渡：<TransitionGroup name="list" />，容器需 position: relative
+.list-move,
+.list-enter-active,
+.list-leave-active {
+  transition: opacity var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
+}
+.list-enter-from,
+.list-leave-to {
+  transform: translateY(-6px);
+  opacity: 0;
+}
+.list-leave-active {
+  position: absolute;
+  width: 100%;
+}
+
+// ── 登录方式表单 ──
+// 创建页「新建登录账号」与用例详情「登录方式管理」共用同一套字段行，保证两处观感一致。
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.login-field-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  .login-field-label {
+    flex: 0 0 80px;
+    font-size: 13px;
+    color: var(--color-text-regular);
+    text-align: right;
+  }
+
+  .login-field-input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.login-new-form {
+  padding: 16px;
+  border: 1px solid var(--color-border-lighter);
+  border-radius: var(--border-radius-base);
+  background: var(--color-bg-page);
+
+  .login-form-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-primary);
+  }
+
+  .login-extra-step {
+    padding: 10px 10px 10px 90px;
+    border: 1px dashed var(--color-border-base);
+    border-radius: var(--border-radius-base);
+  }
+
+  .login-new-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  > .el-button {
+    align-self: flex-start;
+  }
+}
+
+// 下拉选项右侧的胶囊标记（环境默认 / 缓存状态）
+.account-tag,
+.cache-tag {
+  float: right;
+  margin-left: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+}
+
+.account-tag.is-default {
+  color: var(--color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.cache-tag {
+  &.is-cached { color: var(--el-color-success-dark-2); background: var(--el-color-success-light-9); }
+  &.is-uncached { color: var(--el-color-warning-dark-2); background: var(--el-color-warning-light-9); }
 }
 
 .trace-log-tooltip-popper {

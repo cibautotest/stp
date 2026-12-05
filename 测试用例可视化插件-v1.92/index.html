@@ -8,28 +8,81 @@
 
   </style>
   <style>
+    /* ─── 设计令牌：与平台前端 variables.scss 对齐（颜色 / 圆角 / 阴影 / 动效），下面的定制样式只引用变量 ─── */
+    :root {
+      --stp-primary: #4d6bfe;
+      --stp-primary-hover: #3d59e8;
+      --stp-primary-soft: #eef1fe;
+      --stp-text-1: #252930;
+      --stp-text-2: #4a5060;
+      --stp-text-3: #868d9d;
+      --stp-text-4: #aab0bd;
+      --stp-border: #ebeef4;
+      --stp-border-strong: #d8dce5;
+      --stp-fill: #f2f3f7;
+      --stp-success: #2e9e6e;
+      --stp-success-soft: #eef8f3;
+      --stp-success-border: #bfe6d3;
+      --stp-success-text: #237653;
+      --stp-warning: #d9852b;
+      --stp-warning-soft: #fdf5ea;
+      --stp-warning-border: #f3d9b5;
+      --stp-warning-text: #a8601c;
+      --stp-danger: #d64545;
+      --stp-danger-soft: #fcf0f0;
+      --stp-danger-border: #f0b4b4;
+      --stp-danger-text: #b73a3a;
+      --stp-mask: rgba(255, 255, 255, 0.97);
+      --stp-overlay: rgba(25, 29, 36, 0.5);
+      --stp-shadow-md: 0 4px 16px rgba(25, 29, 36, 0.08);
+      --stp-shadow-lg: 0 12px 32px rgba(25, 29, 36, 0.12);
+      --stp-radius-sm: 6px;
+      --stp-radius: 8px;
+      --stp-radius-lg: 12px;
+      --stp-dur-fast: 150ms;
+      --stp-dur-base: 200ms;
+      --stp-dur-slow: 300ms;
+      --stp-ease: cubic-bezier(0.4, 0, 0.2, 1);
+      --stp-ease-enter: cubic-bezier(0, 0, 0.2, 1);
+      --stp-ease-leave: cubic-bezier(0.4, 0, 1, 1);
+      --stp-font: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+    }
+    body {
+      font-family: var(--stp-font);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      :root {
+        --stp-dur-fast: 1ms;
+        --stp-dur-base: 1ms;
+        --stp-dur-slow: 1ms;
+      }
+    }
+    .stp-required {
+      color: var(--stp-danger);
+    }
+
     /* ─── Export toolbar ─────────────────────────────────── */
     #midscene-toolbar {
       display: flex;
       align-items: center;
       padding: 6px 12px;
-      background: var(--midscene-toolbar-bg, #f5f5f5);
-      border-bottom: 1px solid var(--midscene-toolbar-border, #ddd);
+      background: var(--midscene-toolbar-bg, #fff);
+      border-bottom: 1px solid var(--midscene-toolbar-border, var(--stp-border));
       gap: 8px;
       flex-shrink: 0;
     }
     #midscene-toolbar .toolbar-title {
       font-size: 13px;
       font-weight: 600;
-      color: var(--midscene-toolbar-text, #333);
+      color: var(--midscene-toolbar-text, var(--stp-text-2));
       flex: 1;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     #midscene-toolbar .toolbar-version {
-      font-size: 11px;
-      color: #9ca3af;
+      font-size: 12px;
+      color: var(--stp-text-4);
       font-weight: normal;
       margin-left: 6px;
     }
@@ -39,19 +92,19 @@
       gap: 4px;
       padding: 4px 10px;
       font-size: 12px;
-      background: #3388FF;
+      background: var(--stp-primary);
       color: #fff;
       border: none;
-      border-radius: 4px;
+      border-radius: var(--stp-radius-sm);
       cursor: pointer;
-      transition: background 0.2s;
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
       white-space: nowrap;
     }
     #midscene-export-btn:hover {
-      background: #1A75FF;
+      background: var(--stp-primary-hover);
     }
     #midscene-export-btn:disabled {
-      background: #9ca3af;
+      background: var(--stp-text-4);
       cursor: not-allowed;
     }
     #midscene-random-btn {
@@ -60,32 +113,32 @@
       gap: 4px;
       padding: 4px 10px;
       font-size: 12px;
-      background: #fff;
-      color: #3388FF;
-      border: 1px solid #3388FF;
-      border-radius: 4px;
+      background: var(--stp-fill);
+      color: var(--stp-primary);
+      border: 1px solid var(--stp-primary);
+      border-radius: var(--stp-radius-sm);
       cursor: pointer;
-      transition: background 0.2s;
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
       white-space: nowrap;
     }
     #midscene-random-btn:hover {
-      background: #eff6ff;
+      background: var(--stp-primary-soft);
     }
     #midscene-logout-btn {
       display: inline-flex;
       align-items: center;
       gap: 4px;
       padding: 4px 8px;
-      font-size: 11px;
+      font-size: 12px;
       background: transparent;
-      color: #dc2626;
-      border: 1px solid #fca5a1;
-      border-radius: 4px;
+      color: var(--stp-danger);
+      border: 1px solid var(--stp-danger-border);
+      border-radius: var(--stp-radius-sm);
       cursor: pointer;
       white-space: nowrap;
     }
     #midscene-logout-btn:hover {
-      background: #fef2f2;
+      background: var(--stp-danger-soft);
     }
     #midscene-clear-btn {
       display: inline-flex;
@@ -93,16 +146,16 @@
       gap: 4px;
       padding: 4px 10px;
       font-size: 12px;
-      background: #fff;
-      color: #dc2626;
-      border: 1px solid #fca5a1;
-      border-radius: 4px;
+      background: var(--stp-fill);
+      color: var(--stp-danger);
+      border: 1px solid var(--stp-danger-border);
+      border-radius: var(--stp-radius-sm);
       cursor: pointer;
-      transition: background 0.2s;
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
       white-space: nowrap;
     }
     #midscene-clear-btn:hover {
-      background: #fef2f2;
+      background: var(--stp-danger-soft);
     }
 
     /* ─── Export modal ───────────────────────────────────── */
@@ -114,7 +167,7 @@
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(0,0,0,0.5);
+      background: var(--stp-overlay);
       z-index: 99999;
       align-items: center;
       justify-content: center;
@@ -126,8 +179,8 @@
     }
     #midscene-modal {
       background: #fff;
-      border-radius: 8px;
-      box-shadow: 0 4px 24px rgba(0,0,0,0.2);
+      border-radius: var(--stp-radius-lg);
+      box-shadow: var(--stp-shadow-lg);
       max-width: 90vw;
       max-height: 85vh;
       width: 700px;
@@ -136,29 +189,13 @@
       overflow: hidden;
     }
     #midscene-modal-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 16px;
-      border-bottom: 1px solid #e5e7eb;
+      padding: 14px 20px;
     }
     #midscene-modal-header h3 {
-      margin: 0;
-      font-size: 15px;
-      color: #111827;
+      color: var(--stp-text-1);
     }
-    #midscene-modal-close {
-      background: none;
-      border: none;
-      font-size: 20px;
-      cursor: pointer;
-      color: #6b7280;
-      padding: 0 4px;
-      line-height: 1;
-    }
-    #midscene-modal-close:hover { color: #111827; }
     #midscene-modal-body {
-      padding: 16px;
+      padding: 20px;
       overflow-y: auto;
       flex: 1;
     }
@@ -166,7 +203,7 @@
     .midscene-msg-banner {
       padding: 10px 14px;
       margin-bottom: 14px;
-      border-radius: 6px;
+      border-radius: var(--stp-radius);
       font-size: 13px;
       line-height: 1.5;
       font-weight: 500;
@@ -174,7 +211,7 @@
       overflow: hidden;
       max-height: 0;
       opacity: 0;
-      transition: max-height 0.3s ease-out, opacity 0.25s ease-out;
+      transition: max-height var(--stp-dur-slow) var(--stp-ease-enter), opacity var(--stp-dur-base) var(--stp-ease-enter);
     }
     .midscene-msg-banner.show {
       display: block;
@@ -184,22 +221,22 @@
     .midscene-msg-banner.hide {
       max-height: 0;
       opacity: 0;
-      transition: max-height 0.25s ease-in, opacity 0.2s ease-in;
+      transition: max-height var(--stp-dur-base) var(--stp-ease-leave), opacity var(--stp-dur-fast) var(--stp-ease-leave);
     }
     .midscene-msg-banner.error {
-      background: #fef2f2;
-      color: #dc2626;
-      border: 1px solid #fecaca;
+      background: var(--stp-danger-soft);
+      color: var(--stp-danger);
+      border: 1px solid var(--stp-danger-border);
     }
     .midscene-msg-banner.success {
-      background: #f0fdf4;
-      color: #16a34a;
-      border: 1px solid #bbf7d0;
+      background: var(--stp-success-soft);
+      color: var(--stp-success);
+      border: 1px solid var(--stp-success-border);
     }
     .midscene-msg-banner.warning {
-      background: #fffbeb;
-      color: #d97706;
-      border: 1px solid #fde68a;
+      background: var(--stp-warning-soft);
+      color: var(--stp-warning);
+      border: 1px solid var(--stp-warning-border);
     }
     #midscene-modal-body pre {
       margin: 0;
@@ -208,39 +245,36 @@
       font-family: 'SF Mono', Monaco, 'Cascadia Code', Consolas, monospace;
       font-size: 13px;
       line-height: 1.6;
-      color: #1f2937;
+      color: var(--stp-text-2);
     }
     #midscene-modal-footer {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-      padding: 10px 16px;
-      border-top: 1px solid #e5e7eb;
+      padding: 12px 20px;
+      border-top: 1px solid var(--stp-border);
     }
     #midscene-modal-footer button {
       padding: 6px 14px;
       font-size: 12px;
-      border-radius: 4px;
+      border-radius: var(--stp-radius-sm);
       cursor: pointer;
-      border: 1px solid #d1d5db;
+      border: 1px solid var(--stp-border-strong);
       background: #fff;
-      color: #374151;
+      color: var(--stp-text-2);
     }
-    #midscene-modal-footer button:hover { background: #f3f4f6; }
+    #midscene-modal-footer button:hover { background: var(--stp-fill); }
     #midscene-modal-footer .copy-btn {
-      background: #3388FF;
+      background: var(--stp-primary);
       color: #fff;
-      border-color: #3388FF;
+      border-color: var(--stp-primary);
     }
-    #midscene-modal-footer .copy-btn:hover { background: #1A75FF; }
+    #midscene-modal-footer .copy-btn:hover { background: var(--stp-primary-hover); }
     #midscene-modal-body .empty-msg {
-      color: #6b7280;
+      color: var(--stp-text-3);
       font-size: 13px;
       text-align: center;
       padding: 40px 0;
     }
     #midscene-modal-body .error-msg {
-      color: #dc2626;
+      color: var(--stp-danger);
       font-size: 13px;
     }
 
@@ -252,39 +286,39 @@
       display: block;
       font-size: 12px;
       font-weight: 600;
-      color: #374151;
+      color: var(--stp-text-2);
       margin-bottom: 4px;
     }
     .midscene-form-group input {
       width: 100%;
       padding: 6px 10px;
       font-size: 13px;
-      border: 1px solid #d1d5db;
-      border-radius: 4px;
+      border: 1px solid var(--stp-border-strong);
+      border-radius: var(--stp-radius-sm);
       outline: none;
       box-sizing: border-box;
-      transition: border-color 0.2s;
+      transition: border-color var(--stp-dur-fast) var(--stp-ease), box-shadow var(--stp-dur-fast) var(--stp-ease);
     }
     .midscene-form-group input:focus {
-      border-color: #3388FF;
-      box-shadow: 0 0 0 2px rgba(51,136,255,0.15);
+      border-color: var(--stp-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
     }
 
     /* ─── Step list ────────────────────────────────── */
     .midscene-step-list {
       margin-top: 6px;
-      border: 1px solid #e5e7eb;
-      border-radius: 4px;
+      border: 1px solid var(--stp-border);
+      border-radius: var(--stp-radius-sm);
       max-height: 320px;
       overflow-y: auto;
     }
     .midscene-step-list-title {
       font-size: 12px;
       font-weight: 600;
-      color: #374151;
+      color: var(--stp-text-2);
       padding: 8px 10px;
-      border-bottom: 1px solid #e5e7eb;
-      background: #f9fafb;
+      border-bottom: 1px solid var(--stp-border);
+      background: var(--stp-fill);
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -294,28 +328,28 @@
       align-items: center;
       gap: 8px;
       padding: 7px 10px;
-      border-bottom: 1px solid #f3f4f6;
+      border-bottom: 1px solid var(--stp-fill);
       font-size: 13px;
-      transition: background 0.15s;
+      transition: background-color var(--stp-dur-fast) var(--stp-ease);
     }
     .midscene-step-item:last-child {
       border-bottom: none;
     }
     .midscene-step-item:hover {
-      background: #f9fafb;
+      background: var(--stp-fill);
     }
     .midscene-step-item.checked {
-      background: #f0f7ff;
+      background: var(--stp-primary-soft);
     }
     .midscene-step-item.exported {
-      background: #fffbeb;
+      background: var(--stp-warning-soft);
     }
     .midscene-step-checkbox {
       flex-shrink: 0;
       width: 15px;
       height: 15px;
       cursor: pointer;
-      accent-color: #3388FF;
+      accent-color: var(--stp-primary);
     }
     .midscene-step-status {
       flex-shrink: 0;
@@ -325,22 +359,22 @@
       align-items: center;
       justify-content: center;
       border-radius: 50%;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: bold;
       color: #fff;
     }
     .midscene-step-status.success {
-      background: #00c758;
+      background: var(--stp-success);
     }
     .midscene-step-status.failure {
-      background: #fb2c36;
+      background: var(--stp-danger);
     }
     .midscene-step-status.exported {
-      background: #d97706;
+      background: var(--stp-warning);
     }
     .midscene-step-status.loading {
-      background: #1890ff;
-      animation: midscene-step-pulse 1s ease-in-out infinite;
+      background: var(--stp-primary);
+      animation: midscene-step-pulse 1s var(--stp-ease) infinite;
     }
     @keyframes midscene-step-pulse {
       0%, 100% { opacity: 1; }
@@ -349,16 +383,16 @@
     .midscene-step-text {
       flex: 1;
       word-break: break-word;
-      color: #1f2937;
+      color: var(--stp-text-2);
       line-height: 1.4;
     }
     .midscene-step-exported-badge {
       flex-shrink: 0;
-      font-size: 11px;
-      color: #d97706;
-      background: #fef3c7;
-      border: 1px solid #fde68a;
-      border-radius: 4px;
+      font-size: 12px;
+      color: var(--stp-warning);
+      background: var(--stp-warning-border);
+      border: 1px solid var(--stp-warning-border);
+      border-radius: var(--stp-radius-sm);
       padding: 2px 6px;
       max-width: 160px;
       overflow: hidden;
@@ -366,17 +400,17 @@
       white-space: nowrap;
     }
     .midscene-step-item.disabled .midscene-step-text {
-      color: #9ca3af;
+      color: var(--stp-text-4);
       text-decoration: line-through;
     }
     .midscene-step-item.exported.disabled .midscene-step-text {
-      color: #b45309;
+      color: var(--stp-warning-text);
       text-decoration: none;
       opacity: 0.75;
     }
     .midscene-step-count {
-      font-size: 11px;
-      color: #6b7280;
+      font-size: 12px;
+      color: var(--stp-text-3);
       margin-top: 6px;
       text-align: right;
     }
@@ -389,7 +423,7 @@
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(0,0,0,0.5);
+      background: var(--stp-overlay);
       z-index: 99999;
       align-items: center;
       justify-content: center;
@@ -399,18 +433,11 @@
       display: flex;
     }
     #midscene-urlconfig-card {
-      background: #fff;
-      border-radius: 10px;
-      box-shadow: 0 4px 24px rgba(0,0,0,0.2);
-      padding: 24px 24px 18px;
+      overflow: hidden;
+      border-radius: var(--stp-radius-lg);
+      box-shadow: var(--stp-shadow-lg);
       width: 360px;
       max-width: 90%;
-      text-align: center;
-    }
-    #midscene-urlconfig-card h3 {
-      margin: 0 0 8px 0;
-      font-size: 16px;
-      color: #111827;
     }
     #midscene-urlconfig-card .urlconfig-form-group {
       margin-bottom: 14px;
@@ -420,7 +447,7 @@
       display: block;
       font-size: 12px;
       font-weight: 600;
-      color: #374151;
+      color: var(--stp-text-2);
       margin-bottom: 4px;
     }
     #midscene-urlconfig-input {
@@ -428,14 +455,14 @@
       padding: 8px 12px;
       font-size: 13px;
       font-family: 'SF Mono', Monaco, Consolas, monospace;
-      border: 1px solid #d1d5db;
-      border-radius: 6px;
+      border: 1px solid var(--stp-border-strong);
+      border-radius: var(--stp-radius);
       outline: none;
       box-sizing: border-box;
     }
     #midscene-urlconfig-input:focus {
-      border-color: #3388FF;
-      box-shadow: 0 0 0 2px rgba(51,136,255,0.15);
+      border-color: var(--stp-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
     }
     #midscene-urlconfig-btns {
       display: flex;
@@ -446,34 +473,27 @@
       padding: 8px 0;
       font-size: 13px;
       font-weight: 600;
-      border-radius: 6px;
+      border-radius: var(--stp-radius);
       cursor: pointer;
-      border: 1px solid #d1d5db;
+      border: 1px solid var(--stp-border-strong);
       background: #fff;
-      color: #374151;
+      color: var(--stp-text-2);
     }
-    #midscene-urlconfig-btns button:hover { background: #f3f4f6; }
+    #midscene-urlconfig-btns button:hover { background: var(--stp-fill); }
     #midscene-urlconfig-save {
-      background: #3388FF !important;
+      background: var(--stp-primary) !important;
       color: #fff !important;
-      border-color: #3388FF !important;
+      border-color: var(--stp-primary) !important;
     }
-    #midscene-urlconfig-save:hover { background: #1A75FF !important; }
+    #midscene-urlconfig-save:hover { background: var(--stp-primary-hover) !important; }
 
     /* ─── Random number dialog ───────────────────────────── */
     #midscene-random-card {
-      background: #fff;
-      border-radius: 10px;
-      box-shadow: 0 4px 24px rgba(0,0,0,0.2);
-      padding: 24px 24px 18px;
-      width: 320px;
+      overflow: hidden;
+      border-radius: var(--stp-radius-lg);
+      box-shadow: var(--stp-shadow-lg);
+      width: 360px;
       max-width: 90%;
-      text-align: center;
-    }
-    #midscene-random-card h3 {
-      margin: 0 0 14px 0;
-      font-size: 16px;
-      color: #111827;
     }
     #midscene-random-card .random-form-group {
       margin-bottom: 12px;
@@ -483,34 +503,34 @@
       display: block;
       font-size: 12px;
       font-weight: 600;
-      color: #374151;
+      color: var(--stp-text-2);
       margin-bottom: 4px;
     }
     #midscene-random-digits {
       width: 100%;
       padding: 8px 12px;
       font-size: 14px;
-      border: 1px solid #d1d5db;
-      border-radius: 6px;
+      border: 1px solid var(--stp-border-strong);
+      border-radius: var(--stp-radius);
       outline: none;
       box-sizing: border-box;
     }
     #midscene-random-digits:focus {
-      border-color: #3388FF;
-      box-shadow: 0 0 0 2px rgba(51,136,255,0.15);
+      border-color: var(--stp-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
     }
     #midscene-random-result {
       min-height: 34px;
       padding: 8px 10px;
-      margin-bottom: 14px;
+      margin-bottom: 0;
       font-family: 'SF Mono', Monaco, Consolas, monospace;
       font-size: 17px;
       font-weight: 600;
       letter-spacing: 1px;
-      color: #111827;
-      background: #f9fafb;
-      border: 1px dashed #d1d5db;
-      border-radius: 6px;
+      color: var(--stp-text-1);
+      background: var(--stp-fill);
+      border: 1px dashed var(--stp-border-strong);
+      border-radius: var(--stp-radius);
       word-break: break-all;
     }
     #midscene-random-btns {
@@ -522,19 +542,19 @@
       padding: 8px 0;
       font-size: 13px;
       font-weight: 600;
-      border-radius: 6px;
+      border-radius: var(--stp-radius);
       cursor: pointer;
-      border: 1px solid #d1d5db;
+      border: 1px solid var(--stp-border-strong);
       background: #fff;
-      color: #374151;
+      color: var(--stp-text-2);
     }
-    #midscene-random-btns button:hover { background: #f3f4f6; }
+    #midscene-random-btns button:hover { background: var(--stp-fill); }
     #midscene-random-generate {
-      background: #3388FF !important;
+      background: var(--stp-primary) !important;
       color: #fff !important;
-      border-color: #3388FF !important;
+      border-color: var(--stp-primary) !important;
     }
-    #midscene-random-generate:hover { background: #1A75FF !important; }
+    #midscene-random-generate:hover { background: var(--stp-primary-hover) !important; }
 
     /* ─── Auth overlay (login mask) ─────────────────── */
     #midscene-auth-overlay {
@@ -544,7 +564,7 @@
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(255,255,255,0.97);
+      background: var(--stp-mask);
       z-index: 9998;
       flex-direction: column;
       align-items: center;
@@ -554,69 +574,77 @@
       display: flex;
     }
     #midscene-auth-card {
-      background: #fff;
-      border-radius: 10px;
-      box-shadow: 0 4px 24px rgba(0,0,0,0.12);
-      padding: 32px 28px;
-      width: 340px;
+      overflow: hidden;
+      border-radius: var(--stp-radius-lg);
+      box-shadow: var(--stp-shadow-lg);
+      width: 360px;
       max-width: 90%;
-      text-align: center;
-    }
-    #midscene-auth-card h3 {
-      margin: 0 0 4px 0;
-      font-size: 18px;
-      color: #111827;
     }
     #midscene-auth-card .auth-subtitle {
       font-size: 12px;
-      color: #6b7280;
-      margin-bottom: 20px;
+      color: var(--stp-text-3);
+      margin: -4px 0 18px;
     }
     #midscene-auth-card .auth-form-group {
       margin-bottom: 14px;
       text-align: left;
     }
+    #midscene-auth-card .auth-form-group:last-child {
+      margin-bottom: 0;
+    }
     #midscene-auth-card .auth-form-group label {
       display: block;
       font-size: 12px;
       font-weight: 600;
-      color: #374151;
+      color: var(--stp-text-2);
       margin-bottom: 4px;
     }
     #midscene-auth-card .auth-form-group input {
       width: 100%;
       padding: 8px 12px;
       font-size: 13px;
-      border: 1px solid #d1d5db;
-      border-radius: 6px;
+      border: 1px solid var(--stp-border-strong);
+      border-radius: var(--stp-radius);
       outline: none;
       box-sizing: border-box;
-      transition: border-color 0.2s;
+      transition: border-color var(--stp-dur-fast) var(--stp-ease), box-shadow var(--stp-dur-fast) var(--stp-ease);
     }
     #midscene-auth-card .auth-form-group input:focus {
-      border-color: #3388FF;
-      box-shadow: 0 0 0 2px rgba(51,136,255,0.15);
+      border-color: var(--stp-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
     }
     #midscene-auth-error {
       display: none;
       padding: 8px 12px;
       margin-bottom: 12px;
-      background: #fef2f2;
-      color: #dc2626;
-      border: 1px solid #fecaca;
-      border-radius: 6px;
+      background: var(--stp-danger-soft);
+      color: var(--stp-danger);
+      border: 1px solid var(--stp-danger-border);
+      border-radius: var(--stp-radius);
       font-size: 12px;
       text-align: center;
     }
-    #midscene-auth-error.show {
+    #midscene-auth-error.show,
+    .stp-dialog-error.show {
       display: block;
+    }
+    .stp-dialog-error {
+      display: none;
+      padding: 8px 12px;
+      margin-bottom: 14px;
+      background: var(--stp-danger-soft);
+      color: var(--stp-danger);
+      border: 1px solid var(--stp-danger-border);
+      border-radius: var(--stp-radius);
+      font-size: 12px;
+      line-height: 1.5;
     }
     #midscene-auth-url-hint {
       display: none;
       margin-top: 6px;
-      font-size: 11.5px;
+      font-size: 12px;
       line-height: 1.5;
-      color: #d97706;
+      color: var(--stp-warning);
     }
     #midscene-auth-url-hint.show {
       display: block;
@@ -626,18 +654,18 @@
       padding: 9px 0;
       font-size: 14px;
       font-weight: 600;
-      background: #3388FF;
+      background: var(--stp-primary);
       color: #fff;
       border: none;
-      border-radius: 6px;
+      border-radius: var(--stp-radius);
       cursor: pointer;
-      transition: background 0.2s;
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
     }
     #midscene-auth-login-btn:hover {
-      background: #1A75FF;
+      background: var(--stp-primary-hover);
     }
     #midscene-auth-login-btn:disabled {
-      background: #9ca3af;
+      background: var(--stp-text-4);
       cursor: not-allowed;
     }
 
@@ -649,7 +677,7 @@
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(255,255,255,0.97);
+      background: var(--stp-mask);
       z-index: 9998;
       flex-direction: column;
       align-items: center;
@@ -659,23 +687,22 @@
       display: flex;
     }
     #midscene-project-dialog-card {
-      background: #fff;
-      border-radius: 10px;
-      box-shadow: 0 4px 24px rgba(0,0,0,0.12);
-      padding: 28px 24px;
+      overflow: hidden;
+      border-radius: var(--stp-radius-lg);
+      box-shadow: var(--stp-shadow-lg);
       width: 360px;
       max-width: 90%;
-      text-align: center;
-    }
-    #midscene-project-dialog-card h3 {
-      margin: 0 0 4px 0;
-      font-size: 17px;
-      color: #111827;
     }
     #midscene-project-dialog-card .proj-subtitle {
       font-size: 12px;
-      color: #6b7280;
-      margin-bottom: 18px;
+      color: var(--stp-text-3);
+      margin: -4px 0 16px;
+    }
+    #midscene-project-dialog-card .proj-form-group + .proj-form-group {
+      margin-top: 14px;
+    }
+    #midscene-project-dialog-card .proj-form-group:last-child {
+      margin-bottom: 0;
     }
     #midscene-project-dialog-card .proj-form-group {
       margin-bottom: 14px;
@@ -685,7 +712,7 @@
       display: block;
       font-size: 12px;
       font-weight: 600;
-      color: #374151;
+      color: var(--stp-text-2);
       margin-bottom: 4px;
     }
     #midscene-project-dialog-card select,
@@ -693,18 +720,18 @@
       width: 100%;
       padding: 8px 12px;
       font-size: 13px;
-      border: 1px solid #d1d5db;
-      border-radius: 6px;
+      border: 1px solid var(--stp-border-strong);
+      border-radius: var(--stp-radius);
       outline: none;
       box-sizing: border-box;
-      transition: border-color 0.2s;
+      transition: border-color var(--stp-dur-fast) var(--stp-ease), box-shadow var(--stp-dur-fast) var(--stp-ease);
       background: #fff;
-      color: #111827;
+      color: var(--stp-text-1);
     }
     #midscene-project-dialog-card select:focus,
     #midscene-project-dialog-card .proj-input:focus {
-      border-color: #3388FF;
-      box-shadow: 0 0 0 2px rgba(51,136,255,0.15);
+      border-color: var(--stp-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
     }
     #midscene-new-project-wrap {
       display: none;
@@ -715,7 +742,7 @@
     #midscene-project-empty-msg {
       display: none;
       text-align: center;
-      color: #9ca3af;
+      color: var(--stp-text-4);
       font-size: 13px;
       padding: 8px 0;
     }
@@ -729,27 +756,27 @@
       padding: 8px 0;
       font-size: 13px;
       font-weight: 600;
-      border-radius: 6px;
+      border-radius: var(--stp-radius);
       cursor: pointer;
-      border: 1px solid #d1d5db;
+      border: 1px solid var(--stp-border-strong);
       background: #fff;
-      color: #374151;
-      transition: background 0.2s;
+      color: var(--stp-text-2);
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
     }
     #midscene-project-dialog-btns button:hover {
-      background: #f3f4f6;
+      background: var(--stp-fill);
     }
     #midscene-project-dialog-btns .proj-confirm-btn {
-      background: #3388FF;
+      background: var(--stp-primary);
       color: #fff;
-      border-color: #3388FF;
+      border-color: var(--stp-primary);
     }
     #midscene-project-dialog-btns .proj-confirm-btn:hover {
-      background: #1A75FF;
+      background: var(--stp-primary-hover);
     }
     #midscene-project-dialog-btns .proj-confirm-btn:disabled {
-      background: #9ca3af;
-      border-color: #9ca3af;
+      background: var(--stp-text-4);
+      border-color: var(--stp-text-4);
       cursor: not-allowed;
     }
 
@@ -759,9 +786,9 @@
       flex-direction: column;
       gap: 6px;
       padding: 8px 10px;
-      border: 1px solid #e5e7eb;
-      border-radius: 4px;
-      background: #f9fafb;
+      border: 1px solid var(--stp-border);
+      border-radius: var(--stp-radius-sm);
+      background: var(--stp-fill);
     }
     .midscene-login-type-item {
       display: flex;
@@ -769,56 +796,56 @@
       gap: 6px;
       font-size: 13px;
       font-weight: normal;
-      color: #374151;
+      color: var(--stp-text-2);
       cursor: pointer;
       margin-bottom: 0;
     }
     .midscene-login-type-item input[type="radio"] {
       width: 14px;
       height: 14px;
-      accent-color: #3388FF;
+      accent-color: var(--stp-primary);
       cursor: pointer;
     }
     .midscene-login-cache-hint {
       margin-top: 6px;
       font-size: 12px;
       padding: 4px 8px;
-      border-radius: 4px;
+      border-radius: var(--stp-radius-sm);
     }
     .midscene-login-cache-hint.cached {
-      color: #16a34a;
-      background: #f0fdf4;
-      border: 1px solid #bbf7d0;
+      color: var(--stp-success);
+      background: var(--stp-success-soft);
+      border: 1px solid var(--stp-success-border);
     }
     .midscene-login-cache-hint.uncached {
-      color: #d97706;
-      background: #fffbeb;
-      border: 1px solid #fde68a;
+      color: var(--stp-warning);
+      background: var(--stp-warning-soft);
+      border: 1px solid var(--stp-warning-border);
     }
     .midscene-new-login-input {
       width: 100%;
       padding: 6px 10px;
       font-size: 13px;
-      border: 1px solid #d1d5db;
-      border-radius: 4px;
+      border: 1px solid var(--stp-border-strong);
+      border-radius: var(--stp-radius-sm);
       outline: none;
       box-sizing: border-box;
       margin-bottom: 6px;
       font-family: inherit;
     }
     .midscene-new-login-input:focus {
-      border-color: #3388FF;
-      box-shadow: 0 0 0 2px rgba(51,136,255,0.15);
+      border-color: var(--stp-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
     }
     #midscene-new-login-group {
-      background: #f7f9fc;
-      border-radius: 6px;
+      background: var(--stp-fill);
+      border-radius: var(--stp-radius);
       padding: 10px;
     }
     .midscene-test-url-hint {
       margin-top: 4px;
       font-size: 12px;
-      color: #9ca3af;
+      color: var(--stp-text-4);
     }
     .midscene-login-field-row {
       display: flex;
@@ -829,7 +856,7 @@
     .midscene-login-field-label {
       flex: 0 0 64px;
       font-size: 12px;
-      color: #6b7280;
+      color: var(--stp-text-3);
       text-align: right;
     }
     .midscene-login-field-row .midscene-new-login-input {
@@ -839,8 +866,8 @@
     .midscene-extra-step {
       padding: 8px;
       background: #fff;
-      border: 1px dashed #d1d5db;
-      border-radius: 6px;
+      border: 1px dashed var(--stp-border-strong);
+      border-radius: var(--stp-radius);
       margin-bottom: 6px;
     }
     .midscene-extra-step .midscene-login-field-row:last-child {
@@ -850,7 +877,7 @@
       flex: 0 0 auto;
       background: none;
       border: none;
-      color: #dc2626;
+      color: var(--stp-danger);
       font-size: 12px;
       cursor: pointer;
       padding: 2px 6px;
@@ -858,7 +885,7 @@
     .midscene-add-extra-step-btn {
       background: none;
       border: none;
-      color: #3388FF;
+      color: var(--stp-primary);
       font-size: 13px;
       cursor: pointer;
       padding: 4px 0;
@@ -874,18 +901,18 @@
       margin-top: 8px;
     }
     .midscene-save-login-btn {
-      background: #3388FF;
+      background: var(--stp-primary);
       color: #fff;
       border: none;
-      border-radius: 4px;
+      border-radius: var(--stp-radius-sm);
       padding: 6px 16px;
       font-size: 13px;
       cursor: pointer;
     }
-    .midscene-save-login-btn:hover { background: #2277ee; }
+    .midscene-save-login-btn:hover { background: var(--stp-primary); }
     .midscene-login-save-hint {
       font-size: 12px;
-      color: #9ca3af;
+      color: var(--stp-text-4);
     }
 
     /* ─── Select form-group styling ───────────────── */
@@ -893,21 +920,281 @@
       width: 100%;
       padding: 6px 10px;
       font-size: 13px;
-      border: 1px solid #d1d5db;
-      border-radius: 4px;
+      border: 1px solid var(--stp-border-strong);
+      border-radius: var(--stp-radius-sm);
       outline: none;
       box-sizing: border-box;
       background: #fff;
-      color: #111827;
-      transition: border-color 0.2s;
+      color: var(--stp-text-1);
+      transition: border-color var(--stp-dur-fast) var(--stp-ease), box-shadow var(--stp-dur-fast) var(--stp-ease);
     }
     .midscene-form-group select:focus {
-      border-color: #3388FF;
-      box-shadow: 0 0 0 2px rgba(51,136,255,0.15);
+      border-color: var(--stp-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
+    }
+
+
+    /* ─── 统一规格：按钮 / 输入框 / 弹窗标题，与平台前端一致（32px 高、8px 圆角、13px 字、500 字重） ─── */
+    #midscene-modal-footer button,
+    #midscene-urlconfig-btns button,
+    #midscene-random-btns button,
+    #midscene-project-dialog-btns button,
+    #midscene-confirm-btns button,
+    #midscene-auth-login-btn,
+    .midscene-save-login-btn {
+      min-height: 32px;
+      padding: 4px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      font-family: inherit;
+      border-radius: var(--stp-radius);
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
+    }
+    .midscene-form-group input,
+    .midscene-form-group select,
+    .midscene-new-login-input,
+    #midscene-urlconfig-input,
+    #midscene-random-digits,
+    #midscene-auth-card .auth-form-group input,
+    #midscene-project-dialog-card select,
+    #midscene-project-dialog-card .proj-input {
+      padding: 5px 10px;
+      font-size: 13px;
+      font-family: inherit;
+      border-radius: var(--stp-radius);
+      transition: border-color var(--stp-dur-fast) var(--stp-ease), box-shadow var(--stp-dur-fast) var(--stp-ease);
+    }
+    #midscene-modal-header h3,
+    #midscene-urlconfig-card h3,
+    #midscene-random-card h3,
+    #midscene-project-dialog-card h3,
+    #midscene-auth-card h3,
+    #midscene-confirm-card h3 {
+      font-size: 16px;
+      font-weight: 600;
+    }
+    #midscene-urlconfig-card .urlconfig-form-group {
+      margin-bottom: 0;
+    }
+    #midscene-urlconfig-card,
+    #midscene-random-card,
+    #midscene-auth-card,
+    #midscene-project-dialog-card {
+      box-shadow: var(--stp-shadow-lg);
+    }
+
+    /* ─── 弹窗骨架：标题栏（标题 + 关闭）/ 内容 / 底部按钮，与平台 el-dialog 一致 ─── */
+    .stp-dialog {
+      background: #fff;
+      text-align: left;
+    }
+    .stp-dialog-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--stp-border);
+    }
+    .stp-dialog-header h3 {
+      margin: 0;
+      color: var(--stp-text-1);
+    }
+    .stp-dialog-close {
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border: none;
+      border-radius: var(--stp-radius-sm);
+      background: transparent;
+      color: var(--stp-text-3);
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
+    }
+    .stp-dialog-close:hover {
+      background: var(--stp-fill);
+      color: var(--stp-text-1);
+    }
+    .stp-dialog-body {
+      padding: 20px;
+    }
+    .stp-dialog-message {
+      margin: 0 0 16px;
+      font-size: 13px;
+      line-height: 1.7;
+      color: var(--stp-text-2);
+      white-space: pre-line;
+    }
+    .stp-dialog-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 20px;
+      border-top: 1px solid var(--stp-border);
+    }
+    #midscene-urlconfig-btns,
+    #midscene-random-btns,
+    #midscene-project-dialog-btns {
+      margin-top: 0;
+    }
+    #midscene-urlconfig-btns button,
+    #midscene-random-btns button,
+    #midscene-project-dialog-btns button {
+      flex: 0 0 auto;
+      min-width: 72px;
+    }
+    .stp-dialog-footer-single button {
+      flex: 1;
+    }
+
+    /* ─── 确认弹窗（替代浏览器原生 confirm） ──────────────── */
+    #midscene-confirm-overlay {
+      --stp-confirm-accent: var(--stp-primary);
+      --stp-confirm-accent-hover: var(--stp-primary-hover);
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: var(--stp-overlay);
+      z-index: 100000;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    #midscene-confirm-overlay.danger {
+      --stp-confirm-accent: var(--stp-danger);
+      --stp-confirm-accent-hover: color-mix(in srgb, var(--stp-danger) 88%, #000);
+    }
+    #midscene-confirm-overlay.active {
+      display: flex;
+    }
+    #midscene-confirm-card {
+      overflow: hidden;
+      border-radius: var(--stp-radius-lg);
+      box-shadow: var(--stp-shadow-lg);
+      width: 360px;
+      max-width: 90%;
+    }
+    #midscene-confirm-btns button {
+      min-width: 72px;
+      cursor: pointer;
+      border: 1px solid var(--stp-border-strong);
+      background: #fff;
+      color: var(--stp-text-2);
+    }
+    #midscene-confirm-btns button:hover {
+      background: var(--stp-fill);
+    }
+    #midscene-confirm-overlay #midscene-confirm-ok {
+      background: var(--stp-confirm-accent);
+      color: #fff;
+      border-color: var(--stp-confirm-accent);
+    }
+    #midscene-confirm-overlay #midscene-confirm-ok:hover {
+      background: var(--stp-confirm-accent-hover);
+      border-color: var(--stp-confirm-accent-hover);
+    }
+
+    /* ─── 动效：弹层淡入 + 卡片轻微上浮，步骤项插入淡入（display 切换时动画会重新播放） ─── */
+    #midscene-modal-overlay.active,
+    #midscene-random-overlay.active,
+    #midscene-urlconfig-overlay.active,
+    #midscene-auth-overlay.active,
+    #midscene-project-dialog-overlay.active,
+    #midscene-confirm-overlay.active {
+      animation: stp-fade var(--stp-dur-base) var(--stp-ease-enter);
+    }
+    #midscene-modal,
+    #midscene-random-card,
+    #midscene-urlconfig-card,
+    #midscene-auth-card,
+    #midscene-project-dialog-card,
+    #midscene-confirm-card {
+      animation: stp-pop var(--stp-dur-slow) var(--stp-ease-enter);
+    }
+    .midscene-step-item {
+      animation: stp-fade var(--stp-dur-base) var(--stp-ease-enter);
+    }
+    @keyframes stp-fade {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes stp-pop {
+      from { opacity: 0; transform: translateY(6px) scale(0.98); }
+      to { opacity: 1; transform: none; }
+    }
+
+    /* ─── 滚动条：与平台一致的 6px 细滚动条 ─── */
+    .midscene-step-list::-webkit-scrollbar,
+    #midscene-modal-body::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .midscene-step-list::-webkit-scrollbar-track,
+    #midscene-modal-body::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .midscene-step-list::-webkit-scrollbar-thumb,
+    #midscene-modal-body::-webkit-scrollbar-thumb {
+      background: var(--stp-border-strong);
+      border-radius: 3px;
     }
 
     /* Dark mode support */
     @media (prefers-color-scheme: dark) {
+      /* 令牌切到深色：下面没有逐条覆盖到的定制元素（地址配置、登录类型、补充步骤等）也跟着变深 */
+      :root {
+        --stp-primary: #6e86ff;
+        --stp-primary-hover: #8598ff;
+        --stp-primary-soft: rgba(110, 134, 255, 0.16);
+        --stp-text-1: #e6e8eb;
+        --stp-text-2: #c0c4cc;
+        --stp-text-3: #8f959e;
+        --stp-text-4: #6b7280;
+        --stp-border: #3a3f47;
+        --stp-border-strong: #4b515a;
+        --stp-fill: #2b3038;
+        --stp-success: #4cbd8b;
+        --stp-success-soft: rgba(46, 158, 110, 0.16);
+        --stp-success-border: #2f6b52;
+        --stp-success-text: #7fd6ab;
+        --stp-warning: #e9a04a;
+        --stp-warning-soft: rgba(217, 133, 43, 0.16);
+        --stp-warning-border: #7a5327;
+        --stp-warning-text: #f0b86e;
+        --stp-danger: #ef7272;
+        --stp-danger-soft: rgba(214, 69, 69, 0.16);
+        --stp-danger-border: #7a3a3a;
+        --stp-danger-text: #f29a9a;
+        --stp-mask: rgba(24, 27, 31, 0.97);
+        --stp-overlay: rgba(0, 0, 0, 0.6);
+      }
+      #midscene-toolbar .toolbar-title {
+        color: #e5e7eb;
+      }
+      /* 之前深色块没覆盖到的「连接平台失败」弹窗 */
+      #midscene-urlconfig-card {
+        background: #1f2937;
+      }
+      #midscene-urlconfig-btns button {
+        background: #374151;
+        border-color: #4b5563;
+        color: #e5e7eb;
+      }
+      #midscene-urlconfig-input {
+        background: #374151;
+        border-color: #4b5563;
+        color: #e5e7eb;
+      }
+
       #midscene-toolbar {
         background: #1f2937;
         border-bottom-color: #374151;
@@ -1044,6 +1331,15 @@
         border-color: #4b5563;
       }
       #midscene-project-dialog-btns button:hover { background: #4b5563; }
+      /* 确认弹窗 dark */
+      #midscene-confirm-card {
+        background: #1f2937;
+      }
+      #midscene-confirm-btns button {
+        background: #374151;
+        color: #e5e7eb;
+        border-color: #4b5563;
+      }
       .midscene-form-group select {
         background: #374151;
         border-color: #4b5563;
@@ -1067,8 +1363,8 @@
 <body>
   <div id="midscene-toolbar">
     <span class="toolbar-title">测试用例可视化插件<span class="toolbar-version">v1.92</span></span>
-    <span id="midscene-contact-icon" title="如有疑问请联系平台负责人：唐天野、田少聪、李玮" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#e5e7eb;color:#6b7280;font-size:11px;font-weight:bold;cursor:help;margin-left:4px;line-height:1;">?</span>
-    <span id="midscene-user-display" style="display:none; font-size:12px; color:#6b7280; margin-right:6px;">用户: -</span>
+    <span id="midscene-contact-icon" title="如有疑问请联系平台负责人：唐天野、田少聪、李玮" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--stp-fill);color:var(--stp-text-3);font-size:11px;font-weight:bold;cursor:help;margin-left:4px;line-height:1;">?</span>
+    <span id="midscene-user-display" style="display:none; font-size:12px; color:var(--stp-text-3); margin-right:6px;">用户: -</span>
     <button id="midscene-random-btn" title="生成指定位数随机数并填入聊天输入框">随机数</button>
     <button id="midscene-clear-btn" title="仅清除历史录制的步骤（登录信息、平台地址、项目选择均保留）">清空</button>
     <button id="midscene-logout-btn" style="display:none;" title="退出登录">登出</button>
@@ -1078,15 +1374,15 @@
 
   <!-- ─── Export Result Modal ─────────────────────────── -->
   <div id="midscene-modal-overlay">
-    <div id="midscene-modal">
-      <div id="midscene-modal-header">
+    <div id="midscene-modal" class="stp-dialog">
+      <div id="midscene-modal-header" class="stp-dialog-header">
         <h3>生成测试用例</h3>
-        <button id="midscene-modal-close">&times;</button>
+        <button type="button" id="midscene-modal-close" class="stp-dialog-close" title="关闭">&times;</button>
       </div>
-      <div id="midscene-modal-body">
+      <div id="midscene-modal-body" class="stp-dialog-body">
         <div id="midscene-msg-banner" class="midscene-msg-banner"></div>
         <div class="midscene-form-group">
-          <label for="midscene-project-select">项目名称 <span style="color:#dc2626;">*</span></label>
+          <label for="midscene-project-select">项目名称 <span class="stp-required">*</span></label>
           <select id="midscene-project-select">
             <option value="">— 请选择项目 —</option>
           </select>
@@ -1096,7 +1392,7 @@
           <input type="text" id="midscene-new-project-input" placeholder="请输入新项目名称">
         </div>
         <div class="midscene-form-group">
-          <label for="midscene-directory-select">项目目录 <span style="color:#dc2626;">*</span></label>
+          <label for="midscene-directory-select">项目目录 <span class="stp-required">*</span></label>
           <select id="midscene-directory-select">
             <option value="">— 请选择目录 —</option>
           </select>
@@ -1106,7 +1402,7 @@
           <input type="text" id="midscene-new-directory-input" placeholder="请输入新目录名称">
         </div>
         <div class="midscene-form-group">
-          <label>登录方式 <span style="color:#dc2626;">*</span></label>
+          <label>登录方式 <span class="stp-required">*</span></label>
           <div class="midscene-login-type-group">
             <label class="midscene-login-type-item"><input type="radio" name="midscene-login-type" value="none"> 不用输入账号密码</label>
             <label class="midscene-login-type-item"><input type="radio" name="midscene-login-type" value="cas"> CAS 登录</label>
@@ -1114,12 +1410,12 @@
           </div>
         </div>
         <div class="midscene-form-group" id="midscene-test-url-group">
-          <label for="midscene-test-url">测试网址 <span style="color:#dc2626;">*</span></label>
+          <label for="midscene-test-url">测试网址 <span class="stp-required">*</span></label>
           <input type="url" id="midscene-test-url" placeholder="请输入测试网址，如 https://example.com（免登录=目标页面；CAS/本地登录=登录后的业务页面）">
           <div class="midscene-test-url-hint">自动填写当前页面网址，可修改</div>
         </div>
         <div class="midscene-form-group" id="midscene-login-role-group" style="display:none;">
-          <label for="midscene-login-role-select">登录角色 <span style="color:#dc2626;">*</span></label>
+          <label for="midscene-login-role-select">登录角色 <span class="stp-required">*</span></label>
           <select id="midscene-login-role-select">
             <option value="">— 请选择登录角色 —</option>
           </select>
@@ -1131,14 +1427,14 @@
           <div class="midscene-login-field-row"><span class="midscene-login-field-label">账号</span><input type="text" id="midscene-new-login-username" placeholder="登录账号" class="midscene-new-login-input"></div>
           <div class="midscene-login-field-row"><span class="midscene-login-field-label">密码</span><input type="password" id="midscene-new-login-password" placeholder="登录密码" class="midscene-new-login-input"></div>
           <div id="midscene-extra-steps-container"></div>
-          <button type="button" id="midscene-add-extra-step" class="midscene-add-extra-step-btn">➕ 新增补充步骤</button>
+          <button type="button" id="midscene-add-extra-step" class="midscene-add-extra-step-btn">新增补充步骤</button>
           <div class="midscene-login-save-row">
             <button type="button" id="midscene-save-login-btn" class="midscene-save-login-btn">确认保存</button>
             <span class="midscene-login-save-hint">角色名默认为账号</span>
           </div>
         </div>
         <div class="midscene-form-group">
-          <label for="midscene-case-name">用例名称 <span style="color:#dc2626;">*</span></label>
+          <label for="midscene-case-name">用例名称 <span class="stp-required">*</span></label>
           <input type="text" id="midscene-case-name" placeholder="请输入用例名称">
         </div>
         <div class="midscene-step-list">
@@ -1149,7 +1445,7 @@
         </div>
         <div class="midscene-step-count" id="midscene-step-count">已选择 0 个步骤</div>
       </div>
-      <div id="midscene-modal-footer">
+      <div id="midscene-modal-footer" class="stp-dialog-footer">
         <button id="midscene-modal-close-btn">取消</button>
         <button id="midscene-modal-copy-btn" class="copy-btn">生成用例</button>
       </div>
@@ -1158,80 +1454,119 @@
 
   <!-- ─── Platform URL Config Dialog ──────────────────── -->
   <div id="midscene-urlconfig-overlay">
-    <div id="midscene-urlconfig-card">
-      <h3>连接平台失败</h3>
-      <p style="font-size:12px;color:#6b7280;margin:0 0 14px 0;line-height:1.6;">
-        无法连接到测试平台，请检查平台服务是否已启动，或修改平台地址后重试。
-      </p>
-      <div class="urlconfig-form-group">
-        <label for="midscene-urlconfig-input">平台地址（IP:端口 或完整 URL）</label>
-        <input type="text" id="midscene-urlconfig-input" placeholder="如 http://10.3.71.29:8081">
+    <div id="midscene-urlconfig-card" class="stp-dialog">
+      <div class="stp-dialog-header">
+        <h3>连接平台失败</h3>
+        <button type="button" id="midscene-urlconfig-close" class="stp-dialog-close" title="关闭">&times;</button>
       </div>
-      <div id="midscene-urlconfig-btns">
-        <button id="midscene-urlconfig-cancel">取消</button>
-        <button id="midscene-urlconfig-save">保存并重试</button>
+      <div class="stp-dialog-body">
+        <p class="stp-dialog-message">
+          无法连接到测试平台，请检查平台服务是否已启动，或修改平台地址后重试。
+        </p>
+        <div class="urlconfig-form-group">
+          <label for="midscene-urlconfig-input">平台地址（IP:端口 或完整 URL）</label>
+          <input type="text" id="midscene-urlconfig-input" placeholder="如 http://10.3.71.29:8081">
+        </div>
+      </div>
+      <div id="midscene-urlconfig-btns" class="stp-dialog-footer">
+        <button type="button" id="midscene-urlconfig-cancel">取消</button>
+        <button type="button" id="midscene-urlconfig-save">保存并重试</button>
       </div>
     </div>
   </div>
 
   <!-- ─── Random Number Dialog ────────────────────────── -->
   <div id="midscene-random-overlay">
-    <div id="midscene-random-card">
-      <h3>生成随机数</h3>
-      <div class="random-form-group">
-        <label for="midscene-random-digits">位数</label>
-        <input type="number" id="midscene-random-digits" value="11" min="1" max="32" placeholder="如 11">
+    <div id="midscene-random-card" class="stp-dialog">
+      <div class="stp-dialog-header">
+        <h3>生成随机数</h3>
+        <button type="button" id="midscene-random-close" class="stp-dialog-close" title="关闭">&times;</button>
       </div>
-      <div id="midscene-random-result"></div>
-      <div id="midscene-random-btns">
-        <button id="midscene-random-cancel">取消</button>
-        <button id="midscene-random-generate">生成并填入</button>
+      <div class="stp-dialog-body">
+        <div class="random-form-group">
+          <label for="midscene-random-digits">位数</label>
+          <input type="number" id="midscene-random-digits" value="11" min="1" max="32" placeholder="如 11">
+        </div>
+        <div id="midscene-random-result"></div>
+      </div>
+      <div id="midscene-random-btns" class="stp-dialog-footer">
+        <button type="button" id="midscene-random-cancel">取消</button>
+        <button type="button" id="midscene-random-generate">生成并填入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── Confirm Dialog（替代浏览器原生 confirm） ────── -->
+  <div id="midscene-confirm-overlay" class="danger">
+    <div id="midscene-confirm-card" class="stp-dialog">
+      <div class="stp-dialog-header">
+        <h3 id="midscene-confirm-title">确认操作</h3>
+        <button type="button" id="midscene-confirm-close" class="stp-dialog-close" title="关闭">&times;</button>
+      </div>
+      <div class="stp-dialog-body">
+        <p id="midscene-confirm-message" class="stp-dialog-message"></p>
+      </div>
+      <div id="midscene-confirm-btns" class="stp-dialog-footer">
+        <button type="button" id="midscene-confirm-cancel">取消</button>
+        <button type="button" id="midscene-confirm-ok">确定</button>
       </div>
     </div>
   </div>
 
   <!-- ─── Login Overlay ──────────────────────────────── -->
   <div id="midscene-auth-overlay" class="active">
-    <div id="midscene-auth-card">
-      <h3>登录平台</h3>
-      <p class="auth-subtitle">请输入您的账号密码以继续使用</p>
-      <div id="midscene-auth-error">登录失败，请重试</div>
-      <div class="auth-form-group">
-        <label for="midscene-auth-platform-url">平台地址</label>
-        <input type="text" id="midscene-auth-platform-url" placeholder="如 http://10.3.71.237:8081" autocomplete="off" spellcheck="false">
-        <div id="midscene-auth-url-hint">请填写平台服务地址（如 http://10.3.71.237:8081），否则无法登录</div>
+    <div id="midscene-auth-card" class="stp-dialog">
+      <div class="stp-dialog-header">
+        <h3>登录平台</h3>
       </div>
-      <div class="auth-form-group">
-        <label for="midscene-auth-username">账号</label>
-        <input type="text" id="midscene-auth-username" placeholder="请输入账号" autocomplete="username">
+      <div class="stp-dialog-body">
+        <p class="auth-subtitle">请输入您的账号密码以继续使用</p>
+        <div id="midscene-auth-error">登录失败，请重试</div>
+        <div class="auth-form-group">
+          <label for="midscene-auth-platform-url">平台地址</label>
+          <input type="text" id="midscene-auth-platform-url" placeholder="如 http://10.3.71.237:8081" autocomplete="off" spellcheck="false">
+          <div id="midscene-auth-url-hint">请填写平台服务地址（如 http://10.3.71.237:8081），否则无法登录</div>
+        </div>
+        <div class="auth-form-group">
+          <label for="midscene-auth-username">账号</label>
+          <input type="text" id="midscene-auth-username" placeholder="请输入账号" autocomplete="username">
+        </div>
+        <div class="auth-form-group">
+          <label for="midscene-auth-password">密码</label>
+          <input type="password" id="midscene-auth-password" placeholder="请输入密码" autocomplete="current-password">
+        </div>
       </div>
-      <div class="auth-form-group">
-        <label for="midscene-auth-password">密码</label>
-        <input type="password" id="midscene-auth-password" placeholder="请输入密码" autocomplete="current-password">
+      <div class="stp-dialog-footer stp-dialog-footer-single">
+        <button type="button" id="midscene-auth-login-btn">登录</button>
       </div>
-      <button id="midscene-auth-login-btn">登录</button>
     </div>
   </div>
 
   <!-- ─── Project Selection Dialog ───────────────────── -->
   <div id="midscene-project-dialog-overlay">
-    <div id="midscene-project-dialog-card">
-      <h3>选择项目</h3>
-      <p class="proj-subtitle" id="midscene-proj-dialog-user"></p>
-      <div id="midscene-project-empty-msg">暂无可用项目，请创建一个</div>
-      <div class="proj-form-group">
-        <label for="midscene-proj-dialog-select">项目</label>
-        <select id="midscene-proj-dialog-select">
-          <option value="">— 请选择项目 —</option>
-        </select>
+    <div id="midscene-project-dialog-card" class="stp-dialog">
+      <div class="stp-dialog-header">
+        <h3>选择项目</h3>
+        <button type="button" id="midscene-proj-dialog-close" class="stp-dialog-close" title="关闭">&times;</button>
       </div>
-      <div class="proj-form-group" id="midscene-proj-dialog-new-wrap" style="display:none;">
-        <label for="midscene-proj-dialog-new-input">新建项目名称</label>
-        <input type="text" id="midscene-proj-dialog-new-input" class="proj-input" placeholder="请输入新项目名称">
+      <div class="stp-dialog-body">
+        <p class="proj-subtitle" id="midscene-proj-dialog-user"></p>
+        <div id="midscene-proj-dialog-error" class="stp-dialog-error"></div>
+        <div id="midscene-project-empty-msg">暂无可用项目，请创建一个</div>
+        <div class="proj-form-group">
+          <label for="midscene-proj-dialog-select">项目</label>
+          <select id="midscene-proj-dialog-select">
+            <option value="">— 请选择项目 —</option>
+          </select>
+        </div>
+        <div class="proj-form-group" id="midscene-proj-dialog-new-wrap" style="display:none;">
+          <label for="midscene-proj-dialog-new-input">新建项目名称</label>
+          <input type="text" id="midscene-proj-dialog-new-input" class="proj-input" placeholder="请输入新项目名称">
+        </div>
       </div>
-      <div id="midscene-project-dialog-btns">
-        <button id="midscene-proj-dialog-cancel">取消</button>
-        <button id="midscene-proj-dialog-confirm" class="proj-confirm-btn" disabled>确认</button>
+      <div id="midscene-project-dialog-btns" class="stp-dialog-footer">
+        <button type="button" id="midscene-proj-dialog-cancel">取消</button>
+        <button type="button" id="midscene-proj-dialog-confirm" class="proj-confirm-btn" disabled>确认</button>
       </div>
     </div>
   </div>

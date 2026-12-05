@@ -260,19 +260,19 @@ const onInput = (v: string | number) => emit('update:modelValue', String(v ?? ''
   vertical-align: middle;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.8);
   &.is-ok { background: var(--el-color-primary); }
-  &.is-unresolved { background: #e6a23c; }
-  &.is-invalid { background: #f56c6c; }
+  &.is-unresolved { background: var(--color-warning); }
+  &.is-invalid { background: var(--color-danger); }
 }
 .pi-popover {
   position: fixed;
   z-index: 9999;
   width: 380px;
   max-width: calc(100vw - 16px);
-  background: #fff;
-  border: 1px solid #e4e7ed;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-base);
   border-radius: 6px;
   padding: 10px 12px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-dark);
   max-height: 70vh;
   overflow: auto;
 }
@@ -293,7 +293,7 @@ const onInput = (v: string | number) => emit('update:modelValue', String(v ?? ''
 .pi-sg-name {
   flex: 0 0 auto;
   font-family: Consolas, 'Courier New', monospace;
-  color: #1f2d3d;
+  color: var(--color-text-primary);
 }
 .pi-sg-tag {
   flex: 0 0 auto;
@@ -301,9 +301,9 @@ const onInput = (v: string | number) => emit('update:modelValue', String(v ?? ''
   border-radius: 3px;
   font-size: 11px;
   line-height: 16px;
-  &.is-object { background: rgba(144, 147, 153, 0.16); color: #73767a; }
-  &.is-array { background: rgba(230, 162, 60, 0.16); color: #b88230; }
-  &.is-leaf { background: rgba(64, 158, 255, 0.14); color: #2b85d6; }
+  &.is-object { background: color-mix(in srgb, var(--color-info) 16%, transparent); color: var(--color-text-secondary); }
+  &.is-array { background: color-mix(in srgb, var(--color-warning) 16%, transparent); color: var(--color-warning-text); }
+  &.is-leaf { background: color-mix(in srgb, var(--color-primary) 14%, transparent); color: var(--color-primary-text); }
 }
 .pi-sg-value {
   flex: 1 1 auto;
@@ -311,7 +311,7 @@ const onInput = (v: string | number) => emit('update:modelValue', String(v ?? ''
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #909399;
+  color: var(--color-text-secondary);
   font-size: 12px;
 }
 </style>

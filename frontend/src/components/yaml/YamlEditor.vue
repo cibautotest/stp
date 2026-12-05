@@ -48,7 +48,8 @@
               <el-button type="danger" :icon="Delete" circle size="small" @click.stop="removeTask(ti)" />
             </div>
 
-            <!-- Task 内容 -->
+            <!-- Task 内容：展开 / 收起带高度过渡 -->
+            <el-collapse-transition>
             <div v-show="!task.collapsed" class="task-card-body">
               <!-- 空 Flow 提示 -->
               <div v-if="!task.flow || task.flow.length === 0" class="flow-empty">
@@ -136,6 +137,7 @@
                 </el-button>
               </div>
             </div>
+            </el-collapse-transition>
           </div>
         </TransitionGroup>
 
@@ -264,23 +266,23 @@ defineExpose({
 
 <style lang="scss" scoped>
 // ======= Design Tokens =======
-$bg: #fafbfc;
-$card-bg: #fff;
-$border: #e8ecf1;
-$border-focus: #5b8def;
-$text: #1a1a2e;
-$text-secondary: #6b7280;
-$text-muted: #9ca3af;
-$accent: #5b8def;
-$accent-soft: #eef2ff;
+$bg: var(--color-bg-card);
+$card-bg: var(--color-bg-card);
+$border: var(--color-border-lighter);
+$border-focus: var(--color-primary);
+$text: var(--color-text-primary);
+$text-secondary: var(--color-text-regular);
+$text-muted: var(--color-text-placeholder);
+$accent: var(--color-primary);
+$accent-soft: var(--color-primary-soft);
 $radius: 10px;
-$shadow: 0 1px 3px rgba(0,0,0,.04), 0 1px 2px rgba(0,0,0,.06);
+$shadow: var(--shadow-light);
 
 // Type colors
-$color-planning: #8b5cf6;  // AI交互 - 紫色
-$color-instant: #3b82f6;   // 点击/输入 - 蓝色
-$color-query: #10b981;     // 断言 - 绿色
-$color-control: #f59e0b;   // 等待 - 琥珀
+$color-planning: var(--color-violet);  // AI交互 - 紫色
+$color-instant: var(--color-primary);   // 点击/输入 - 蓝色
+$color-query: var(--color-success);     // 断言 - 绿色
+$color-control: var(--color-warning);   // 等待 - 琥珀
 
 .yaml-editor {
   border: 1px solid $border;
@@ -290,7 +292,7 @@ $color-control: #f59e0b;   // 等待 - 琥珀
   font-family: 'IBM Plex Sans', 'Noto Sans SC', system-ui, sans-serif;
 
   .yaml-tabs {
-    :deep(.el-tabs__header) { margin: 0; background: #fff; border-radius: $radius $radius 0 0; padding: 0 16px; border-bottom: 1px solid $border; }
+    :deep(.el-tabs__header) { margin: 0; background: var(--color-bg-card); border-radius: $radius $radius 0 0; padding: 0 16px; border-bottom: 1px solid $border; }
     :deep(.el-tabs__nav-wrap::after) { display: none; }
     :deep(.el-tabs__item) { height: 46px; line-height: 46px; font-size: 14px; font-weight: 500; padding: 0 18px; color: $text-secondary; }
     :deep(.el-tabs__item.is-active) { color: $accent; }
@@ -315,13 +317,13 @@ $color-control: #f59e0b;   // 等待 - 琥珀
 // 层级说明
 .hierarchy-legend {
   display: flex; align-items: center; gap: 16px; padding: 14px 18px;
-  background: linear-gradient(135deg, #f0f4ff, #f8f9fb);
-  border-radius: 8px; margin-bottom: 18px; border: 1px dashed #c7d2fe;
+  background: linear-gradient(135deg, var(--color-primary-soft), var(--color-bg-page));
+  border-radius: 8px; margin-bottom: 18px; border: 1px dashed var(--color-primary-border);
   .legend-col { display: flex; align-items: center; gap: 10px; flex: 1; }
   .legend-badge {
     padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 700; letter-spacing: .5px;
-    &.task-badge { background: #ede9fe; color: #7c3aed; }
-    &.flow-badge { background: #dbeafe; color: #2563eb; }
+    &.task-badge { background: var(--color-violet-soft-hover); color: var(--color-violet); }
+    &.flow-badge { background: var(--color-primary-soft-hover); color: var(--color-primary-text); }
   }
   .legend-text { font-size: 13px; color: $text-secondary; }
   .legend-arrow { font-size: 18px; color: $text-muted; font-weight: 700; }
@@ -332,7 +334,7 @@ $color-control: #f59e0b;   // 等待 - 琥珀
 
 .task-card {
   background: $card-bg; border: 1px solid $border; border-radius: $radius;
-  margin-bottom: 10px; overflow: hidden; transition: box-shadow .15s;
+  margin-bottom: 10px; overflow: hidden; transition: box-shadow var(--duration-fast) var(--ease-standard);
   &:hover { box-shadow: $shadow; }
   border-left: 3px solid $accent;
 }
@@ -340,7 +342,7 @@ $color-control: #f59e0b;   // 等待 - 琥珀
 .task-card-header {
   display: flex; align-items: center; gap: 10px; padding: 12px 14px;
   cursor: pointer; user-select: none;
-  .task-chevron { font-size: 14px; color: $text-muted; transition: transform .2s; &.open { transform: rotate(90deg); } }
+  .task-chevron { font-size: 14px; color: $text-muted; transition: transform var(--duration-base) var(--ease-standard); &.open { transform: rotate(90deg); } }
   .task-ordinal {
     width: 26px; height: 26px; border-radius: 50%; background: $accent-soft; color: $accent;
     display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px;
@@ -367,12 +369,12 @@ $color-control: #f59e0b;   // 等待 - 琥珀
     background: $text-muted;
     &.ai { background: $color-planning; }
     &.aiTap { background: $color-instant; }
-    &.aiInput { background: #f97316; }
+    &.aiInput { background: var(--color-orange); }
     &.sleep { background: $color-control; }
     &.aiAssert { background: $color-query; }
-    &.aiScroll { background: #06b6d4; }
+    &.aiScroll { background: var(--color-cyan); }
   }
-  .timeline-line { width: 2px; flex: 1; background: #e5e7eb; min-height: 12px; }
+  .timeline-line { width: 2px; flex: 1; background: var(--color-border-lighter); min-height: 12px; }
 }
 
 .step-card {
@@ -384,12 +386,12 @@ $color-control: #f59e0b;   // 等待 - 琥珀
   display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;
   .step-type-badge {
     padding: 3px 10px; border-radius: 14px; font-size: 12px; font-weight: 600;
-    &.ai { background: #ede9fe; color: #7c3aed; }
-    &.aiTap { background: #dbeafe; color: #2563eb; }
-    &.aiInput { background: #fff7ed; color: #ea580c; }
-    &.sleep { background: #fef3c7; color: #d97706; }
-    &.aiAssert { background: #d1fae5; color: #059669; }
-    &.aiScroll { background: #cffafe; color: #0891b2; }
+    &.ai { background: var(--color-violet-soft-hover); color: var(--color-violet); }
+    &.aiTap { background: var(--color-primary-soft-hover); color: var(--color-primary-text); }
+    &.aiInput { background: var(--color-orange-soft); color: var(--color-orange); }
+    &.sleep { background: var(--color-warning-soft-hover); color: var(--color-warning-text); }
+    &.aiAssert { background: var(--color-success-soft-hover); color: var(--color-success-text); }
+    &.aiScroll { background: var(--color-cyan-soft-hover); color: var(--color-cyan); }
   }
   .step-num { font-size: 11px; color: $text-muted; font-weight: 500; }
   .step-desc-hint { font-size: 11px; color: $text-muted; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
@@ -418,14 +420,14 @@ $color-control: #f59e0b;   // 等待 - 琥珀
   font-size: 12px;
   border-radius: 16px;
   padding: 4px 14px;
-  transition: all .2s ease;
+  transition: all var(--duration-base) var(--ease-standard);
   .btn-icon { margin-right: 3px; }
-  &.btn-ai       { border-color: #c4b5fd; color: #7c3aed; background: #f5f3ff; &:hover { background: #ede9fe; } }
-  &.btn-aiTap    { border-color: #93c5fd; color: #2563eb; background: #eff6ff; &:hover { background: #dbeafe; } }
-  &.btn-aiInput  { border-color: #fdba74; color: #ea580c; background: #fff7ed; &:hover { background: #ffedd5; } }
-  &.btn-sleep    { border-color: #fcd34d; color: #d97706; background: #fffbeb; &:hover { background: #fef3c7; } }
-  &.btn-aiAssert { border-color: #6ee7b7; color: #059669; background: #ecfdf5; &:hover { background: #d1fae5; } }
-  &.btn-aiScroll { border-color: #67e8f9; color: #0891b2; background: #ecfeff; &:hover { background: #cffafe; } }
+  &.btn-ai       { border-color: var(--color-violet-border); color: var(--color-violet); background: var(--color-violet-soft); &:hover { background: var(--color-violet-soft-hover); } }
+  &.btn-aiTap    { border-color: var(--color-primary-border); color: var(--color-primary-text); background: var(--color-primary-soft); &:hover { background: var(--color-primary-soft-hover); } }
+  &.btn-aiInput  { border-color: var(--color-warning-border); color: var(--color-orange); background: var(--color-orange-soft); &:hover { background: var(--color-orange-soft-hover); } }
+  &.btn-sleep    { border-color: var(--color-warning-border); color: var(--color-warning-text); background: var(--color-warning-soft); &:hover { background: var(--color-warning-soft-hover); } }
+  &.btn-aiAssert { border-color: var(--color-success-border); color: var(--color-success-text); background: var(--color-success-soft); &:hover { background: var(--color-success-soft-hover); } }
+  &.btn-aiScroll { border-color: var(--color-cyan-border); color: var(--color-cyan); background: var(--color-cyan-soft); &:hover { background: var(--color-cyan-soft-hover); } }
 }
 
 // 类型切换按钮组
@@ -433,22 +435,22 @@ $color-control: #f59e0b;   // 等待 - 琥珀
   display: flex; align-items: center; gap: 2px;
   margin-left: auto; flex-shrink: 0;
   .type-btn {
-    font-size: 11px; padding: 1px 5px; border-radius: 10px; opacity: .45; transition: all .15s ease;
+    font-size: 11px; padding: 1px 5px; border-radius: 10px; opacity: .45; transition: all var(--duration-fast) var(--ease-standard);
     &.active { opacity: 1; font-weight: 700; transform: scale(1.02); }
     &:not(.active):hover { opacity: .75; }
-    &.type-btn-ai       { &.active { background: #ede9fe; color: #7c3aed; } }
-    &.type-btn-aiTap    { &.active { background: #dbeafe; color: #2563eb; } }
-    &.type-btn-aiInput  { &.active { background: #ffedd5; color: #ea580c; } }
-    &.type-btn-sleep    { &.active { background: #fef3c7; color: #d97706; } }
-    &.type-btn-aiAssert { &.active { background: #d1fae5; color: #059669; } }
-    &.type-btn-aiScroll { &.active { background: #cffafe; color: #0891b2; } }
+    &.type-btn-ai       { &.active { background: var(--color-violet-soft-hover); color: var(--color-violet); } }
+    &.type-btn-aiTap    { &.active { background: var(--color-primary-soft-hover); color: var(--color-primary-text); } }
+    &.type-btn-aiInput  { &.active { background: var(--color-orange-soft-hover); color: var(--color-orange); } }
+    &.type-btn-sleep    { &.active { background: var(--color-warning-soft-hover); color: var(--color-warning-text); } }
+    &.type-btn-aiAssert { &.active { background: var(--color-success-soft-hover); color: var(--color-success-text); } }
+    &.type-btn-aiScroll { &.active { background: var(--color-cyan-soft-hover); color: var(--color-cyan); } }
   }
 }
 
 // 添加 Task
 .tasks-empty {
   text-align: center; padding: 40px 20px; color: $text-muted;
-  .empty-icon { font-size: 40px; margin-bottom: 12px; color: #d1d5db; }
+  .empty-icon { font-size: 40px; margin-bottom: 12px; color: var(--color-text-placeholder); }
   p { font-size: 14px; margin-bottom: 16px; }
 }
 .add-task-row { padding: 8px 0; text-align: center; }
@@ -464,28 +466,28 @@ $color-control: #f59e0b;   // 等待 - 琥珀
   display: flex; align-items: center;
   .status-indicator {
     display: flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 20px;
-    font-size: 12px; font-weight: 600; letter-spacing: .3px; transition: all .25s ease;
+    font-size: 12px; font-weight: 600; letter-spacing: .3px; transition: all var(--duration-slow) var(--ease-standard);
     .el-icon { font-size: 15px; }
-    &.valid  { background: #ecfdf5; color: #059669; }
-    &.warning { background: #fffbeb; color: #d97706; }
-    &.error  { background: #fef2f2; color: #dc2626; }
-    &.idle   { background: #f3f4f6; color: #9ca3af; }
+    &.valid  { background: var(--color-success-soft); color: var(--color-success-text); }
+    &.warning { background: var(--color-warning-soft); color: var(--color-warning-text); }
+    &.error  { background: var(--color-danger-soft); color: var(--color-danger-text); }
+    &.idle   { background: var(--color-bg-page); color: var(--color-text-placeholder); }
   }
 }
 .yaml-editor-wrap { position: relative; }
 
 .yaml-textarea {
   width: 100%; min-height: 380px; padding: 16px; font-family: 'JetBrains Mono', 'Fira Code', 'Monaco', monospace;
-  font-size: 13px; line-height: 1.7; border: 2px solid #d1d5db; border-radius: 8px; resize: vertical;
-  background: #1a1b26; color: #a9b1d6; transition: border-color .3s ease, box-shadow .3s ease;
-  &:focus { outline: none; border-color: $border-focus; box-shadow: 0 0 0 3px rgba(91,141,239,.15); }
+  font-size: 13px; line-height: 1.7; border: 2px solid var(--color-border-base); border-radius: 8px; resize: vertical;
+  background: var(--code-bg); color: var(--code-text); transition: border-color var(--duration-base) var(--ease-standard), box-shadow var(--duration-base) var(--ease-standard);
+  &:focus { outline: none; border-color: $border-focus; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 15%, transparent); }
   &.error {
-    border-color: #ef4444;
-    &:focus { box-shadow: 0 0 0 3px rgba(239,68,68,.15); }
+    border-color: var(--color-danger);
+    &:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 15%, transparent); }
   }
   &.warning {
-    border-color: #f59e0b;
-    &:focus { box-shadow: 0 0 0 3px rgba(245,158,11,.15); }
+    border-color: var(--color-warning);
+    &:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-warning) 15%, transparent); }
   }
 }
 
@@ -493,18 +495,18 @@ $color-control: #f59e0b;   // 等待 - 琥珀
 .validation-panel {
   margin-top: 10px; border-radius: 8px; overflow: hidden;
   border: 1px solid;
-  transition: all .3s ease;
+  transition: background-color var(--duration-base) var(--ease-standard), border-color var(--duration-base) var(--ease-standard);
   &.error {
-    background: #fef2f2; border-color: #fecaca;
+    background: var(--color-danger-soft); border-color: var(--color-danger-border);
   }
   &.warning {
-    background: #fffbeb; border-color: #fde68a;
+    background: var(--color-warning-soft); border-color: var(--color-warning-border);
   }
 }
 .validation-error-head {
   display: flex; align-items: center; gap: 8px; padding: 10px 14px;
   font-size: 13px; font-weight: 600;
-  color: #dc2626; border-bottom: 1px solid #fecaca;
+  color: var(--color-danger-text); border-bottom: 1px solid var(--color-danger-border);
   .el-icon { font-size: 16px; flex-shrink: 0; }
 }
 .validation-warnings {
@@ -512,28 +514,28 @@ $color-control: #f59e0b;   // 等待 - 琥珀
   .warn-item {
     display: flex; align-items: baseline; gap: 10px; padding: 6px 14px;
     font-size: 12px; line-height: 1.6;
-    transition: background .15s ease;
-    &:hover { background: rgba(0,0,0,.03); }
-    &:not(:last-child) { border-bottom: 1px solid rgba(0,0,0,.04); }
+    transition: background-color var(--duration-fast) var(--ease-standard);
+    &:hover { background: var(--color-bg-hover); }
+    &:not(:last-child) { border-bottom: 1px solid var(--color-border-lighter); }
   }
   .warn-line {
     flex-shrink: 0; min-width: 32px; padding: 1px 6px;
     border-radius: 4px; font-family: 'JetBrains Mono', monospace;
     font-size: 11px; font-weight: 700; text-align: center;
-    background: rgba(245,158,11,.15); color: #92400e;
+    background: color-mix(in srgb, var(--color-warning) 15%, transparent); color: var(--color-warning-text);
   }
-  .warn-msg { color: #78350f; }
+  .warn-msg { color: var(--color-warning-text); }
 }
 
 // 警告列表动画
-.warn-list-enter-active { transition: all .3s ease; }
-.warn-list-leave-active { transition: all .2s ease; }
+.warn-list-enter-active { transition: all var(--duration-base) var(--ease-enter); }
+.warn-list-leave-active { transition: all var(--duration-fast) var(--ease-leave); }
 .warn-list-enter-from { opacity: 0; transform: translateX(-8px); }
 .warn-list-leave-to { opacity: 0; transform: translateX(8px); }
 
 // ====== 动画 ======
-.task-list-enter-active, .task-list-leave-active { transition: all .25s ease; }
+.task-list-enter-active, .task-list-leave-active { transition: all var(--duration-slow) var(--ease-standard); }
 .task-list-enter-from, .task-list-leave-to { opacity: 0; transform: translateY(-8px); }
-.step-list-enter-active, .step-list-leave-active { transition: all .2s ease; }
+.step-list-enter-active, .step-list-leave-active { transition: all var(--duration-base) var(--ease-standard); }
 .step-list-enter-from, .step-list-leave-to { opacity: 0; transform: translateX(-12px); }
 </style>

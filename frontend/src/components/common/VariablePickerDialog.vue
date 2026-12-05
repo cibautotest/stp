@@ -141,11 +141,11 @@ watch(() => props.modelValue, (visible) => { if (!visible) keyword.value = '' })
 <style scoped lang="scss">
 .vp-head { display: flex; align-items: center; gap: 12px; }
 .vp-search { flex: 1; min-width: 220px; }
-.vp-count { font-size: 12px; color: #909399; white-space: nowrap; }
-.vp-env { margin-top: 8px; font-size: 12px; color: #909399; }
+.vp-count { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
+.vp-env { margin-top: 8px; font-size: 12px; color: var(--color-text-secondary); }
 .vp-body {
   margin-top: 10px;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--color-border-lighter);
   border-radius: 6px;
   height: 420px;
   overflow: auto;
@@ -160,16 +160,16 @@ watch(() => props.modelValue, (visible) => { if (!visible) keyword.value = '' })
   &.is-pickable { cursor: pointer; }
   &:hover.is-pickable .vp-key { color: var(--el-color-primary); }
 }
-.vp-key { font-family: Consolas, 'Courier New', monospace; color: #1f2d3d; white-space: nowrap; }
+.vp-key { font-family: Consolas, 'Courier New', monospace; color: var(--color-text-primary); white-space: nowrap; }
 .vp-tag {
   flex: 0 0 auto;
   padding: 0 5px;
   border-radius: 3px;
   font-size: 11px;
   line-height: 16px;
-  &.is-object { background: rgba(144, 147, 153, 0.16); color: #73767a; }
-  &.is-array { background: rgba(230, 162, 60, 0.16); color: #b88230; }
-  &.is-leaf { background: rgba(64, 158, 255, 0.14); color: #2b85d6; }
+  &.is-object { background: color-mix(in srgb, var(--color-info) 16%, transparent); color: var(--color-text-secondary); }
+  &.is-array { background: color-mix(in srgb, var(--color-warning) 16%, transparent); color: var(--color-warning-text); }
+  &.is-leaf { background: color-mix(in srgb, var(--color-primary) 14%, transparent); color: var(--color-primary-text); }
 }
 .vp-value {
   flex: 1 1 auto;
@@ -178,9 +178,9 @@ watch(() => props.modelValue, (visible) => { if (!visible) keyword.value = '' })
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
 }
-.vp-sub { font-size: 12px; color: #c0c4cc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp-sub { font-size: 12px; color: var(--color-text-placeholder); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vp-results { display: flex; flex-direction: column; }
 .vp-result {
   display: flex;
@@ -189,10 +189,10 @@ watch(() => props.modelValue, (visible) => { if (!visible) keyword.value = '' })
   padding: 6px 8px;
   border-radius: 4px;
   cursor: pointer;
-  &:hover { background: #f0f7ff; }
+  &:hover { background: var(--color-primary-soft); }
 }
-.vp-path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1f2d3d; }
-.vp-more { padding: 8px; font-size: 12px; color: #c0c4cc; }
-.vp-empty { padding: 40px 20px; text-align: center; color: #909399; font-size: 12px; }
-.vp-tip { margin-right: auto; font-size: 12px; color: #c0c4cc; }
+.vp-path { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-primary); }
+.vp-more { padding: 8px; font-size: 12px; color: var(--color-text-placeholder); }
+.vp-empty { padding: 40px 20px; text-align: center; color: var(--color-text-secondary); font-size: 12px; }
+.vp-tip { margin-right: auto; font-size: 12px; color: var(--color-text-placeholder); }
 </style>

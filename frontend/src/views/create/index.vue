@@ -54,7 +54,8 @@
           已带出该环境的默认登录账户，可随时切换
         </span>
 
-        <div v-if="isNewLoginAccount(selectedLoginMethodId)" class="login-new-form">
+        <el-collapse-transition>
+        <div v-if="isNewLoginAccount(selectedLoginMethodId)" class="login-form login-new-form">
           <div class="login-field-row">
             <span class="login-field-label">登录类型</span>
             <el-radio-group v-model="newLogin.type" class="login-field-input">
@@ -74,7 +75,7 @@
             <span class="login-field-label">密码</span>
             <PlaceholderInput v-model="newLogin.password" placeholder="登录密码" show-password class="login-field-input" :resolution="resolution" :environment-name="environmentName" />
           </div>
-          <div v-for="(step, si) in newLogin.extraSteps" :key="si" class="login-extra-step">
+          <div v-for="(step, si) in newLogin.extraSteps" :key="si" class="login-form login-extra-step">
             <div class="login-field-row">
               <span class="login-field-label">动态值类型</span>
               <el-select v-model="step.valueType" placeholder="请选择动态值" class="login-field-input">
@@ -91,18 +92,23 @@
               <el-button type="danger" link @click="newLogin.extraSteps.splice(si, 1)">删除</el-button>
             </div>
           </div>
-          <el-button type="primary" link @click="newLogin.extraSteps.push({ valueType: '', customName: '', desc: '' })">新增补充步骤</el-button>
+          <el-button type="primary" link @click="newLogin.extraSteps.push({ valueType: '', customName: '', desc: '' })">
+            <el-icon><Plus /></el-icon>新增补充步骤
+          </el-button>
           <div class="login-new-actions">
             <el-button type="primary" :loading="savingLogin" @click="saveNewLoginMethod">确认保存</el-button>
             <span class="field-tip">保存后自动选中（角色名默认为账号）</span>
           </div>
         </div>
+        </el-collapse-transition>
       </div>
 
-      <div v-if="needsTargetUrl(selectedLoginMethodId)" class="form-item">
+      <el-collapse-transition>
+      <div v-if="needsTargetUrl(selectedLoginMethodId)" class="form-item collapse-item">
         <label class="form-label">目标网址 <span class="required">*</span></label>
         <PlaceholderInput v-model="noneUrl" placeholder="例如：https://www.example.com（可用 ${baseUrl} 引用环境地址）" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
       </div>
+      </el-collapse-transition>
 
       <div class="form-item">
         <label class="form-label">测试指令（NLP） <span class="required">*</span></label>
@@ -118,13 +124,16 @@
       </div>
 
       <!-- AI 优化进行中：思考型模型需要 15~50 秒 -->
-      <div v-if="optimizing" class="optimizing">
-        <el-icon class="is-loading"><Loading /></el-icon>
-        <span>AI 正在{{ optimizingMode === 'full' ? '优化步骤并识别参数' : '优化步骤' }}，已等待 {{ optimizeElapsed }} 秒</span>
-        <span class="field-tip">通常需要 1~2 分钟，请勿离开页面</span>
-      </div>
+      <transition name="fade">
+        <div v-if="optimizing" class="optimizing">
+          <el-icon class="is-loading"><Loading /></el-icon>
+          <span>AI 正在{{ optimizingMode === 'full' ? '优化步骤并识别参数' : '优化步骤' }}，已等待 {{ optimizeElapsed }} 秒</span>
+          <span class="field-tip">通常需要 1~2 分钟，请勿离开页面</span>
+        </div>
+      </transition>
 
       <!-- 优化结果：结构化步骤气泡，可直接修改；NLP 文本由这里的步骤合成 -->
+      <el-collapse-transition>
       <div v-if="stepsVisible" class="optimize-result">
         <div class="result-head">
           <span class="result-title">优化后的步骤</span>
@@ -134,6 +143,7 @@
         <StepBubbles v-model="steps" :picker="pick.picker" />
         <OptimizeNotes :result="optimizeMeta" :steps="steps" :guessed="pick.guessedNames.value" />
       </div>
+      </el-collapse-transition>
 
       <div class="action-buttons">
         <el-button :disabled="!nlpInstruction.trim()" @click="previewVisible = true">替换预览</el-button>
@@ -188,9 +198,10 @@ import {
   createCaseDirectory, getCaseDirectories, getLoginMethods, createLoginMethod,
   type CaseDirectory, type LoginMethod, type LoginMethodType,
 } from '@/api/cases'
-import { optimizeNlp, type NlpOptimizeMode, type NlpOptimizeResult } from '@/api/nlp'
+import { optimizeNlp, reportOptimizeAdoption, type NlpOptimizeMode, type NlpOptimizeResult } from '@/api/nlp'
 import { resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
+import { saveCaseSteps } from '@/utils/caseStepsStorage'
 import {
   NO_LOGIN_ACCOUNT, NEW_LOGIN_ACCOUNT,
   isNoLoginAccount, isNewLoginAccount, needsTargetUrl,
@@ -375,6 +386,8 @@ const steps = ref<BubbleStep[]>([])
 const pick = useParameterCandidates(steps)
 /** 气泡显示期间，NLP 文本由气泡合成；用户直接改 NLP 文本则气泡失效 */
 const stepsVisible = ref(false)
+/** 当前这批气泡对应的优化记录：创建成功后上报"已应用"，撤销 / 被新结果替换时上报"放弃"（统计采纳率） */
+let pendingOptimizeId: string | null = null
 const optimizeMeta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'summary'> | null>(null)
 const nlpBeforeOptimize = ref('')
 const optimizing = ref(false)
@@ -420,7 +433,11 @@ const runOptimize = async (mode: NlpOptimizeMode): Promise<boolean> => {
       projectId: currentProjectId.value || null,
       environmentId: caseEnvId.value || null,
       mode,
+      source: 'create',
     })
+    // 上一批气泡还没创建就被新结果替换：按放弃上报
+    void reportOptimizeAdoption(pendingOptimizeId, { action: 'discard' })
+    pendingOptimizeId = result.optimizeId ?? null
     if (!stepsVisible.value) nlpBeforeOptimize.value = nlp
     steps.value = resultToSteps(result)
     pick.reset(result.candidates)
@@ -449,6 +466,8 @@ const handleOptimize = async () => {
 }
 
 const undoOptimize = () => {
+  void reportOptimizeAdoption(pendingOptimizeId, { action: 'discard' })
+  pendingOptimizeId = null
   stepsVisible.value = false
   steps.value = []
   optimizeMeta.value = null
@@ -487,12 +506,17 @@ const handleCreate = async () => {
 }
 
 const confirmCreate = async () => {
+  // 双击「确认创建」只建一次
+  if (creating.value) return
   const projectId = currentProjectId.value
   if (!projectId || !directoryId.value) { ElMessage.warning('请先选择项目与所属目录'); return }
   const loginMethodId = await resolveAccountId()
   if (loginMethodId === null) return
 
   creating.value = true
+  // 创建即采纳：上报"已应用"，由后端比对出原样保留的 AI 步骤数
+  const finalNlp = stepsToNlp(steps.value)
+  const adoptedOptimizeId = pendingOptimizeId
   try {
     const created = await caseStore.addCase({
       projectId,
@@ -501,13 +525,19 @@ const confirmCreate = async () => {
       name: caseName.value.trim(),
       description: caseDescription.value.trim() || undefined,
       // 优化后的步骤，一步一行；带标记让后端不再二次标准化
-      nlp: stepsToNlp(steps.value),
+      nlp: finalNlp,
       environmentId: caseEnvId.value || undefined,
       url: loginMethodId ? undefined : noneUrl.value.trim(),
       executionMode: 'NLP',
       nlpOptimized: true,
     })
     if (!created) throw new Error('创建测试用例失败')
+    if (created.id) {
+      void reportOptimizeAdoption(adoptedOptimizeId, { action: 'apply', caseId: created.id, finalNlp })
+      // 记住这批气泡的操作类型，进详情页时气泡仍带操作类型
+      saveCaseSteps(created.id, steps.value)
+    }
+    pendingOptimizeId = null
     ElMessage.success('测试用例创建成功')
     confirmVisible.value = false
     handleClear()
@@ -641,57 +671,15 @@ const handleClear = () => {
   }
 }
 
-.account-tag,
-.cache-tag {
-  float: right;
-  margin-left: 8px;
-  font-size: 12px;
-  line-height: 18px;
-  padding: 0 6px;
-  border-radius: 999px;
-}
-
-.account-tag.is-default { color: var(--color-primary); background: var(--el-color-primary-light-9); }
-.cache-tag {
-  &.is-cached { color: var(--el-color-success-dark-2); background: var(--el-color-success-light-9); }
-  &.is-uncached { color: var(--el-color-warning-dark-2); background: var(--el-color-warning-light-9); }
-}
-
+// 登录表单的字段行 / 下拉胶囊标记样式在 global.scss（与用例详情「登录方式管理」共用）
 .login-new-form {
   margin-top: 12px;
-  padding: 16px;
-  border: 1px solid var(--color-border-lighter);
-  border-radius: var(--border-radius-base);
-  background: var(--color-bg-page);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+}
 
-  .login-field-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-
-    .login-field-label { flex: 0 0 80px; font-size: 13px; color: var(--color-text-regular); text-align: right; }
-    .login-field-input { flex: 1; }
-  }
-
-  .login-extra-step {
-    padding: 10px 10px 10px 90px;
-    border: 1px dashed var(--color-border-base);
-    border-radius: var(--border-radius-base);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .login-new-actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  > .el-button { align-self: flex-start; }
+// 参与 <el-collapse-transition> 的表单项：用内边距代替外边距，收起时高度才能平滑归零
+.collapse-item {
+  margin-bottom: 0;
+  padding-bottom: 20px;
 }
 
 .confirm-dialog {

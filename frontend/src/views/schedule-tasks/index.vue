@@ -123,6 +123,7 @@
               filterable
               filter-placeholder="搜索用例"
             />
+            <el-collapse-transition>
             <div v-if="form.caseIds.length" class="order-panel">
               <div class="order-head">执行顺序（快照）</div>
               <div v-for="(caseId, index) in form.caseIds" :key="caseId" class="order-item">
@@ -132,6 +133,7 @@
                 <el-button text size="small" :disabled="index === form.caseIds.length - 1" @click="moveCase(index, 1)">下移</el-button>
               </div>
             </div>
+            </el-collapse-transition>
           </div>
         </el-form-item>
 
@@ -185,10 +187,12 @@
               <el-tag v-if="previewOk" size="small" type="success">{{ previewDescription }}</el-tag>
               <el-tag v-else size="small" type="danger">{{ previewError || '表达式无效' }}</el-tag>
             </div>
+            <el-collapse-transition>
             <div v-if="previewOk && previewNextTimes.length" class="cron-next">
               <span class="next-label">接下来：</span>
               <span v-for="(t, i) in previewNextTimes" :key="i" class="next-item">{{ t }}</span>
             </div>
+            </el-collapse-transition>
           </div>
         </el-form-item>
 

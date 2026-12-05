@@ -5,6 +5,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import * as echarts from 'echarts'
+import { chartColors, cssColor } from '@/utils/designTokens'
 
 interface ProjectBoxData {
   name: string
@@ -64,7 +65,8 @@ const initChart = () => {
         name: '成功率范围',
         type: 'boxplot',
         data: boxData,
-        itemStyle: { color: '#409eff', borderColor: '#2a6eb0' },
+        // canvas 不认 var()：从 :root 读出品牌色（主色箱体 + 警示色均值点）
+        itemStyle: { color: chartColors.primary(), borderColor: cssColor('--color-primary-text', '#3e56cb') },
         tooltip: { show: false }
       },
       {
@@ -73,14 +75,14 @@ const initChart = () => {
         data: avgData.map(d => d.value),
         symbol: 'diamond',
         symbolSize: 18,
-        itemStyle: { color: '#e6a23c', borderColor: '#d48806', borderWidth: 2 },
+        itemStyle: { color: chartColors.warning(), borderColor: cssColor('--color-warning-text', '#ae6a22'), borderWidth: 2 },
         label: {
           show: true,
           position: 'top',
           formatter: (p: any) => `${p.value.toFixed(2)}%`,
           fontSize: 12,
           fontWeight: 'bold',
-          color: '#e6a23c'
+          color: cssColor('--color-warning-text', '#ae6a22')
         }
       }
     ]

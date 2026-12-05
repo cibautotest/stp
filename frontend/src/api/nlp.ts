@@ -9,6 +9,13 @@ export interface NlpOptimizeSegment {
   name?: string
 }
 
+/** 批量填写步骤（operationMethod=formFill）里的一个字段动作 */
+export interface NlpFormFillAction {
+  type: 'input' | 'select' | 'check' | 'uncheck' | 'radio'
+  field: string
+  value: string
+}
+
 export interface NlpOptimizeStep {
   stepId?: number
   sourceIndex?: number
@@ -24,6 +31,10 @@ export interface NlpOptimizeStep {
   issues?: string[]
   parameters?: string[]
   segments?: NlpOptimizeSegment[]
+  /** operationMethod=formFill 时由后端从指令解析出的结构化动作 */
+  actions?: NlpFormFillAction[]
+  /** false = 该行是原文透传 / 回退（动态、文件、批量填写行或未优化的原步骤），不计入采纳率分母 */
+  aiProduced?: boolean
 }
 
 /** 推测替换的一个候选变量（按可能性排序，第一个是当前使用的） */
@@ -69,6 +80,25 @@ export interface NlpOptimizeResult {
   candidates?: NlpOptimizeCandidate[]
   warnings: string[]
   summary: string
+  /** 本次优化的记录 id：应用 / 放弃后通过 reportOptimizeAdoption 上报，用于统计采纳率 */
+  optimizeId?: string | null
+}
+
+/** AI 优化采纳率：已应用的优化结果里原样保留的步骤占比；应用率 = 应用次数 / 优化次数 */
+export interface NlpOptimizeStats {
+  windowDays: number
+  /** 优化次数（成功返回结果的） */
+  optimizeCount: number
+  appliedCount: number
+  discardedCount: number
+  /** appliedCount / optimizeCount 的百分比；无数据为 null */
+  applyRate: number | null
+  aiStepCount: number
+  adoptedStepCount: number
+  /** adoptedStepCount / aiStepCount 的百分比；没有应用记录为 null */
+  stepAdoptionRate: number | null
+  /** 近 7 日，按日期升序 */
+  daily: { date: string; optimizeCount: number; appliedCount: number; stepAdoptionRate: number | null }[]
 }
 
 /**
@@ -80,8 +110,23 @@ export const optimizeNlp = (data: {
   projectId?: string | null
   environmentId?: string | null
   mode?: NlpOptimizeMode
+  /** 入口：create 创建页 / detail 用例详情（仅用于统计） */
+  source?: 'create' | 'detail'
 }) => {
   // 失败提示由调用方统一给出（503 文案更具操作性），不走全局错误弹窗；
   // 实测 full 模式可超过 60 秒，axios 默认超时会先于模型返回，这里放宽到 3 分钟
   return request.post<NlpOptimizeResult>('/platform/nlp/optimize', data, { skipErrorToast: true, timeout: 180000 })
 }
+
+/** 上报用户对一次优化结果的处置。apply 时带最终步骤文本，采纳的步骤数由后端比对得出 */
+export const reportOptimizeAdoption = (
+  optimizeId: string | null | undefined,
+  data: { action: 'apply' | 'discard'; caseId?: string; finalNlp?: string },
+) => {
+  if (!optimizeId) return Promise.resolve(null)
+  return request.post(`/platform/nlp/${optimizeId}/adoption`, data, { skipErrorToast: true }).catch(() => null)
+}
+
+/** AI 优化采纳率统计 */
+export const getOptimizeStats = (days = 30) =>
+  request.get<NlpOptimizeStats>('/platform/nlp/stats', { params: { days }, skipErrorToast: true })

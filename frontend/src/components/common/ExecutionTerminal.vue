@@ -144,35 +144,36 @@ watch(() => props.logs.length, async () => {
 
 <style lang="scss" scoped>
 .execution-terminal {
-  border: 1px solid #dcdfe6;
+  border: 1px solid var(--color-border-base);
   border-radius: 4px;
-  background: #1e1e1e;
+  background: var(--code-bg);
   overflow: hidden;
-  transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  // 两种视图高度固定（收起 38px / 展开约 240px），用 max-height 过渡让下方内容跟着平滑移动
+  max-height: 260px;
+  transition: max-height var(--duration-slow) var(--ease-standard), background-color var(--duration-base) var(--ease-standard);
 
   &.collapsed {
+    max-height: 38px;
+    background: var(--code-bg-elev);
+
     .terminal-collapsed {
-      animation: fadeSlideIn 0.3s ease;
+      animation: fadeSlideIn var(--duration-base) var(--ease-enter);
     }
   }
 
   &:not(.collapsed) {
     .terminal-full {
-      animation: fadeSlideIn 0.3s ease;
+      animation: fadeSlideIn var(--duration-base) var(--ease-enter);
     }
-  }
-
-  &.collapsed {
-    background: #252526;
   }
 
   .terminal-collapsed {
     padding: 8px 12px;
     cursor: pointer;
-    transition: background 0.3s;
+    transition: background-color var(--duration-fast) var(--ease-standard);
 
     &:hover {
-      background: #2d2d2d;
+      background: var(--code-bg-hover);
     }
 
     .collapsed-content {
@@ -190,32 +191,32 @@ watch(() => props.logs.length, async () => {
       }
 
       &.success {
-        color: #67c23a;
+        color: var(--code-success);
       }
 
       &.failed {
-        color: #f56c6c;
+        color: var(--code-danger);
       }
     }
 
     .status-text {
-      color: #d4d4d4;
+      color: var(--code-text);
       font-size: 13px;
       flex: 1;
     }
 
     .close-btn {
-      color: #808080;
+      color: var(--code-text-secondary);
       padding: 2px;
 
       &:hover {
-        color: #d4d4d4;
-        background: #3a3a3a;
+        color: var(--code-text);
+        background: var(--code-border-strong);
       }
     }
 
     .expand-icon {
-      color: #808080;
+      color: var(--code-text-secondary);
     }
   }
 
@@ -225,30 +226,30 @@ watch(() => props.logs.length, async () => {
       align-items: center;
       justify-content: space-between;
       padding: 8px 12px;
-      background: #2d2d2d;
-      border-bottom: 1px solid #404040;
+      background: var(--code-bg-hover);
+      border-bottom: 1px solid var(--code-border-strong);
 
       .terminal-title {
         display: flex;
         align-items: center;
         gap: 6px;
-        color: #d4d4d4;
+        color: var(--code-text);
         font-size: 13px;
         font-weight: 500;
       }
 
       .terminal-count {
         margin-left: auto;
-        color: #808080;
+        color: var(--code-text-secondary);
         font-size: 12px;
       }
 
       .terminal-actions {
         :deep(.el-button) {
-          color: #808080;
+          color: var(--code-text-secondary);
 
           &:hover {
-            color: #d4d4d4;
+            color: var(--code-text);
           }
         }
       }
@@ -264,17 +265,17 @@ watch(() => props.logs.length, async () => {
       }
 
       &::-webkit-scrollbar-track {
-        background: #1e1e1e;
+        background: var(--code-bg);
       }
 
       &::-webkit-scrollbar-thumb {
-        background: #404040;
+        background: var(--code-border-strong);
         border-radius: 3px;
       }
     }
 
     .terminal-empty {
-      color: #808080;
+      color: var(--code-text-secondary);
       text-align: center;
       padding-top: 60px;
     }
@@ -291,23 +292,23 @@ watch(() => props.logs.length, async () => {
       line-height: 1.5;
 
       &.info .log-message {
-        color: #d4d4d4;
+        color: var(--code-text);
       }
 
       &.success .log-message {
-        color: #67c23a;
+        color: var(--code-success);
       }
 
       &.error .log-message {
-        color: #f56c6c;
+        color: var(--code-danger);
       }
 
       &.warning .log-message {
-        color: #e6a23c;
+        color: var(--code-warning);
       }
 
       .log-time {
-        color: #808080;
+        color: var(--code-text-secondary);
         flex-shrink: 0;
       }
 

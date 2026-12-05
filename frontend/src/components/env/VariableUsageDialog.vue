@@ -65,17 +65,17 @@ const openCase = (item: VariableUsageCase) => {
   margin-bottom: 10px;
 }
 .vu-path {
-  background: #f0f2f5;
+  background: var(--color-bg-page);
   padding: 2px 8px;
   border-radius: 4px;
-  color: #1f2d3d;
+  color: var(--color-text-primary);
   word-break: break-all;
 }
-.vu-count { font-size: 12px; color: #909399; }
+.vu-count { font-size: 12px; color: var(--color-text-secondary); }
 .vu-list {
   max-height: 420px;
   overflow: auto;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--color-border-lighter);
   border-radius: 6px;
 }
 .vu-item {
@@ -83,10 +83,11 @@ const openCase = (item: VariableUsageCase) => {
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  border-bottom: 1px solid #f2f3f5;
+  border-bottom: 1px solid var(--color-border-extra-light);
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
   &:last-child { border-bottom: none; }
-  &:hover { background: #f0f7ff; }
+  &:hover { background: var(--el-color-primary-light-9); }
 }
 .vu-name {
   flex: 1;
@@ -95,9 +96,9 @@ const openCase = (item: VariableUsageCase) => {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
-  color: #303133;
+  color: var(--color-text-primary);
 }
 .vu-open { font-size: 12px; color: var(--el-color-primary); }
-.vu-empty { padding: 32px; text-align: center; color: #909399; font-size: 12px; }
-.vu-tip { margin-right: auto; font-size: 12px; color: #c0c4cc; }
+.vu-empty { padding: 32px; text-align: center; color: var(--color-text-secondary); font-size: 12px; }
+.vu-tip { margin-right: auto; font-size: 12px; color: var(--color-text-placeholder); }
 </style>

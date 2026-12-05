@@ -8,6 +8,9 @@ import {
   resultToSteps,
   moveStep,
   normalizeInstruction,
+  parseFormFill,
+  formFillRows,
+  METHOD_LABELS,
   type BubbleStep,
 } from './stepBubbles'
 import type { NlpOptimizeResult } from '@/api/nlp'
@@ -94,6 +97,60 @@ describe('resultToSteps', () => {
   it('方法缺失时补 aiAct', () => {
     const steps = resultToSteps({ ...base, steps: [{ sequence: 1, instruction: '点一下', status: 'optimized', issues: [] }] })
     expect(steps[0].method).toBe('aiAct')
+  })
+
+  it('后端标记 formFill 的步骤：气泡方法为 formFill，指令原样保留', () => {
+    const instruction = '批量填写：输入[姓名]=张三；选择[用户类型]=${客户.类型}；勾选[协议]'
+    const steps = resultToSteps({ ...base, steps: [{ sequence: 1, operationMethod: 'formFill', operationType: 'form', instruction, status: 'optimized', issues: [] }] })
+    expect(steps[0].method).toBe('formFill')
+    expect(steps[0].instruction).toBe(instruction)
+    expect(formFillRows(steps[0]).map(r => [r.type, r.field])).toEqual([['input', '姓名'], ['select', '用户类型'], ['check', '协议']])
+  })
+
+  it('后端漏标 formFill 但指令是「批量填写：」格式 → 同样按 formFill 展示', () => {
+    const steps = resultToSteps({ ...base, steps: [{ sequence: 1, operationMethod: 'aiAct', instruction: '批量填写：单选[性别]=女', status: 'optimized', issues: [] }] })
+    expect(steps[0].method).toBe('formFill')
+  })
+})
+
+describe('parseFormFill / formFillRows', () => {
+  it('解析批量填写步骤里的字段动作；兼容【动态】前缀', () => {
+    expect(parseFormFill('批量填写：输入[姓名]=张三；选择[用户类型]=企业用户；勾选[协议]；取消勾选[通知]；单选[性别]=男')).toEqual([
+      { type: 'input', field: '姓名', value: '张三' },
+      { type: 'select', field: '用户类型', value: '企业用户' },
+      { type: 'check', field: '协议', value: '' },
+      { type: 'uncheck', field: '通知', value: '' },
+      { type: 'radio', field: '性别', value: '男' },
+    ])
+    expect(parseFormFill('【动态】批量填写：输入[验证码]=${code}')).toEqual([{ type: 'input', field: '验证码', value: '${code}' }])
+    expect(parseFormFill('批量填写 : 输入[备注]=时间: 12:00')).toEqual([{ type: 'input', field: '备注', value: '时间: 12:00' }])
+  })
+
+  it('不是批量填写格式或格式不对时返回 null', () => {
+    expect(parseFormFill('点击登录按钮')).toBeNull()
+    expect(parseFormFill('批量填写：点击[保存]')).toBeNull()
+    // 取值里夹着另一个动作（逗号分隔的多个字段）→ 不当 formFill，与后端、引擎一致
+    expect(parseFormFill('批量填写：输入[姓名]=张三,输入[手机号]=138')).toBeNull()
+    expect(parseFormFill('批量填写：')).toBeNull()
+    expect(parseFormFill('')).toBeNull()
+  })
+
+  it('手工输入的 NLP 里「批量填写：」行也识别为 formFill 气泡，并给出字段行', () => {
+    const steps = nlpToSteps('批量填写：输入[姓名]=张三；勾选[协议]\n点击保存')
+    expect(steps.map(s => s.method)).toEqual(['formFill', 'aiAct'])
+    expect(formFillRows(steps[0])).toEqual([
+      { type: 'input', field: '姓名', value: '张三' },
+      { type: 'check', field: '协议', value: '' },
+    ])
+    // 写得不合规时不显示字段行
+    const bad = nlpToSteps('批量填写：点击[保存]')
+    expect(formFillRows(bad[0])).toEqual([])
+  })
+
+  it('方法名有中文说明，formFill 标为表单批量填写', () => {
+    expect(METHOD_LABELS.formFill).toBe('表单批量填写')
+    expect(METHOD_LABELS.aiInput).toBeTruthy()
+    expect(METHOD_LABELS.unknownMethod).toBeUndefined()
   })
 })
 

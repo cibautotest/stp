@@ -643,7 +643,7 @@ function formatExecTime(dateStr: string): string {
         flex: 1; overflow-y: auto; padding: 6px;
         .case-item {
           display: flex; align-items: center; gap: 8px; padding: 8px 12px;
-          border-radius: 6px; cursor: pointer; transition: background .15s;
+          border-radius: 6px; cursor: pointer; transition: background-color var(--duration-fast) var(--ease-standard);
           font-size: 13px; color: var(--color-text-primary);
           &:hover { background: var(--color-bg-hover); }
           &.selected { background: var(--el-color-primary-light-9); }

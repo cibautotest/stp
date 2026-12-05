@@ -66,12 +66,14 @@
                   <div class="login-account-tip">
                     在该环境下执行、且用例自己没有绑定账户时，用这里的账户登录；用例可以随时改绑其它账户
                   </div>
+                  <el-collapse-transition>
                   <div v-if="newAccountVisible" class="new-account">
                     <el-input v-model="newAccount.loginUrl" placeholder="登录网址，如 https://sso.example.com/login" />
                     <el-input v-model="newAccount.username" placeholder="账号" />
                     <el-input v-model="newAccount.password" type="password" show-password placeholder="密码" />
                     <el-button type="primary" plain :loading="creatingAccount" @click="saveNewAccount">保存并设为默认</el-button>
                   </div>
+                  </el-collapse-transition>
                 </el-form-item>
               </el-form>
             </el-tab-pane>
@@ -739,6 +741,7 @@ defineExpose({ reload: load })
   padding: 10px 12px;
   cursor: pointer;
   border-bottom: 1px solid var(--color-border-extra-light);
+  transition: background-color var(--duration-fast) var(--ease-standard);
   &:hover { background: var(--el-color-primary-light-9); }
   &.active { background: var(--el-color-primary-light-9); }
 }
@@ -820,6 +823,7 @@ defineExpose({ reload: load })
   padding: 5px 10px;
   border-bottom: 1px solid var(--color-border-extra-light);
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
   &:hover { background: var(--el-color-primary-light-9); }
 }
 .side-path {

@@ -47,7 +47,7 @@ import { ElMessage } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
 import StepBubbles from './StepBubbles.vue'
 import OptimizeNotes from './OptimizeNotes.vue'
-import { optimizeNlp, type NlpOptimizeResult } from '@/api/nlp'
+import { optimizeNlp, reportOptimizeAdoption, type NlpOptimizeResult } from '@/api/nlp'
 import { resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
 
@@ -62,17 +62,24 @@ const props = defineProps<{
   projectId?: string | null
   environmentId?: string | null
   environmentName?: string | null
+  /** 入口，仅用于统计采纳率 */
+  source?: 'create' | 'detail'
 }>()
 
 const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
-  (e: 'apply', payload: { nlp: string }): void
+  /** steps / optimizeId 一并交还：调用方可直接用气泡展示，并在落库后上报"已应用" */
+  (e: 'apply', payload: { nlp: string; steps: BubbleStep[]; optimizeId: string | null; candidates?: NlpOptimizeResult['candidates'] }): void
 }>()
 
 const optimizing = ref(false)
 const elapsed = ref(0)
 const meta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'summary'> | null>(null)
 const steps = ref<BubbleStep[]>([])
+/** 本次优化的记录 id：弹窗关闭时还没应用 → 上报"放弃" */
+let pendingOptimizeId: string | null = null
+let applied = false
+let lastCandidates: NlpOptimizeResult['candidates'] = undefined
 /** 推测参数的候选：最可能的结果已直接替换，用户可点击换成其它候选或自定义 */
 const pick = useParameterCandidates(steps)
 let timer: number | null = null
@@ -91,21 +98,37 @@ const reset = () => {
   meta.value = null
   steps.value = []
   pick.reset(null)
+  pendingOptimizeId = null
+  applied = false
+}
+
+/** 弹窗关闭时这次优化还没被应用：上报"放弃"（应用由调用方在落库后上报，因为它知道用例 id 和最终文本） */
+const reportDiscardIfPending = () => {
+  if (pendingOptimizeId && !applied) void reportOptimizeAdoption(pendingOptimizeId, { action: 'discard' })
 }
 
 const run = async () => {
   const nlp = props.nlp.trim()
   if (!nlp) { ElMessage.warning('请先填写测试描述'); return }
+  // 重试会覆盖上一次的结果，上一次就算放弃
+  reportDiscardIfPending()
   const mine = ++seq
   optimizing.value = true
   elapsed.value = 0
   stopTimer()
   timer = window.setInterval(() => { elapsed.value += 1 }, 1000)
   try {
-    const result = await optimizeNlp({ nlp, projectId: props.projectId || null, environmentId: props.environmentId || null, mode: 'full' })
-    if (mine !== seq) return
+    const result = await optimizeNlp({ nlp, projectId: props.projectId || null, environmentId: props.environmentId || null, mode: 'full', source: props.source || 'detail' })
+    if (mine !== seq) {
+      // 弹窗已经关了才返回的结果不会被应用：按放弃上报
+      void reportOptimizeAdoption(result.optimizeId, { action: 'discard' })
+      return
+    }
     steps.value = resultToSteps(result)
     pick.reset(result.candidates)
+    pendingOptimizeId = result.optimizeId ?? null
+    applied = false
+    lastCandidates = result.candidates
     meta.value = {
       appliedParameters: result.appliedParameters || [],
       guessedParameters: result.guessedParameters || [],
@@ -127,7 +150,8 @@ const run = async () => {
 
 const apply = () => {
   const nlp = stepsToNlp(steps.value)
-  emit('apply', { nlp })
+  applied = true
+  emit('apply', { nlp, steps: steps.value, optimizeId: pendingOptimizeId, candidates: lastCandidates })
   emit('update:modelValue', false)
 }
 
@@ -136,6 +160,7 @@ watch(() => props.modelValue, (open) => {
     reset()
     void run()
   } else {
+    reportDiscardIfPending()
     reset()
   }
 })

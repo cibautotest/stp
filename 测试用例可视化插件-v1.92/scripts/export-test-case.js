@@ -522,7 +522,7 @@
 
     var createOpt = document.createElement('option');
     createOpt.value = '__CREATE_NEW__';
-    createOpt.textContent = '➕ 创建新项目…';
+    createOpt.textContent = '创建项目…';
     selectEl.appendChild(createOpt);
 
     try {
@@ -588,7 +588,7 @@
     // 底部固定"创建目录"选项
     var createOpt = document.createElement('option');
     createOpt.value = '__CREATE_NEW_DIR__';
-    createOpt.textContent = '➕ 创建目录…';
+    createOpt.textContent = '创建目录…';
     selectEl.appendChild(createOpt);
 
     // 恢复上次选择
@@ -810,7 +810,7 @@
     });
     var newOpt = document.createElement('option');
     newOpt.value = '__NEW__';
-    newOpt.textContent = '➕ 新建登录账号…';
+    newOpt.textContent = '新建登录账号…';
     selectEl.appendChild(newOpt);
 
     // 恢复上次角色
@@ -837,10 +837,10 @@
         hint.style.display = 'block';
         if (m.cacheStatus === 'cached') {
           hint.className = 'midscene-login-cache-hint cached';
-          hint.textContent = '✅ 已执行过，有缓存（登录阶段将直接命中缓存，速度更快）';
+          hint.textContent = '已执行过，有缓存（登录阶段将直接命中缓存，速度更快）';
         } else {
           hint.className = 'midscene-login-cache-hint uncached';
-          hint.textContent = '⚠️ 未缓存（首次执行将由 AI 生成登录缓存，之后提速）';
+          hint.textContent = '未缓存（首次执行将由 AI 生成登录缓存，之后提速）';
         }
       } else if (hint) {
         hint.style.display = 'none';
@@ -985,14 +985,57 @@
     renderStepList(steps);
   }
 
+  // ─── 确认弹窗（替代浏览器原生 confirm，Promise 化） ────────────
+  // MV3 扩展页内禁用内联事件，按钮在 waitForElements 里用 bindOnce 绑定；
+  // 关闭按钮 / 遮罩点击 / Esc 一律按「取消」处理。
+  var _confirmResolve = null;
+
+  /**
+   * @param {object} [options] { title, message, confirmText, cancelText, danger }
+   * @returns {Promise<boolean>} true=用户确认
+   */
+  function stpConfirm(options) {
+    options = options || {};
+    var overlay = document.getElementById('midscene-confirm-overlay');
+    if (!overlay) return Promise.resolve(window.confirm(options.message || '确定执行该操作吗？'));
+    // 上一个确认框还没关闭时再弹新的：旧的按取消收敛，避免 Promise 悬挂
+    if (_confirmResolve) closeConfirm(false);
+    document.getElementById('midscene-confirm-title').textContent = options.title || '确认操作';
+    document.getElementById('midscene-confirm-message').textContent = options.message || '';
+    document.getElementById('midscene-confirm-ok').textContent = options.confirmText || '确定';
+    document.getElementById('midscene-confirm-cancel').textContent = options.cancelText || '取消';
+    overlay.classList.toggle('danger', options.danger !== false);
+    overlay.classList.add('active');
+    // 危险操作默认聚焦「取消」，回车不会误触；普通操作聚焦「确定」
+    var focusTarget = options.danger === false
+      ? document.getElementById('midscene-confirm-ok')
+      : document.getElementById('midscene-confirm-cancel');
+    if (focusTarget) focusTarget.focus();
+    return new Promise(function (resolve) { _confirmResolve = resolve; });
+  }
+
+  function closeConfirm(result) {
+    var overlay = document.getElementById('midscene-confirm-overlay');
+    if (!overlay || !overlay.classList.contains('active')) return;
+    overlay.classList.remove('active');
+    var resolve = _confirmResolve;
+    _confirmResolve = null;
+    if (resolve) resolve(!!result);
+  }
+
   // ─── 清空：只删除「历史录制的步骤」（所有项目的步骤日志 + 已生成用例指纹） ──
   // 红线：绝不动登录态与连接配置（midscene_auth_token / midscene_auth_username /
   //       midscene_platform_url / midscene_project_list / midscene_project_id 等），
   //       也不调用 localStorage.clear()，避免用户清步骤后被踢回登录页。
   // 注意：入口在侧边栏顶部工具栏，与"当前项目"无关，因此按全项目维度清空；
   // 只清 DOM 不写回 localStorage 的话，重开面板历史会复活，所以必须落盘清空。
-  function handleClearHistory() {
-    if (!confirm('确定清除历史录制的步骤吗？\n（清除所有项目的步骤日志与"已生成用例"标记；登录信息、平台地址、项目选择均保留，平台已同步的用例不受影响）')) return;
+  async function handleClearHistory() {
+    var ok = await stpConfirm({
+      title: '清除历史步骤',
+      message: '将清除所有项目的步骤日志与"已生成用例"标记，且无法恢复。\n登录信息、平台地址、项目选择均保留，已同步到平台的用例不受影响。',
+      confirmText: '清除'
+    });
+    if (!ok) return;
     // 1) 步骤日志（全项目维度）
     writeStepLogAll({});
     // 2) 已生成用例指纹（全项目维度）
@@ -1442,8 +1485,12 @@
     updateExportBtnState();
   }
 
-  function handleLogout() {
-    if (!confirm('确定要退出登录吗？')) return;
+  async function handleLogout() {
+    var ok = await stpConfirm({
+      title: '退出登录',
+      message: '确定要退出当前账号吗？退出后需要重新登录才能继续导出用例。'
+    });
+    if (!ok) return;
     clearAuthData();
     hideProjectDialog();
     showAuthOverlay();
@@ -1649,6 +1696,7 @@
     if (userEl && _currentUser) {
       userEl.textContent = '当前用户：' + (_currentUser.displayName || _currentUser.username);
     }
+    setProjectDialogError('');
 
     var newInput = document.getElementById('midscene-proj-dialog-new-input');
     if (newInput) newInput.value = '';
@@ -1661,6 +1709,14 @@
   function hideProjectDialog() {
     var overlay = document.getElementById('midscene-project-dialog-overlay');
     if (overlay) overlay.classList.remove('active');
+  }
+
+  /** 项目弹窗内就地报错（创建项目失败等）；text 为空则清除 */
+  function setProjectDialogError(text) {
+    var errorEl = document.getElementById('midscene-proj-dialog-error');
+    if (!errorEl) return;
+    errorEl.textContent = text || '';
+    errorEl.classList.toggle('show', !!text);
   }
 
   async function loadProjectDialogProjects() {
@@ -1696,10 +1752,11 @@
 
     var createOpt = document.createElement('option');
     createOpt.value = '__CREATE_NEW__';
-    createOpt.textContent = '➕ 创建新项目…';
+    createOpt.textContent = '创建项目…';
     selectEl.appendChild(createOpt);
 
     selectEl.onchange = function () {
+      setProjectDialogError('');
       var wrap = document.getElementById('midscene-proj-dialog-new-wrap');
       var newInput = document.getElementById('midscene-proj-dialog-new-input');
       if (selectEl.value === '__CREATE_NEW__') {
@@ -1741,7 +1798,8 @@
 
       var result = await MidsceneAuth.createProject(_authToken, newName);
       if (!result.success) {
-        alert(result.error || '创建项目失败');
+        // 原生 alert 会阻塞整个面板且样式与平台不一致：改为弹窗内就地报错
+        setProjectDialogError(result.error || '创建项目失败');
         return;
       }
       projectId = result.project.id;
@@ -1948,6 +2006,11 @@
         window.__stpKeydownBound = true;
         document.addEventListener('keydown', function (e) {
           if (e.key === 'Escape') {
+            // 确认弹窗层级最高：它开着时 Esc 只关它，不连带关掉下面的弹窗
+            if (document.getElementById('midscene-confirm-overlay').classList.contains('active')) {
+              closeConfirm(false);
+              return;
+            }
             var modalActive = document.getElementById('midscene-modal-overlay').classList.contains('active');
             if (modalActive) hideModal();
             var randomActive = document.getElementById('midscene-random-overlay').classList.contains('active');
@@ -1957,6 +2020,22 @@
           }
         });
       }
+
+      // 确认弹窗事件（确定 / 取消 / 关闭 / 点遮罩）
+      bindOnce(document.getElementById('midscene-confirm-ok'), 'stpConfirmOk', 'click', function () { closeConfirm(true); });
+      bindOnce(document.getElementById('midscene-confirm-cancel'), 'stpConfirmCancel', 'click', function () { closeConfirm(false); });
+      bindOnce(document.getElementById('midscene-confirm-close'), 'stpConfirmClose', 'click', function () { closeConfirm(false); });
+      bindOnce(document.getElementById('midscene-confirm-overlay'), 'stpConfirmOverlay', 'click', function (e) {
+        if (e.target === this) closeConfirm(false);
+      });
+
+      // 弹窗右上角关闭 = 取消（登录遮罩是阻断式的，没有关闭按钮）
+      bindOnce(document.getElementById('midscene-urlconfig-close'), 'stpUrlClose', 'click', closeUrlConfigDialog);
+      bindOnce(document.getElementById('midscene-random-close'), 'stpRandomClose', 'click', closeRandomDialog);
+      bindOnce(document.getElementById('midscene-proj-dialog-close'), 'stpProjClose', 'click', function () {
+        hideProjectDialog();
+        showAuthOverlay();
+      });
 
       // Logout button
       bindOnce(document.getElementById('midscene-logout-btn'), 'stpLogout', 'click', handleLogout);

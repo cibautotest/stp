@@ -141,10 +141,10 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .json-var-editor {
-  border: 1px solid #dcdfe6;
+  border: 1px solid var(--color-border-base);
   border-radius: 6px;
   overflow: hidden;
-  background: #fff;
+  background: var(--color-bg-card);
 }
 .jve-toolbar {
   display: flex;
@@ -152,16 +152,16 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
   padding: 6px 10px;
-  border-bottom: 1px solid #ebeef5;
-  background: #fafbfc;
+  border-bottom: 1px solid var(--color-border-lighter);
+  background: var(--color-bg-card);
 }
 .jve-status {
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  &.is-error { color: #f56c6c; }
+  &.is-error { color: var(--color-danger); }
 }
 .jve-actions { display: flex; gap: 4px; flex: 0 0 auto; }
 .jve-container {

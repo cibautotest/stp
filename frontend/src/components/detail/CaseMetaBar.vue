@@ -207,7 +207,7 @@ const copyId = async () => {
   height: 66px;
   background: rgba(255, 255, 255, 0.88);
   backdrop-filter: saturate(180%) blur(14px);
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--color-border-base);
 }
 
 .back-btn {
@@ -216,14 +216,14 @@ const copyId = async () => {
   height: 30px;
   display: grid;
   place-items: center;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--color-border-base);
   border-radius: 7px;
-  background: #fff;
-  color: #64748b;
+  background: var(--color-bg-card);
+  color: var(--color-text-regular);
   cursor: pointer;
-  transition: 0.16s ease;
+  transition: all var(--duration-fast) var(--ease-standard);
 
-  &:hover { border-color: #cbd5e1; color: #0f172a; }
+  &:hover { border-color: var(--color-border-base); color: var(--color-text-primary); }
 }
 
 .who { flex: 1; min-width: 0; }
@@ -244,9 +244,9 @@ const copyId = async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: 0.16s;
+  transition: all var(--duration-fast) var(--ease-standard);
 
-  &:hover { background: #f8fafc; }
+  &:hover { background: var(--color-bg-page); }
 }
 
 .name-input { width: 320px; }
@@ -257,7 +257,7 @@ const copyId = async () => {
   gap: 7px;
   margin-top: 1px;
   font-size: 11.5px;
-  color: #94a3b8;
+  color: var(--color-text-secondary);
   white-space: nowrap;
   /* 左侧区域被右侧按钮挤压时在行内截断，而不是溢出到按钮下面 */
   overflow: hidden;
@@ -278,12 +278,12 @@ const copyId = async () => {
     text-overflow: ellipsis;
   }
 
-  b { font-weight: 500; color: #334155; }
+  b { font-weight: 500; color: var(--color-text-primary); }
 
   .sep {
     width: 1px;
     height: 9px;
-    background: #e2e8f0;
+    background: var(--color-bg-hover);
   }
 
   .mono {
@@ -303,13 +303,13 @@ const copyId = async () => {
   align-items: center;
   gap: 5px;
   font-weight: 500;
-  color: #059669;
+  color: var(--color-success-text);
 
   .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
-  &.running { color: #d97706; .dot { animation: pulse 1.4s ease-in-out infinite; } }
-  &.failed { color: #dc2626; }
-  &.idle { color: #94a3b8; }
+  &.running { color: var(--color-warning-text); .dot { animation: pulse 1.4s ease-in-out infinite; } }
+  &.failed { color: var(--color-danger-text); }
+  &.idle { color: var(--color-text-secondary); }
 }
 
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
@@ -317,7 +317,7 @@ const copyId = async () => {
 .exec-time {
   font-family: Consolas, 'Courier New', monospace;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--color-text-secondary);
 }
 
 .eye-btn,
@@ -329,11 +329,11 @@ const copyId = async () => {
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
-  color: #94a3b8;
+  color: var(--color-text-secondary);
   cursor: pointer;
-  transition: 0.15s ease;
+  transition: all var(--duration-fast) var(--ease-standard);
 
-  &:hover:not(:disabled) { color: #2563eb; background: #eff6ff; border-color: #bfdbfe; }
+  &:hover:not(:disabled) { color: var(--color-primary-text); background: var(--color-primary-soft); border-color: var(--color-primary-border); }
   &:disabled { cursor: not-allowed; opacity: 0.45; }
 }
 
@@ -346,23 +346,23 @@ const copyId = async () => {
   flex: none;
   height: 21px;
   padding: 0 7px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--color-border-base);
   border-radius: 5px;
-  background: #fff;
+  background: var(--color-bg-card);
   font-size: 11px;
-  color: #475467;
+  color: var(--color-text-regular);
   cursor: pointer;
-  transition: 0.15s ease;
+  transition: all var(--duration-fast) var(--ease-standard);
 
-  &:hover { border-color: #bfdbfe; color: #2563eb; background: #eff6ff; }
+  &:hover { border-color: var(--color-primary-border); color: var(--color-primary-text); background: var(--color-primary-soft); }
 
   .dot {
     flex: none;
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: #cbd5e1;
-    &.cached { background: #059669; }
+    background: var(--color-bg-hover);
+    &.cached { background: var(--color-success-text); }
   }
 
   /* 标识可能带"环境默认 ·"前缀；正常不收缩，完整内容也在 title 里 */
@@ -375,11 +375,11 @@ const copyId = async () => {
 
   /* 统一登录被禁用：整体降饱和，避免误以为仍会代登录 */
   &.disabled {
-    color: #94a3b8;
-    background: #f8fafc;
+    color: var(--color-text-secondary);
+    background: var(--color-bg-page);
     border-style: dashed;
 
-    &:hover { border-color: #cbd5e1; color: #64748b; background: #f8fafc; }
+    &:hover { border-color: var(--color-border-base); color: var(--color-text-regular); background: var(--color-bg-page); }
   }
 }
 
@@ -401,7 +401,7 @@ const copyId = async () => {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #d97706;
+  background: var(--color-warning-text);
 }
 
 .progress {
@@ -416,7 +416,7 @@ const copyId = async () => {
     display: block;
     height: 100%;
     width: 40%;
-    background: linear-gradient(90deg, #3b82f6, #22d3ee);
+    background: linear-gradient(90deg, var(--color-primary), var(--color-cyan));
     animation: slide 1.4s ease-in-out infinite;
   }
 }

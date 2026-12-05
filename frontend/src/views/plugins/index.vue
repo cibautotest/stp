@@ -136,7 +136,7 @@
               >
                 <p>插件默认连接 <code>http://localhost:8081</code></p>
                 <p>如需修改，在插件 Console 中执行：</p>
-                <code style="display:block;margin-top:4px;background:#f5f7fa;padding:4px 8px;border-radius:4px;font-size:12px;">
+                <code style="display:block;margin-top:4px;background:var(--color-bg-page);padding:4px 8px;border-radius:4px;font-size:12px;">
                   localStorage.setItem('midscene_platform_url', '你的地址')
                 </code>
               </el-alert>

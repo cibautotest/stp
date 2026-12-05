@@ -195,10 +195,10 @@ const copyScript = async () => {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: #fff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-base);
   border-radius: 14px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-light);
   overflow: hidden;
 }
 
@@ -209,17 +209,17 @@ const copyScript = async () => {
   gap: 9px;
   height: 46px;
   padding: 0 16px;
-  border-bottom: 1px solid #eef2f7;
+  border-bottom: 1px solid var(--color-border-lighter);
 
   .idx {
     font-family: Consolas, monospace;
     font-size: 10px;
     font-weight: 600;
     letter-spacing: 1.4px;
-    color: #94a3b8;
+    color: var(--color-text-secondary);
   }
 
-  h2 { margin: 0; font-size: 13px; font-weight: 600; color: #334155; }
+  h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
 }
 
 .grow { flex: 1; }
@@ -229,7 +229,7 @@ const copyScript = async () => {
   gap: 2px;
   padding: 2px;
   margin-left: 8px;
-  background: #eef2f7;
+  background: var(--color-bg-hover);
   border-radius: 7px;
 }
 
@@ -243,12 +243,12 @@ const copyScript = async () => {
   background: transparent;
   font-size: 12.5px;
   font-weight: 500;
-  color: #64748b;
+  color: var(--color-text-regular);
   cursor: pointer;
-  transition: 0.16s ease;
+  transition: color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 
-  &:hover { color: #334155; }
-  &.on { background: #fff; color: #0f172a; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.09); }
+  &:hover { color: var(--color-text-primary); }
+  &.on { background: var(--color-bg-card); color: var(--color-text-primary); box-shadow: var(--shadow-base); }
 }
 
 .badge {
@@ -257,11 +257,11 @@ const copyScript = async () => {
   font-weight: 600;
   padding: 0 4px;
   border-radius: 3px;
-  background: #f8fafc;
-  border: 1px solid #eef2f7;
-  color: #94a3b8;
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border-lighter);
+  color: var(--color-text-secondary);
 
-  &.err { background: #fef2f2; border-color: #fecaca; color: #dc2626; }
+  &.err { background: var(--color-danger-soft); border-color: var(--color-danger-border); color: var(--color-danger-text); }
 }
 
 .script-body {
@@ -269,6 +269,13 @@ const copyScript = async () => {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  // 两个标签页用 v-show 切换：元素从 display:none 变为可见时动画会重新播放，以此做切换淡入
+  animation: script-body-in var(--duration-base) var(--ease-enter);
+}
+
+@keyframes script-body-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .raw {
@@ -276,8 +283,8 @@ const copyScript = async () => {
   min-height: 0;
   border: none;
   border-radius: 0;
-  background: #fbfcfe;
-  color: #334155;
+  background: var(--color-bg-card);
+  color: var(--color-text-primary);
   font-size: 12.5px;
 
   :deep(.cm-scroller) {
@@ -293,21 +300,21 @@ const copyScript = async () => {
   display: flex;
   align-items: center;
   padding: 8px 16px;
-  border-top: 1px solid #eef2f7;
+  border-top: 1px solid var(--color-border-lighter);
   font-family: Consolas, monospace;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--color-text-secondary);
 }
 
 .empty {
   flex: 1;
   display: grid;
   place-items: center;
-  background: #fbfcfe;
+  background: var(--color-bg-card);
 }
 
 /* ── IDE ── */
-.ide { background: #0d1117; }
+.ide { background: var(--code-bg); }
 
 .stale-alert { margin: 10px 12px 0; }
 
@@ -327,18 +334,18 @@ const copyScript = async () => {
   gap: 10px;
   height: 34px;
   padding: 0 12px;
-  background: #11161d;
-  border-bottom: 1px solid #161b22;
+  background: var(--code-bg);
+  border-bottom: 1px solid var(--code-border);
   font-size: 11.5px;
-  color: #8b97a8;
+  color: var(--code-text-secondary);
 
-  .file { font-family: Consolas, monospace; color: #c9d6e4; }
+  .file { font-family: Consolas, monospace; color: var(--code-text); }
 
   .dirty-flag {
     font-size: 10px;
-    color: #fbbf24;
-    border: 1px solid #4a3a12;
-    background: #221a06;
+    color: var(--code-warning-text);
+    border: 1px solid var(--code-warning-border);
+    background: var(--code-warning-bg);
     border-radius: 3px;
     padding: 0 5px;
   }
@@ -348,20 +355,20 @@ const copyScript = async () => {
     font-size: 10px;
     padding: 1px 6px;
     border-radius: 3px;
-    background: #1a222c;
-    border: 1px solid #222c38;
+    background: var(--code-bg-hover);
+    border: 1px solid var(--code-border);
   }
 
   .link {
     border: none;
     background: none;
-    color: #8b97a8;
+    color: var(--code-text-secondary);
     font-size: 11.5px;
     padding: 2px 6px;
     border-radius: 4px;
     cursor: pointer;
 
-    &:hover { background: #1a222c; color: #c9d6e4; }
+    &:hover { background: var(--code-bg-hover); color: var(--code-text); }
   }
 }
 
@@ -378,9 +385,9 @@ const copyScript = async () => {
   flex: 0 0 auto;
   max-height: 34px;
   overflow: hidden;
-  background: #0f151c;
-  border-top: 1px solid #161b22;
-  transition: max-height 0.2s ease;
+  background: var(--code-bg);
+  border-top: 1px solid var(--code-border);
+  transition: max-height var(--duration-slow) var(--ease-standard);
 
   &.open { max-height: 190px; }
 }
@@ -393,18 +400,18 @@ const copyScript = async () => {
   padding: 0 12px;
   cursor: pointer;
   font-size: 11.5px;
-  color: #8b97a8;
+  color: var(--code-text-secondary);
 
   .cnt {
     font-family: Consolas, monospace;
-    &.err { color: #ff7b72; }
-    &.warn { color: #d29922; }
-    &.zero { color: #5d6b7d; }
+    &.err { color: var(--code-danger); }
+    &.warn { color: var(--code-warning); }
+    &.zero { color: var(--code-text-muted); }
   }
 
   .chev {
     font-size: 8px;
-    transition: transform 0.2s;
+    transition: transform var(--duration-slow) var(--ease-standard);
   }
 }
 
@@ -413,7 +420,7 @@ const copyScript = async () => {
 .plist {
   max-height: 150px;
   overflow-y: auto;
-  border-top: 1px solid #131a22;
+  border-top: 1px solid var(--code-border);
 }
 
 .pitem {
@@ -421,22 +428,22 @@ const copyScript = async () => {
   gap: 9px;
   padding: 6px 12px;
   font-size: 11.5px;
-  color: #a9b6c6;
+  color: var(--code-text);
   cursor: pointer;
-  border-bottom: 1px solid #12181f;
+  border-bottom: 1px solid var(--code-border);
 
-  &:hover { background: #141b24; }
+  &:hover { background: var(--code-bg-hover); }
 
-  .ico { flex: 0 0 auto; &.e { color: #ff7b72; } &.w { color: #d29922; } }
-  .loc { flex: 0 0 auto; font-family: Consolas, monospace; color: #5d6b7d; }
+  .ico { flex: 0 0 auto; &.e { color: var(--code-danger); } &.w { color: var(--code-warning); } }
+  .loc { flex: 0 0 auto; font-family: Consolas, monospace; color: var(--code-text-muted); }
   .txt { flex: 1; }
-  .src { flex: 0 0 auto; font-family: Consolas, monospace; font-size: 10.5px; color: #4a5666; }
+  .src { flex: 0 0 auto; font-family: Consolas, monospace; font-size: 10.5px; color: var(--code-text-muted); }
 }
 
 .pempty {
   padding: 10px 12px;
   font-size: 11.5px;
-  color: #5d6b7d;
+  color: var(--code-text-muted);
 }
 
 .statusbar {
@@ -446,12 +453,12 @@ const copyScript = async () => {
   gap: 14px;
   height: 26px;
   padding: 0 12px;
-  background: #11161d;
-  border-top: 1px solid #161b22;
+  background: var(--code-bg);
+  border-top: 1px solid var(--code-border);
   font-family: Consolas, monospace;
   font-size: 10.5px;
-  color: #6b7785;
+  color: var(--code-text-secondary);
 
-  .err-count { color: #ff7b72; }
+  .err-count { color: var(--code-danger); }
 }
 </style>
