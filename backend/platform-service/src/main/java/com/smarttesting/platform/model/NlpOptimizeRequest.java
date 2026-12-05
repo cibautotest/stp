@@ -30,4 +30,8 @@ public class NlpOptimizeRequest {
     @Size(max = 16, message = "mode length must be at most 16")
     @Schema(description = "full (steps + parameterization, default) / rewrite (steps only)", allowableValues = {"full", "rewrite"}, maxLength = 16)
     private String mode;
+
+    @Size(max = 16, message = "source length must be at most 16")
+    @Schema(description = "Entry point: create (创建页) / detail (用例详情)，仅用于统计", allowableValues = {"create", "detail"}, maxLength = 16)
+    private String source;
 }

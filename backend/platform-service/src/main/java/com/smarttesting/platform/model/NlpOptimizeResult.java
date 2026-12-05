@@ -50,6 +50,9 @@ public class NlpOptimizeResult {
     @Schema(description = "One-line summary")
     private String summary;
 
+    @Schema(description = "Id of the optimization record; report apply / discard on /nlp/{optimizeId}/adoption. Null when the record could not be saved")
+    private String optimizeId;
+
     @Data
     @Schema(description = "One optimized step")
     public static class Step {
@@ -61,6 +64,9 @@ public class NlpOptimizeResult {
 
         @Schema(description = "Execution order, 1-based")
         private int sequence;
+
+        @Schema(description = "True when the step text was produced by the optimization; false for lines passed through unchanged or kept as the original after a fallback (those are not counted in the adoption rate)")
+        private boolean aiProduced;
 
         @Schema(description = "Operation method (Midscene-compatible API name or file action)")
         private String operationMethod;
@@ -94,6 +100,22 @@ public class NlpOptimizeResult {
 
         @Schema(description = "Instruction split into text / parameter segments for highlighting")
         private List<Segment> segments = new ArrayList<>();
+
+        @Schema(description = "Structured actions when operationMethod is formFill (parsed from the instruction); empty otherwise")
+        private List<FormFillAction> actions = new ArrayList<>();
+    }
+
+    @Data
+    @Schema(description = "One action of a formFill step")
+    public static class FormFillAction {
+        @Schema(description = "input / select / check / uncheck / radio")
+        private String type;
+
+        @Schema(description = "Field name as written in the instruction (matched against labels on the page at run time)")
+        private String field;
+
+        @Schema(description = "Value to input / option to select; empty for check / uncheck")
+        private String value;
     }
 
     @Data

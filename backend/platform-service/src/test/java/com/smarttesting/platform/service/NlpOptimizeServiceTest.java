@@ -18,6 +18,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -92,6 +93,8 @@ class NlpOptimizeServiceTest {
             assertThat(account.getSequence()).isEqualTo(3);
             assertThat(account.getStatus()).isEqualTo("optimized");
             assertThat(account.getParameters()).containsExactly("账号");
+            // 模型产出的步骤才算进采纳率分母
+            assertThat(account.isAiProduced()).isTrue();
             // 分段：普通文本 + 参数 Token，供前端做参数高亮
             assertThat(account.getSegments()).hasSize(2);
             assertThat(account.getSegments().get(1).getType()).isEqualTo("parameter");
@@ -130,6 +133,9 @@ class NlpOptimizeServiceTest {
             assertThat(fallback.getStatus()).isEqualTo("manual_review");
             assertThat(fallback.getIssues()).anyMatch(s -> s.contains("占位符"));
             assertThat(r.getSteps().get(0).getStatus()).isEqualTo("optimized");
+            assertThat(r.getSteps().get(0).isAiProduced()).isTrue();
+            // 回退的是原文，不算 AI 产出
+            assertThat(fallback.isAiProduced()).isFalse();
             assertThat(r.getNlp()).isEqualTo("点击登录按钮\n输入 ${账号}");
         }
 
@@ -178,6 +184,10 @@ class NlpOptimizeServiceTest {
             assertThat(r.getSteps().get(1).getOperationMethod()).isEqualTo("uploadFile");
             assertThat(r.getSteps().get(1).getStatus()).isEqualTo("optimized");
             assertThat(r.getSteps().get(2).getInstruction()).isEqualTo("点击查询按钮");
+            // 透传的原文行不算 AI 产出
+            assertThat(r.getSteps().get(0).isAiProduced()).isFalse();
+            assertThat(r.getSteps().get(1).isAiProduced()).isFalse();
+            assertThat(r.getSteps().get(2).isAiProduced()).isTrue();
         }
 
         @Test
@@ -213,11 +223,93 @@ class NlpOptimizeServiceTest {
         @Test
         @DisplayName("模型漏掉某个原始步骤 → 该行回退原文")
         void missingSourceLineFallsBack() {
-            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(step(1, "aiTap", "点击登录")));
-            List<NlpOptimizeResult.Step> steps = service.optimize("点击登录\n查询余额", "p1", null, "rewrite").getSteps();
-            assertThat(steps).hasSize(2);
-            assertThat(steps.get(1).getInstruction()).isEqualTo("查询余额");
-            assertThat(steps.get(1).getStatus()).isEqualTo("manual_review");
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(step(1, "aiTap", "点击登录按钮")));
+            NlpOptimizeResult r = service.optimize("点击登录按钮\n输入账号", "p1", null, "rewrite");
+            assertThat(r.getSteps()).hasSize(2);
+            assertThat(r.getSteps().get(1).getInstruction()).isEqualTo("输入账号");
+            assertThat(r.getSteps().get(1).getStatus()).isEqualTo("manual_review");
+        }
+
+        @Test
+        @DisplayName("多字段表单填写合并为 formFill：方法 / 类型 / 结构化动作由程序按步骤描述解析")
+        void formFillStepCarriesStructuredActions() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(
+                    step(1, "formFill", "批量填写：输入[姓名]=张三；选择[用户类型]=企业用户；勾选[协议]"),
+                    step(2, "aiTap", "点击保存按钮")));
+            NlpOptimizeResult r = service.optimize("填写姓名张三、用户类型选企业用户、勾选协议\n点击保存", "p1", null, "rewrite");
+            NlpOptimizeResult.Step form = r.getSteps().get(0);
+            assertThat(form.getOperationMethod()).isEqualTo("formFill");
+            assertThat(form.getOperationType()).isEqualTo("form");
+            assertThat(form.getTarget()).isEqualTo("表单");
+            assertThat(form.getStatus()).isEqualTo("optimized");
+            assertThat(form.getActions()).extracting("type", "field", "value").containsExactly(
+                    tuple("input", "姓名", "张三"), tuple("select", "用户类型", "企业用户"), tuple("check", "协议", ""));
+            // 落库文本就是步骤描述本身，执行引擎按同一套语法识别
+            assertThat(r.getNlp()).isEqualTo("批量填写：输入[姓名]=张三；选择[用户类型]=企业用户；勾选[协议]\n点击保存按钮");
+            assertThat(r.getSteps().get(1).getActions()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("模型给的 formFill 指令只是写法不标准（漏方括号）→ 程序规范化成标准步骤描述，不回退")
+        void nonCanonicalFormFillIsNormalized() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(
+                    step(1, "formFill", "批量填写：输入姓名=张三；选择用户类型=企业用户；勾选协议")));
+            NlpOptimizeResult.Step s = service.optimize("填写姓名张三、用户类型选企业用户、勾选协议", "p1", null, "rewrite").getSteps().get(0);
+            assertThat(s.getInstruction()).isEqualTo("批量填写：输入[姓名]=张三；选择[用户类型]=企业用户；勾选[协议]");
+            assertThat(s.getOperationMethod()).isEqualTo("formFill");
+            assertThat(s.getStatus()).isEqualTo("optimized");
+            assertThat(s.getActions()).hasSize(3);
+        }
+
+        @Test
+        @DisplayName("模型给出的 formFill 步骤不符合「批量填写：」语法 → 回退原文并标记 manual_review，不盲猜字段")
+        void malformedFormFillFallsBack() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(
+                    step(1, "formFill", "填写姓名张三"), step(2, "aiTap", "点击保存按钮")));
+            NlpOptimizeResult r = service.optimize("填写姓名张三\n点击保存", "p1", null, "rewrite");
+            assertThat(r.getSteps().get(0).getInstruction()).isEqualTo("填写姓名张三");
+            assertThat(r.getSteps().get(0).getOperationMethod()).isEqualTo("aiAct");
+            assertThat(r.getSteps().get(0).getStatus()).isEqualTo("manual_review");
+            assertThat(r.getSteps().get(0).getIssues()).anyMatch(s -> s.contains("批量填写"));
+            assertThat(r.getSteps().get(1).getStatus()).isEqualTo("optimized");
+        }
+
+        @Test
+        @DisplayName("已是「批量填写：」的行不送 AI，原样透传并解析出结构化动作")
+        void formFillLinePassthrough() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(step(2, "aiTap", "点击保存按钮")));
+            NlpOptimizeResult r = service.optimize("批量填写：输入[姓名]=张三；单选[性别]=女\n点击保存", "p1", null, "rewrite");
+            ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+            verify(aiClient).complete(anyString(), user.capture(), anyInt());
+            assertThat(user.getValue()).doesNotContain("批量填写");
+            NlpOptimizeResult.Step form = r.getSteps().get(0);
+            assertThat(form.getOperationMethod()).isEqualTo("formFill");
+            assertThat(form.getOperationType()).isEqualTo("form");
+            assertThat(form.getStatus()).isEqualTo("optimized");
+            assertThat(form.getInstruction()).isEqualTo("批量填写：输入[姓名]=张三；单选[性别]=女");
+            assertThat(form.getActions()).extracting("type", "field", "value")
+                    .containsExactly(tuple("input", "姓名", "张三"), tuple("radio", "性别", "女"));
+        }
+
+        @Test
+        @DisplayName("「批量填写：」行写得不合规 → 不送 AI，保留原文并标记 manual_review 提示格式")
+        void malformedFormFillLineFlagged() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(step(2, "aiTap", "点击保存按钮")));
+            NlpOptimizeResult.Step s = service.optimize("批量填写：点击[保存]\n点击保存", "p1", null, "rewrite").getSteps().get(0);
+            assertThat(s.getInstruction()).isEqualTo("批量填写：点击[保存]");
+            assertThat(s.getOperationMethod()).isEqualTo("aiAct");
+            assertThat(s.getStatus()).isEqualTo("manual_review");
+            assertThat(s.getIssues()).anyMatch(x -> x.contains("批量填写步骤格式无法识别"));
+            assertThat(s.getActions()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Prompt 说明：多字段表单填写合并为 formFill，并给出步骤描述语法")
+        void promptTeachesFormFill() {
+            assertThat(NlpOptimizeService.SYSTEM_PROMPT)
+                    .contains("formFill")
+                    .contains("批量填写：输入[字段名]=值")
+                    .contains("点击按钮、保存提交、结果验证不要放进 formFill");
         }
 
         @Test
@@ -234,6 +326,38 @@ class NlpOptimizeServiceTest {
     @Nested
     @DisplayName("参数化（full 模式）")
     class Full {
+
+        @Test
+        @DisplayName("参数化后 formFill 的结构化动作与最终步骤文本保持一致")
+        void formFillActionsFollowParameterization() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(step(1, "formFill", "批量填写：输入[账号]=admin01")));
+            Environment env = new Environment();
+            env.setVariables("{\"账号\":\"admin01\"}");
+            when(environmentService.resolveEffective("p1", "e1")).thenReturn(env);
+            when(parameterizationService.propose(anyString(), ArgumentMatchers.<Map<String, String>>any())).thenAnswer(inv -> {
+                NlpParameterizationService.Proposal p = new NlpParameterizationService.Proposal();
+                NlpParameterizationService.Item exact = new NlpParameterizationService.Item();
+                exact.setVariable("客户.账号");
+                exact.setKind("exact");
+                exact.setText("admin01");
+                exact.setOccurrences(occ(0));
+                p.setItems(List.of(exact));
+                return p;
+            });
+            when(parameterizationService.apply(anyString(), isNull(), any())).thenAnswer(inv -> {
+                NlpParameterizationService.ApplyResult r = new NlpParameterizationService.ApplyResult();
+                r.setNlp("批量填写：输入[账号]=${客户.账号}");
+                r.setNlpReplaced(1);
+                return r;
+            });
+
+            NlpOptimizeResult.Step s = service.optimize("输入账号 admin01", "p1", "e1", "full").getSteps().get(0);
+
+            assertThat(s.getInstruction()).isEqualTo("批量填写：输入[账号]=${客户.账号}");
+            assertThat(s.getActions()).extracting("type", "field", "value").containsExactly(tuple("input", "账号", "${客户.账号}"));
+            assertThat(s.getParameters()).containsExactly("客户.账号");
+            assertThat(s.getStatus()).isEqualTo("optimized");
+        }
 
         @Test
         @DisplayName("只自动应用 exact 候选；disambiguate / semantic 仅作为建议")

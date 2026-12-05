@@ -7,6 +7,7 @@ import com.smarttesting.platform.model.NlpOptimizeResult;
 import com.smarttesting.platform.model.NlpOptimizeResult.Segment;
 import com.smarttesting.platform.model.NlpOptimizeResult.Step;
 import com.smarttesting.platform.model.ParameterizeSelection;
+import com.smarttesting.platform.util.FormFillInstruction;
 import com.smarttesting.platform.util.PlaceholderScanner;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,12 +38,13 @@ public class NlpOptimizeService {
     public static final String MODE_FULL = "full";
     public static final String MODE_REWRITE = "rewrite";
 
-    /** 与 Midscene 1.12.2 兼容的操作类型；文件动作为引擎自定义动作 */
+    /** 与 Midscene 1.12.2 兼容的操作类型；文件动作为引擎自定义动作；formFill 为表单批量填写（结构化任务） */
+    static final String METHOD_FORM_FILL = "formFill";
     static final Set<String> SUPPORTED_METHODS = new LinkedHashSet<>(Arrays.asList(
             "aiAct", "aiTap", "aiInput", "aiClearInput", "aiKeyboardPress", "aiScroll", "aiHover",
-            "aiDoubleClick", "aiRightClick", "aiAssert", "aiWaitFor", "sleep"));
+            "aiDoubleClick", "aiRightClick", "aiAssert", "aiWaitFor", "sleep", METHOD_FORM_FILL));
     private static final Set<String> FILE_METHODS = new LinkedHashSet<>(Arrays.asList("uploadFile", "downloadFile", "assertFile"));
-    private static final Set<String> OPERATION_TYPES = new LinkedHashSet<>(Arrays.asList("input", "click", "assert", "wait", "other"));
+    private static final Set<String> OPERATION_TYPES = new LinkedHashSet<>(Arrays.asList("input", "click", "assert", "wait", "form", "other"));
     private static final int NEEDS_CONFIRM_CONFIDENCE = 70;
     /** 推断信息（informationSource=inferred）的放行门槛：低于此值需人工确认 */
     private static final int INFERRED_MIN_CONFIDENCE = 90;
@@ -70,8 +72,9 @@ public class NlpOptimizeService {
             "6. 形如 ${名称} 的内容是参数占位符，必须原样保留在对应步骤中，不得改名、拆分或删除。",
             "7. 不要把具体取值替换成变量，也不要改变任何业务数据的取值。",
             "8. 步骤包含验证码、短信验证码、动态口令、当前日期时间、随机数等每次执行都不同的内容时，dynamic 填 true。",
-            "9. operationMethod 只能取以下值之一：aiTap 点击、aiInput 输入、aiClearInput 清空输入框、aiKeyboardPress 按键、aiScroll 滚动、aiHover 悬停、aiDoubleClick 双击、aiRightClick 右键、aiAssert 验证页面状态、aiWaitFor 等待页面状态、sleep 固定等待、aiAct 其他或连续操作。单一明确的操作优先用具体类型。",
+            "9. operationMethod 只能取以下值之一：aiTap 点击、aiInput 输入、aiClearInput 清空输入框、aiKeyboardPress 按键、aiScroll 滚动、aiHover 悬停、aiDoubleClick 双击、aiRightClick 右键、aiAssert 验证页面状态、aiWaitFor 等待页面状态、sleep 固定等待、formFill 表单批量填写（见规则 11）、aiAct 其他或连续操作。单一明确的操作优先用具体类型。",
             "10. instruction 是给执行引擎看的自然语言指令，不要包含序号、API 名称或解释。",
+            "11. 表单批量填写是规则 1 的例外：当某一个原始步骤（一行）里包含两个及以上要填写的表单字段，并且都是文本输入框 / 多行文本的输入、原生下拉框的选择、复选框的勾选或取消勾选、单选框时，把这一步合并成一步，operationMethod 填 formFill，operationType 填 form，target 填「表单」，instruction 必须严格写成：批量填写：输入[字段名]=值；选择[字段名]=选项；勾选[字段名]；取消勾选[字段名]；单选[字段名]=选项（多个动作用中文分号「；」分隔，字段名用原文里的叫法，值原样照抄）。字段只有一个时不要用 formFill，仍用 aiInput 等原子操作。不要把多个原始步骤合并成一步，sourceIndex 仍按原始步骤逐行对应。点击按钮、保存提交、结果验证不要放进 formFill，保持为独立步骤；验证码、当前日期时间等每次执行都不同的内容、需要点开再选的自定义下拉框也不要放进 formFill。不得虚构原文没有的字段名或取值；无法确定字段名或取值的，instruction 保持原步骤原文。",
             "",
             "只输出 JSON，不要 markdown 代码块，格式：",
             "{\"steps\":[{\"sourceIndex\":1,\"operationMethod\":\"aiTap\",\"operationType\":\"click\",\"target\":\"登录按钮\",\"instruction\":\"点击登录页面的登录按钮\",\"dynamic\":false,\"informationSource\":\"explicit\",\"confidence\":95,\"issues\":[]}],\"warnings\":[]}",
@@ -183,6 +186,27 @@ public class NlpOptimizeService {
             if (failure == null && !actual.equals(expected)) {
                 failure = "参数占位符在优化中丢失或被改动，已保留原步骤";
             }
+            // formFill 的落库文本就是执行引擎识别的步骤描述：模型没按「批量填写：输入[字段]=值」语法写时不替它猜字段
+            if (failure == null) {
+                for (RawStep raw : derived) {
+                    if (METHOD_FORM_FILL.equals(raw.method.trim()) || FormFillInstruction.isFormFill(raw.instruction)) {
+                        try {
+                            FormFillInstruction.parse(raw.instruction);
+                        } catch (IllegalArgumentException e) {
+                            // 写法不标准（漏方括号、逗号分隔等）但字段和取值都还原得出 → 规范成标准格式，不回退
+                            List<NlpOptimizeResult.FormFillAction> normalized = FormFillInstruction.normalizeLenient(raw.instruction);
+                            if (normalized == null) {
+                                log.debug("[NlpOptimize] formFill 指令不合规，已保留原步骤: instruction={}", raw.instruction);
+                                failure = "AI 返回的批量填写步骤不符合「批量填写：输入[字段]=值」语法，已保留原步骤";
+                                break;
+                            }
+                            String canonical = FormFillInstruction.format(normalized);
+                            log.debug("[NlpOptimize] formFill 指令已规范化: {} -> {}", raw.instruction, canonical);
+                            raw.instruction = canonical;
+                        }
+                    }
+                }
+            }
         }
         if (failure != null) {
             List<Step> one = new ArrayList<>(1);
@@ -199,6 +223,7 @@ public class NlpOptimizeService {
     private Step toStep(int source, RawStep raw) {
         Step s = new Step();
         s.setSourceIndex(source);
+        s.setAiProduced(true);
         boolean needsConfirmation = false;
         String method = raw.method == null ? "" : raw.method.trim();
         if (!SUPPORTED_METHODS.contains(method)) {
@@ -210,8 +235,8 @@ public class NlpOptimizeService {
             method = "aiAct";
         }
         s.setOperationMethod(method);
-        s.setOperationType(normalizeOperationType(raw.type, method));
-        s.setTarget(raw.target == null ? "" : raw.target.trim());
+        s.setOperationType(METHOD_FORM_FILL.equals(method) ? "form" : normalizeOperationType(raw.type, method));
+        s.setTarget(METHOD_FORM_FILL.equals(method) ? "表单" : raw.target == null ? "" : raw.target.trim());
         String instruction = raw.instruction.trim();
         if (raw.dynamic && !DYNAMIC_PREFIX.matcher(instruction).find()) {
             instruction = "【动态】" + instruction;
@@ -238,6 +263,21 @@ public class NlpOptimizeService {
     }
 
     private Step passthroughStep(int source, String line) {
+        // 「批量填写：…」行本身就是结构化步骤描述，不送 AI；写得不合规时保留原文并提示格式
+        if (FormFillInstruction.isFormFill(line)) {
+            Step s;
+            try {
+                FormFillInstruction.parse(line);
+                s = fallbackStep(source, line, null);
+                s.setOperationMethod(METHOD_FORM_FILL);
+                s.setOperationType("form");
+                s.setTarget("表单");
+            } catch (IllegalArgumentException e) {
+                s = fallbackStep(source, line, "批量填写步骤格式无法识别，应形如「批量填写：输入[字段]=值；选择[字段]=选项；勾选[字段]」");
+            }
+            s.setDynamic(DYNAMIC_PREFIX.matcher(line).find());
+            return s;
+        }
         Step s = fallbackStep(source, line, null);
         s.setOperationMethod(FILE_UPLOAD.matcher(line).find() ? "uploadFile"
                 : FILE_ASSERT.matcher(line).find() ? "assertFile"
@@ -273,6 +313,7 @@ public class NlpOptimizeService {
         if ("aiTap".equals(method) || "aiDoubleClick".equals(method) || "aiRightClick".equals(method) || "aiHover".equals(method)) return "click";
         if ("aiAssert".equals(method)) return "assert";
         if ("aiWaitFor".equals(method) || "sleep".equals(method)) return "wait";
+        if (METHOD_FORM_FILL.equals(method)) return "form";
         return "other";
     }
 
@@ -368,6 +409,17 @@ public class NlpOptimizeService {
             s.setParameters(PlaceholderScanner.names(s.getInstruction()));
             all.addAll(s.getParameters());
             s.setSegments(segmentsOf(s.getInstruction()));
+            // formFill 的结构化动作始终取自最终步骤文本（参数化 / 候选替换后文本会变）
+            if (METHOD_FORM_FILL.equals(s.getOperationMethod())) {
+                try {
+                    s.setActions(FormFillInstruction.parse(s.getInstruction()));
+                } catch (IllegalArgumentException e) {
+                    // 文本改动后不再是合法的步骤描述：不解析出动作、标为人工检查，不让整次优化失败
+                    s.setActions(new ArrayList<>());
+                    s.getIssues().add("批量填写步骤无法解析，请检查：" + s.getInstruction());
+                    s.setStatus(NlpOptimizeResult.STATUS_MANUAL_REVIEW);
+                }
+            }
             if (NlpOptimizeResult.STATUS_NEEDS_CONFIRMATION.equals(s.getStatus())) needsConfirmation++;
             if (NlpOptimizeResult.STATUS_MANUAL_REVIEW.equals(s.getStatus())) manualReview++;
         }
@@ -403,6 +455,7 @@ public class NlpOptimizeService {
 
     static boolean isPassthrough(String line) {
         return DYNAMIC_PREFIX.matcher(line).find()
+                || FormFillInstruction.isFormFill(line)
                 || FILE_UPLOAD.matcher(line).find()
                 || FILE_ASSERT.matcher(line).find()
                 || FILE_DOWNLOAD.matcher(line).find();
