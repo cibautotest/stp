@@ -393,24 +393,24 @@ onMounted(() => {
 .users-view {
   .toolbar {
     display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;
-    background: #fff; padding: 16px 20px; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    background: var(--color-bg-card); padding: 16px 20px; border-radius: var(--border-radius-large); border: 1px solid var(--color-border-lighter);
     .toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 12px; }
-    .title { font-size: 18px; font-weight: 600; color: #303133; }
+    .title { font-size: 18px; font-weight: 600; color: var(--color-text-primary); }
   }
   .users-list {
-    background: #fff; border-radius: 8px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    background: var(--color-bg-card); border-radius: 8px; padding: 20px; border: 1px solid var(--color-border-lighter);
     .users-table {
-      :deep(.el-table__header th) { background: #f5f7fa; }
+      :deep(.el-table__header th) { background: var(--color-bg-page); }
     }
     .pagination-wrap { display: flex; justify-content: center; padding: 20px 0; }
   }
   .full-width { width: 100%; }
   .perm-header {
     margin-bottom: 16px;
-    .perm-user-label { font-size: 15px; font-weight: 600; color: #303133; }
+    .perm-user-label { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
   }
   .perm-tree {
-    border: 1px solid #e8ecf1; border-radius: 8px; padding: 12px;
+    border: 1px solid var(--color-border-light); border-radius: 8px; padding: 12px;
     max-height: 400px; overflow-y: auto;
   }
 }

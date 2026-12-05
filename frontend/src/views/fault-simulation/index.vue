@@ -97,9 +97,9 @@ const triggerScenario = async (scenario: string) => {
 .fault-simulation-view { display: flex; flex-direction: column; gap: 16px; }
 .page-toolbar,
 .simulation-panel {
-  background: #fff;
-  border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(20, 32, 54, .08);
+  background: var(--color-bg-card);
+  border-radius: var(--border-radius-large);
+  border: 1px solid var(--color-border-lighter);
 }
 .page-toolbar {
   display: flex;
@@ -107,8 +107,8 @@ const triggerScenario = async (scenario: string) => {
   align-items: center;
   padding: 18px 20px;
 }
-.page-title { font-size: 18px; font-weight: 700; color: #1f2d3d; }
-.page-subtitle { margin-top: 4px; font-size: 12px; color: #7b8494; }
+.page-title { font-size: 18px; font-weight: 600; color: var(--color-text-primary); }
+.page-subtitle { margin-top: 4px; font-size: 12px; color: var(--color-text-secondary); }
 .simulation-panel { padding: 18px; }
 .context-row {
   display: grid;
@@ -122,7 +122,7 @@ const triggerScenario = async (scenario: string) => {
   gap: 14px;
 }
 .scenario-card {
-  border: 1px solid #e6eaf0;
+  border: 1px solid var(--color-border-light);
   border-radius: 8px;
   padding: 16px;
   min-width: 0;
@@ -139,19 +139,19 @@ const triggerScenario = async (scenario: string) => {
   width: 42px;
   height: 42px;
   border-radius: 8px;
-  background: #fff3e8;
-  color: #c45656;
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-danger);
   font-size: 22px;
 }
 .scenario-card h2 {
   margin: 0 0 6px;
-  color: #263445;
+  color: var(--color-text-primary);
   font-size: 16px;
   line-height: 1.4;
 }
 .scenario-card p {
   margin: 0;
-  color: #667085;
+  color: var(--color-text-secondary);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -159,14 +159,14 @@ const triggerScenario = async (scenario: string) => {
   min-height: 50px;
   padding: 10px;
   border-radius: 8px;
-  background: #f6f8fb;
-  color: #7b8494;
+  background: var(--color-bg-page);
+  color: var(--color-text-secondary);
   font-size: 12px;
 }
-.scenario-meta span { display: block; margin-bottom: 6px; font-weight: 700; color: #526070; }
+.scenario-meta span { display: block; margin-bottom: 6px; font-weight: 600; color: var(--color-text-regular); }
 .scenario-meta code {
   display: block;
-  color: #253044;
+  color: var(--color-text-primary);
   white-space: normal;
   overflow-wrap: anywhere;
 }

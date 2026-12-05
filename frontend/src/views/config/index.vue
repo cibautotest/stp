@@ -253,10 +253,10 @@ onMounted(() => {
     flex: 1;
     display: flex;
     flex-direction: column;
-    background: #fff;
-    border-radius: 8px;
+    background: var(--color-bg-card);
+    border-radius: var(--border-radius-large);
     padding: 24px;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+    border: 1px solid var(--color-border-lighter);
 
     &.mt-20 {
       margin-top: 20px;
@@ -268,10 +268,10 @@ onMounted(() => {
       gap: 8px;
       font-size: 18px;
       font-weight: 600;
-      color: #303133;
+      color: var(--color-text-primary);
       margin-bottom: 24px;
       padding-bottom: 16px;
-      border-bottom: 2px solid var(--el-color-primary);
+      border-bottom: 1px solid var(--color-border-lighter);
 
       .el-icon {
         color: var(--el-color-primary);
@@ -319,28 +319,29 @@ onMounted(() => {
 
           .el-radio-button__inner {
             padding: 20px;
-            border: 2px solid #e8ecf1;
-            border-radius: 12px !important;
+            // 选中态只靠边框和浅底表达，不用渐变、光晕和位移
+            border: 1px solid var(--color-border);
+            border-radius: var(--border-radius-large) !important;
             width: 100%;
             height: auto;
             display: flex;
             align-items: center;
-            transition: all 0.3s ease;
-            background: #fff;
-            box-shadow: 0 1px 4px rgba(0,0,0,0.02);
+            transition: border-color .15s, background-color .15s;
+            background: var(--color-bg-card);
+            box-shadow: none;
 
             &:hover {
-              border-color: var(--el-color-primary);
-              box-shadow: 0 4px 16px rgba(64,158,255,0.1);
-              transform: translateY(-1px);
+              border-color: var(--el-color-primary-light-5);
+              box-shadow: none;
+              transform: none;
             }
           }
 
           &.is-active .el-radio-button__inner {
-            border-color: var(--el-color-primary);
-            background: linear-gradient(135deg, #f0f7ff 0%, #e3f0ff 100%);
-            box-shadow: 0 4px 20px rgba(64,158,255,0.18);
-            transform: translateY(-1px);
+            border-color: var(--el-color-primary-light-5);
+            background: var(--el-color-primary-light-9);
+            box-shadow: none;
+            transform: none;
           }
         }
 
@@ -355,9 +356,9 @@ onMounted(() => {
             font-size: 36px;
             color: var(--el-color-primary);
             flex-shrink: 0;
-            background: rgba(64,158,255,0.08);
+            background: var(--el-color-primary-light-9);
             padding: 8px;
-            border-radius: 10px;
+            border-radius: var(--border-radius-base);
           }
 
           .mode-info {
@@ -366,14 +367,14 @@ onMounted(() => {
             gap: 6px;
 
             .mode-name {
-              font-weight: 700;
+              font-weight: 600;
               font-size: 17px;
-              color: #1a1a2e;
+              color: var(--color-text-primary);
             }
 
             .mode-desc {
               font-size: 13px;
-              color: #909399;
+              color: var(--color-text-secondary);
               line-height: 1.4;
             }
           }

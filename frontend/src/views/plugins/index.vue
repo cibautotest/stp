@@ -14,11 +14,11 @@
             </p>
             <div class="plugin-hero-bottom">
               <div class="plugin-meta">
-                <el-tag type="primary" effect="dark">版本 v1.92</el-tag>
-                <el-tag effect="dark">Chrome 扩展</el-tag>
-                <el-tag type="info" effect="dark">Manifest V3</el-tag>
+                <el-tag type="primary" effect="plain">版本 v1.92</el-tag>
+                <el-tag effect="plain">Chrome 扩展</el-tag>
+                <el-tag type="info" effect="plain">Manifest V3</el-tag>
               </div>
-              <el-button class="download-btn" size="large" round @click="downloadExtension">
+              <el-button class="download-btn" type="primary" size="large" round @click="downloadExtension">
                 <el-icon><Download /></el-icon>
                 下载扩展
               </el-button>
@@ -227,25 +227,27 @@ const downloadExtension = () => {
   }
 }
 
+// 横幅改为与其它页头一致的扁平卡片：浅色图标 + 细边框，不再用渐变
 .plugin-hero {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 12px;
-  padding: 28px 32px;
-  color: #fff;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-lighter);
+  border-radius: var(--border-radius-large);
+  padding: 24px 28px;
+  color: var(--color-text-primary);
   display: flex;
   align-items: center;
   gap: 24px;
 
   .plugin-hero-icon {
     flex-shrink: 0;
-    width: 72px;
-    height: 72px;
+    width: 64px;
+    height: 64px;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(255, 255, 255, 0.15);
-    border-radius: 16px;
-    backdrop-filter: blur(4px);
+    color: var(--el-color-primary);
+    background: var(--el-color-primary-light-9);
+    border-radius: var(--border-radius-large);
   }
 
   .plugin-hero-content {
@@ -260,7 +262,7 @@ const downloadExtension = () => {
     .plugin-desc {
       margin: 0 0 16px;
       font-size: 13px;
-      opacity: 0.9;
+      color: var(--color-text-secondary);
       line-height: 1.6;
       max-width: 640px;
     }
@@ -279,35 +281,27 @@ const downloadExtension = () => {
     }
 
     .download-btn {
-      background: #fff;
-      color: #764ba2;
-      border: none;
-      font-weight: 600;
-
-      &:hover {
-        background: #f0e6ff;
-        color: #5a2d8a;
-      }
+      font-weight: 500;
     }
   }
 }
 
 .config-card {
-  background: #fff;
-  border-radius: 8px;
-  padding: 40px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  background: var(--color-bg-card);
+  border-radius: var(--border-radius-large);
+  padding: 32px;
+  border: 1px solid var(--color-border-lighter);
 
   .card-title {
     margin: 0 0 16px;
     font-size: 16px;
     font-weight: 600;
-    color: #1f2937;
+    color: var(--color-text-primary);
     display: flex;
     align-items: center;
     gap: 8px;
     padding-bottom: 12px;
-    border-bottom: 1px solid #f0f0f0;
+    border-bottom: 1px solid var(--color-border-lighter);
   }
 }
 
@@ -338,7 +332,7 @@ const downloadExtension = () => {
       width: 4px;
     }
     &::-webkit-scrollbar-thumb {
-      background: #d1d5db;
+      background: var(--color-border-base);
       border-radius: 2px;
     }
   }
@@ -348,12 +342,12 @@ const downloadExtension = () => {
   .step-title {
     font-size: 15px;
     font-weight: 500;
-    color: #1f2937;
+    color: var(--color-text-primary);
   }
 
   .step-desc {
     font-size: 13px;
-    color: #606266;
+    color: var(--color-text-regular);
     line-height: 1.8;
     padding: 8px 0;
     overflow-wrap: break-word;
@@ -367,13 +361,13 @@ const downloadExtension = () => {
 
     .path-hint {
       font-size: 12px;
-      color: #909399;
+      color: var(--color-text-secondary);
       margin-top: 8px;
       overflow-wrap: break-word;
       word-break: break-word;
 
       code {
-        background: #f5f7fa;
+        background: var(--color-bg-page);
         padding: 2px 6px;
         border-radius: 3px;
         font-size: 12px;
@@ -384,7 +378,7 @@ const downloadExtension = () => {
 
     .tip-icon {
       margin-left: 4px;
-      color: #909399;
+      color: var(--color-text-secondary);
       cursor: help;
     }
   }
@@ -401,7 +395,7 @@ const downloadExtension = () => {
 
 .tips-content {
   font-size: 13px;
-  color: #606266;
+  color: var(--color-text-regular);
   line-height: 1.6;
 
   :deep(.el-alert__description) {
