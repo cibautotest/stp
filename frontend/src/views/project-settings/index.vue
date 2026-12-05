@@ -5,7 +5,7 @@
       <el-button type="primary" @click="showCreate = true">创建项目</el-button>
     </div>
 
-    <el-card>
+    <el-card class="settings-card">
       <el-form label-width="130px" style="max-width: 760px">
         <el-form-item label="当前项目">
           <span class="project-name">{{ currentProject?.name || '暂无项目' }}</span>
@@ -159,19 +159,25 @@ watch(projectId, load, { immediate: true })
 </script>
 
 <style scoped lang="scss">
+// 与其它页面同一套卡片外观：1px 边框、无阴影
 .toolbar {
-  background: #fff;
+  background: var(--color-bg-card);
   padding: 16px 20px;
-  margin-bottom: 20px;
-  border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, .08);
+  margin-bottom: 16px;
+  border: 1px solid var(--color-border-lighter);
+  border-radius: var(--border-radius-large);
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
 
-.title { font-size: 18px; font-weight: 600; }
-.project-name { font-size: 15px; font-weight: 600; }
-.hint { line-height: 1.5; color: #909399; font-size: 12px; margin-top: 6px; }
+.title { font-size: 18px; font-weight: 600; color: var(--color-text-primary); }
+.project-name { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
+.hint { line-height: 1.5; color: var(--color-text-secondary); font-size: 12px; margin-top: 6px; }
+.settings-card {
+  border: 1px solid var(--color-border-lighter);
+  border-radius: var(--border-radius-large);
+  box-shadow: none;
+}
 .settings-tabs { margin-top: 8px; }
 </style>

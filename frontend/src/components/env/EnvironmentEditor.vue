@@ -716,11 +716,11 @@ defineExpose({ reload: load })
 }
 .env-list {
   flex: 0 0 220px;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--color-border-light);
   border-radius: 6px;
   overflow: auto;
   max-height: 640px;
-  background: #fafbfc;
+  background: var(--color-bg-page);
 }
 .env-list-header {
   display: flex;
@@ -728,25 +728,34 @@ defineExpose({ reload: load })
   align-items: center;
   padding: 10px 12px;
   font-size: 12px;
-  color: #606266;
-  border-bottom: 1px solid #ebeef5;
+  color: var(--color-text-regular);
+  border-bottom: 1px solid var(--color-border-light);
   position: sticky;
   top: 0;
-  background: #fafbfc;
+  background: var(--color-bg-page);
   z-index: 1;
 }
 .env-item {
   padding: 10px 12px;
   cursor: pointer;
-  border-bottom: 1px solid #f2f3f5;
-  &:hover { background: #f0f7ff; }
+  border-bottom: 1px solid var(--color-border-extra-light);
+  &:hover { background: var(--el-color-primary-light-9); }
   &.active { background: var(--el-color-primary-light-9); }
 }
-.env-item-name { font-size: 13px; font-weight: 600; color: #303133; }
-.env-item-sub { font-size: 11px; color: #909399; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.env-item-meta { font-size: 11px; color: #c0c4cc; margin-top: 2px; }
-.env-empty { padding: 20px; color: #909399; font-size: 12px; }
+.env-item-name { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
+.env-item-sub { font-size: 11px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-item-meta { font-size: 11px; color: var(--color-text-placeholder); margin-top: 2px; }
+.env-empty { padding: 20px; color: var(--color-text-secondary); font-size: 12px; }
 .env-form { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+// 未选中环境时：空状态在右侧区域居中，而不是贴顶的一行小字
+.env-form > .env-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+  font-size: 13px;
+}
 .env-tabs {
   flex: 1;
   min-height: 0;
@@ -772,14 +781,14 @@ defineExpose({ reload: load })
   flex: 1;
   min-width: 200px;
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
   code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 4px; border-radius: 3px; }
 }
 .var-alert { margin-bottom: 10px; }
 .var-json-tip {
   margin-bottom: 8px;
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
   code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 4px; border-radius: 3px; }
 }
 .var-ref { display: flex; align-items: center; justify-content: center; height: 32px; }
@@ -790,7 +799,7 @@ defineExpose({ reload: load })
   flex: 0 0 240px;
   display: flex;
   flex-direction: column;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--color-border-light);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -799,9 +808,9 @@ defineExpose({ reload: load })
   align-items: center;
   justify-content: space-between;
   padding: 6px 10px;
-  background: #f5f7fa;
+  background: var(--color-bg-page);
   font-size: 12px;
-  color: #606266;
+  color: var(--color-text-regular);
 }
 .side-list { flex: 1; min-height: 0; overflow: auto; }
 .side-item {
@@ -809,9 +818,9 @@ defineExpose({ reload: load })
   align-items: center;
   gap: 8px;
   padding: 5px 10px;
-  border-bottom: 1px solid #f7f8fa;
+  border-bottom: 1px solid var(--color-border-extra-light);
   cursor: pointer;
-  &:hover { background: #f0f7ff; }
+  &:hover { background: var(--el-color-primary-light-9); }
 }
 .side-path {
   flex: 1;
@@ -820,7 +829,7 @@ defineExpose({ reload: load })
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  color: #303133;
+  color: var(--color-text-primary);
 }
 .side-count {
   flex: 0 0 auto;
@@ -831,11 +840,11 @@ defineExpose({ reload: load })
   background: var(--el-color-primary-light-9);
   border-radius: 9px;
   padding: 0 6px;
-  &.is-zero { color: #c0c4cc; background: #f5f7fa; }
+  &.is-zero { color: var(--color-text-placeholder); background: var(--color-bg-page); }
 }
-.side-empty { padding: 20px; text-align: center; color: #909399; font-size: 12px; }
+.side-empty { padding: 20px; text-align: center; color: var(--color-text-secondary); font-size: 12px; }
 .var-table {
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--color-border-light);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -845,27 +854,27 @@ defineExpose({ reload: load })
   gap: 10px;
   align-items: start;
   padding: 6px 10px;
-  border-bottom: 1px solid #f2f3f5;
+  border-bottom: 1px solid var(--color-border-extra-light);
   &:last-child { border-bottom: none; }
-  &.is-error { background: #fef0f0; }
+  &.is-error { background: var(--el-color-danger-light-9); }
 }
 .var-head {
-  background: #f5f7fa;
+  background: var(--color-bg-page);
   font-size: 12px;
   font-weight: 600;
-  color: #606266;
+  color: var(--color-text-regular);
   padding-top: 8px;
   padding-bottom: 8px;
 }
 .var-path-cell { min-width: 0; }
-.var-error { margin-top: 2px; font-size: 11px; color: #f56c6c; line-height: 1.4; }
-.var-type { margin-top: 2px; font-size: 11px; color: #c0c4cc; }
+.var-error { margin-top: 2px; font-size: 11px; color: var(--el-color-danger); line-height: 1.4; }
+.var-type { margin-top: 2px; font-size: 11px; color: var(--color-text-placeholder); }
 .var-actions { display: flex; align-items: center; gap: 2px; height: 32px; }
 .var-body { max-height: 420px; overflow: auto; }
 .var-empty {
   padding: 24px;
   text-align: center;
-  color: #909399;
+  color: var(--color-text-secondary);
   font-size: 12px;
   code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 3px; border-radius: 3px; }
 }
@@ -875,7 +884,7 @@ defineExpose({ reload: load })
   gap: 10px;
   margin-top: 16px;
   padding-top: 14px;
-  border-top: 1px solid #ebeef5;
+  border-top: 1px solid var(--color-border-light);
 }
-.env-id { margin-left: auto; font-size: 12px; color: #c0c4cc; }
+.env-id { margin-left: auto; font-size: 12px; color: var(--color-text-placeholder); }
 </style>
