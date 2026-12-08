@@ -13,6 +13,7 @@ import com.smarttesting.platform.mapper.LoginMethodMapper;
 import com.smarttesting.platform.mapper.ProjectMapper;
 import com.smarttesting.platform.mapper.TestCaseMapper;
 import com.smarttesting.platform.util.VariablePath;
+import com.smarttesting.platform.util.VariableSources;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
@@ -55,7 +56,9 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
             throw new IllegalArgumentException("环境名称已存在: " + env.getName());
         }
         env.setVariables(normalizeVariables(env.getVariables()));
+        env.setVariableSources(alignVariableSources(env, VariableSources.parse(env.getVariableSources())));
         env.setDefaultLoginMethodId(requireOwnedLogin(env.getProjectId(), env.getDefaultLoginMethodId()));
+        requireBaseUrl(env);
         env.setId(null);
         env.setDeleted(0);
         save(env);
@@ -77,12 +80,17 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
         existing.setName(name);
         if (patch.getDescription() != null) existing.setDescription(patch.getDescription());
         if (patch.getBaseUrl() != null) existing.setBaseUrl(patch.getBaseUrl().trim());
+        // 变量来源：请求带了就按请求的，否则沿用已有记录；保存前统一与变量树对齐（删掉的不留，新加的按手工）
+        Map<String, String> sources = patch.getVariableSources() != null
+                ? VariableSources.parse(patch.getVariableSources()) : VariableSources.parse(existing.getVariableSources());
         if (patch.getVariables() != null) existing.setVariables(normalizeVariables(patch.getVariables()));
+        existing.setVariableSources(alignVariableSources(existing, sources));
         // 默认登录账户：null = 不改；空串 = 清除；非空 = 校验后覆盖
         String previousDefaultLogin = existing.getDefaultLoginMethodId();
         if (patch.getDefaultLoginMethodId() != null) {
             existing.setDefaultLoginMethodId(requireOwnedLogin(existing.getProjectId(), patch.getDefaultLoginMethodId()));
         }
+        requireBaseUrl(existing);
         updateById(existing);
         // updateById 忽略 null 字段：清除默认账户必须显式置空才能落库
         if (previousDefaultLogin != null && existing.getDefaultLoginMethodId() == null) {
@@ -91,6 +99,17 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
                     .set("default_login_method_id", null));
         }
         return existing;
+    }
+
+    /**
+     * 环境地址必填：按合并后的最终状态校验（baseUrl 字段或 variables.baseUrl 任一非空即可），
+     * 不满足则 IllegalArgumentException（→ 400）。存量数据不受影响，仅拦截新建 / 更新。
+     */
+    private void requireBaseUrl(Environment env) {
+        String baseUrl = variablesOf(env).get("baseUrl");
+        if (baseUrl == null || baseUrl.isBlank()) {
+            throw new IllegalArgumentException("环境地址（baseUrl）不能为空");
+        }
     }
 
     /**
@@ -190,6 +209,127 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
             throw new IllegalArgumentException("环境不存在或不属于该项目: " + environmentId);
         }
         return env;
+    }
+
+    /**
+     * 往环境里新增一个顶层变量（AI 优化给出的"新变量建议"由用户确认后调用）。
+     * 变量名非法、与现有变量重名时抛 IllegalArgumentException（→ 400）。
+     */
+    public Environment putVariable(String id, String name, String value) {
+        return putVariable(id, name, value, VariableSources.MANUAL);
+    }
+
+    /**
+     * 往环境里新增一个顶层变量并记录来源（AI 优化给出的"新变量建议"由用户确认后调用）。
+     * 变量名非法、与现有变量重名时抛 IllegalArgumentException（→ 400）。
+     */
+    public Environment putVariable(String id, String name, String value, String source) {
+        Environment existing = id == null ? null : getById(id);
+        if (existing == null) throw new IllegalArgumentException("环境不存在");
+        String key = name == null ? "" : name.trim();
+        String reason = VariablePath.invalidReason(key);
+        if (reason != null) throw new IllegalArgumentException("变量名不合法：" + reason);
+        if (key.contains(".") || key.contains("[")) throw new IllegalArgumentException("新变量名只能是顶层名称，不能包含 . 或 [n]");
+        if (!key.matches("[A-Za-z_][A-Za-z0-9_]*")) throw new IllegalArgumentException("变量名不合法：只能用字母、数字、下划线，且不能以数字开头");
+        if (variablesOf(existing).containsKey(key)) throw new IllegalArgumentException("变量已存在: " + key);
+        Map<String, Object> root = objectRoot(existing);
+        root.put(key, value == null ? "" : value);
+        Map<String, String> sources = VariableSources.parse(existing.getVariableSources());
+        sources.put(key, VariableSources.orManual(source));
+        return saveVariables(existing, root, sources);
+    }
+
+    /** 插件导出时带回的页面数据写入结果：哪些字段新写入、哪些与环境已有取值冲突 */
+    public static class PageDataImport {
+        private final Environment environment;
+        private final List<String> added;
+        private final List<String> conflicts;
+
+        public PageDataImport(Environment environment, List<String> added, List<String> conflicts) {
+            this.environment = environment;
+            this.added = added;
+            this.conflicts = conflicts;
+        }
+
+        public Environment getEnvironment() { return environment; }
+        public List<String> getAdded() { return added; }
+        public List<String> getConflicts() { return conflicts; }
+    }
+
+    /**
+     * 插件录制时收集的页面数据：写入环境的 {namespace}.{字段} 下，来源记为插件录制。
+     * 环境里已经有取值的字段保留原值，不覆盖，记入 conflicts（执行时步骤里的占位符取环境里的值）。
+     */
+    public PageDataImport putPageData(String id, String namespace, Map<String, String> data) {
+        Environment existing = id == null ? null : getById(id);
+        if (existing == null) throw new IllegalArgumentException("环境不存在");
+        String ns = namespace == null ? "" : namespace.trim();
+        String nsReason = VariablePath.keyInvalidReason(ns);
+        if (nsReason != null) throw new IllegalArgumentException("页面数据分组名不合法：" + nsReason);
+        if (data == null || data.isEmpty()) throw new IllegalArgumentException("页面数据不能为空");
+        Map<String, Object> root = objectRoot(existing);
+        Object current = root.get(ns);
+        if (current != null && !(current instanceof Map)) {
+            throw new IllegalArgumentException("环境里已有同名变量，无法作为页面数据的分组：" + ns);
+        }
+        Map<String, Object> group = new LinkedHashMap<>();
+        if (current != null) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> currentMap = (Map<String, Object>) current;
+            group.putAll(currentMap);
+        }
+        Map<String, String> flat = variablesOf(existing);
+        Map<String, Object> merged = new LinkedHashMap<>(root);
+        merged.put(ns, group);
+        Map<String, String> sources = VariableSources.parse(existing.getVariableSources());
+        List<String> added = new java.util.ArrayList<>();
+        List<String> conflicts = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> e : data.entrySet()) {
+            String key = e.getKey() == null ? "" : e.getKey().trim();
+            String keyReason = VariablePath.keyInvalidReason(key);
+            if (keyReason != null) throw new IllegalArgumentException("页面数据字段名不合法：" + keyReason);
+            String path = ns + "." + key;
+            if (VariablePath.flatten(VariablePath.normalize(merged)).containsKey(path)) {
+                conflicts.add(key);
+                continue;
+            }
+            group.put(key, e.getValue() == null ? "" : e.getValue());
+            sources.put(path, VariableSources.PLUGIN);
+            added.add(path);
+        }
+        Environment saved = saveVariables(existing, merged, sources);
+        return new PageDataImport(saved, added, conflicts);
+    }
+
+    private static Map<String, Object> objectRoot(Environment existing) {
+        Map<String, Object> root = new LinkedHashMap<>();
+        if (existing.getVariables() != null && !existing.getVariables().isBlank()) {
+            Object parsed = parseRoot(existing.getVariables());
+            if (!(parsed instanceof Map)) throw new IllegalArgumentException("环境变量必须是 JSON 对象");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> parsedMap = (Map<String, Object>) parsed;
+            root.putAll(parsedMap);
+        }
+        return root;
+    }
+
+    private Environment saveVariables(Environment existing, Map<String, Object> root, Map<String, String> sources) {
+        Environment patch = new Environment();
+        patch.setId(existing.getId());
+        try {
+            patch.setVariables(MAPPER.writeValueAsString(root));
+        } catch (Exception e) {
+            throw new IllegalArgumentException("环境变量写入失败");
+        }
+        patch.setVariableSources(VariableSources.toJson(sources));
+        return updateEnvironment(patch);
+    }
+
+    /** 来源表与当前变量树对齐（baseUrl 不在变量树里，不算） */
+    private static String alignVariableSources(Environment env, Map<String, String> sources) {
+        Map<String, String> flat = variablesOf(env);
+        flat.remove("baseUrl");
+        return VariableSources.toJson(VariableSources.align(sources, flat));
     }
 
     /**

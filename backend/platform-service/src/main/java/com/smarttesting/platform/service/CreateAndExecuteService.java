@@ -1,5 +1,6 @@
 package com.smarttesting.platform.service;
 
+import com.smarttesting.platform.entity.Environment;
 import com.smarttesting.platform.entity.ExecutionRecord;
 import com.smarttesting.platform.entity.LoginMethod;
 import com.smarttesting.platform.entity.TestCase;
@@ -15,6 +16,9 @@ import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 创建测试用例并异步执行编排服务
@@ -70,6 +74,8 @@ public class CreateAndExecuteService {
         }
 
         // Step 1: 构建 TestCase 并保存（保存标准化后的 NLP，用例详情/报告呈现标准步骤）
+        // 插件录制时收集的页面数据先写进执行环境，后面步骤里的 ${分组.字段} 占位符才能解析到取值
+        List<String> pageDataConflicts = importPageData(request);
         TestCase testCase = new TestCase();
         testCase.setProjectId(request.getProjectId());
         testCase.setDirectoryId(request.getDirectoryId());
@@ -100,6 +106,9 @@ public class CreateAndExecuteService {
         executeRequest.setName(testCase.getName());
         executeRequest.setTimeout(600000);
         executeRequest.setHeadless(request.getHeadless() != null ? request.getHeadless() : true);
+        // Midscene 调优（插件导出弹窗可选）：不传时保持为空，执行机按默认处理
+        executeRequest.setDeepLocate(request.getDeepLocate());
+        executeRequest.setReplanningCycleLimit(request.getReplanningCycleLimit());
         // yamlScript: 优先使用 customYaml（已转好的 YAML），fallback 到 NLP 原始文本
         executeRequest.setNlp(request.getNlp());
         String mode = "YAML".equalsIgnoreCase(request.getExecutionMode()) ? "YAML" : "NLP";
@@ -166,6 +175,7 @@ public class CreateAndExecuteService {
             result.setExecutionId(null);
             result.setSuccess(false);
             result.setError(execError != null ? execError : "Execute service response missing executionId");
+            result.setPageDataConflicts(pageDataConflicts);
             return result;
         }
 
@@ -179,7 +189,28 @@ public class CreateAndExecuteService {
         result.setCaseId(caseId);
         result.setExecutionId(executionId);
         result.setSuccess(true);
+        result.setPageDataConflicts(pageDataConflicts);
         return result;
+    }
+
+    /**
+     * 插件页面数据：按页面分组写入用例所选执行环境（来源记为插件录制）。
+     * 没有选执行环境、环境不属于该项目时拒绝（→ 400）；环境里已有取值的字段保留原值，记入返回的冲突清单。
+     */
+    private List<String> importPageData(CreateAndExecuteRequest request) {
+        if (request.getMidsceneJson() == null || request.getMidsceneJson().isEmpty()) return List.of();
+        if (request.getEnvironmentId() == null || request.getEnvironmentId().isBlank()) {
+            throw new IllegalArgumentException("页面数据需要写入执行环境，请选择执行环境");
+        }
+        Environment environment = environmentService.resolveEffective(request.getProjectId(), request.getEnvironmentId());
+        List<String> conflicts = new ArrayList<>();
+        for (Map.Entry<String, Map<String, String>> group : request.getMidsceneJson().entrySet()) {
+            if (group.getValue() == null || group.getValue().isEmpty()) continue;
+            EnvironmentService.PageDataImport imported = environmentService.putPageData(environment.getId(), group.getKey(), group.getValue());
+            for (String field : imported.getConflicts()) conflicts.add(group.getKey() + "." + field);
+        }
+        log.info("[CreateAndExecute] Page data imported: environment={}, groups={}", environment.getId(), request.getMidsceneJson().keySet());
+        return conflicts;
     }
 
     private void createExecutionRecord(String caseId, String executionId, String executeServiceUrl, String dispatchedContentHash,

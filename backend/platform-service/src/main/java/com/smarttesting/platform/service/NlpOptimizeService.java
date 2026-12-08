@@ -9,6 +9,7 @@ import com.smarttesting.platform.model.NlpOptimizeResult.Step;
 import com.smarttesting.platform.model.ParameterizeSelection;
 import com.smarttesting.platform.util.FormFillInstruction;
 import com.smarttesting.platform.util.PlaceholderScanner;
+import com.smarttesting.platform.util.UploadInstruction;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -42,7 +43,8 @@ public class NlpOptimizeService {
     static final String METHOD_FORM_FILL = "formFill";
     static final Set<String> SUPPORTED_METHODS = new LinkedHashSet<>(Arrays.asList(
             "aiAct", "aiTap", "aiInput", "aiClearInput", "aiKeyboardPress", "aiScroll", "aiHover",
-            "aiDoubleClick", "aiRightClick", "aiAssert", "aiWaitFor", "sleep", METHOD_FORM_FILL));
+            "aiDoubleClick", "aiRightClick", "aiAssert", "aiWaitFor", "sleep", METHOD_FORM_FILL,
+            "uploadFile", "downloadFile", "assertFile"));
     private static final Set<String> FILE_METHODS = new LinkedHashSet<>(Arrays.asList("uploadFile", "downloadFile", "assertFile"));
     private static final Set<String> OPERATION_TYPES = new LinkedHashSet<>(Arrays.asList("input", "click", "assert", "wait", "form", "other"));
     private static final int NEEDS_CONFIRM_CONFIDENCE = 70;
@@ -72,9 +74,10 @@ public class NlpOptimizeService {
             "6. 形如 ${名称} 的内容是参数占位符，必须原样保留在对应步骤中，不得改名、拆分或删除。",
             "7. 不要把具体取值替换成变量，也不要改变任何业务数据的取值。",
             "8. 步骤包含验证码、短信验证码、动态口令、当前日期时间、随机数等每次执行都不同的内容时，dynamic 填 true。",
-            "9. operationMethod 只能取以下值之一：aiTap 点击、aiInput 输入、aiClearInput 清空输入框、aiKeyboardPress 按键、aiScroll 滚动、aiHover 悬停、aiDoubleClick 双击、aiRightClick 右键、aiAssert 验证页面状态、aiWaitFor 等待页面状态、sleep 固定等待、formFill 表单批量填写（见规则 11）、aiAct 其他或连续操作。单一明确的操作优先用具体类型。",
+            "9. operationMethod 只能取以下值之一：aiTap 点击、aiInput 输入、aiClearInput 清空输入框、aiKeyboardPress 按键、aiScroll 滚动、aiHover 悬停、aiDoubleClick 双击、aiRightClick 右键、aiAssert 验证页面状态、aiWaitFor 等待页面状态、sleep 固定等待、formFill 表单批量填写（见规则 11）、uploadFile 上传文件（见规则 12）、downloadFile 下载文件、assertFile 校验下载的文件、aiAct 其他或连续操作。单一明确的操作优先用具体类型。",
             "10. instruction 是给执行引擎看的自然语言指令，不要包含序号、API 名称或解释。",
-            "11. 表单批量填写是规则 1 的例外：当某一个原始步骤（一行）里包含两个及以上要填写的表单字段，并且都是文本输入框 / 多行文本的输入、原生下拉框的选择、复选框的勾选或取消勾选、单选框时，把这一步合并成一步，operationMethod 填 formFill，operationType 填 form，target 填「表单」，instruction 必须严格写成：批量填写：输入[字段名]=值；选择[字段名]=选项；勾选[字段名]；取消勾选[字段名]；单选[字段名]=选项（多个动作用中文分号「；」分隔，字段名用原文里的叫法，值原样照抄）。字段只有一个时不要用 formFill，仍用 aiInput 等原子操作。不要把多个原始步骤合并成一步，sourceIndex 仍按原始步骤逐行对应。点击按钮、保存提交、结果验证不要放进 formFill，保持为独立步骤；验证码、当前日期时间等每次执行都不同的内容、需要点开再选的自定义下拉框也不要放进 formFill。不得虚构原文没有的字段名或取值；无法确定字段名或取值的，instruction 保持原步骤原文。",
+            "11. 表单批量填写是规则 1 的例外：当某一个原始步骤（一行）里包含两个及以上要填写的表单字段，并且都是文本输入框 / 多行文本的输入、下拉框的选择（包括需要点开再选的自定义下拉框）、复选框的勾选或取消勾选、单选框时，把这一步合并成一步，operationMethod 填 formFill，operationType 填 form，target 填「表单」，instruction 必须严格写成：批量填写：输入[字段名]=值；选择[字段名]=选项；勾选[字段名]；取消勾选[字段名]；单选[字段名]=选项（多个动作用中文分号「；」分隔，字段名用原文里的叫法，值原样照抄）。字段只有一个时不要用 formFill，仍用 aiInput 等原子操作。不要把多个原始步骤合并成一步，sourceIndex 仍按原始步骤逐行对应。点击按钮、保存提交、结果验证不要放进 formFill，保持为独立步骤；验证码、当前日期时间等每次执行都不同的内容不要放进 formFill。不得虚构原文没有的字段名或取值；无法确定字段名或取值的，instruction 保持原步骤原文。",
+            "12. 文件上传步骤（选择文件、上传附件等）必须写成标准格式：上传文件 <完整路径> 到<上传控件描述>（如：上传文件 C:\\test\\demo.pdf 到上传按钮），operationMethod 填 uploadFile，operationType 填 other，target 填上传控件描述。文件路径必须逐字照抄原文（含形如 ${名称} 的占位符），不要加引号，不要改写扩展名，也不要把路径改成变量。一次只上传一个文件；上传后的结果验证单独成步。",
             "",
             "只输出 JSON，不要 markdown 代码块，格式：",
             "{\"steps\":[{\"sourceIndex\":1,\"operationMethod\":\"aiTap\",\"operationType\":\"click\",\"target\":\"登录按钮\",\"instruction\":\"点击登录页面的登录按钮\",\"dynamic\":false,\"informationSource\":\"explicit\",\"confidence\":95,\"issues\":[]}],\"warnings\":[]}",
@@ -205,6 +208,12 @@ public class NlpOptimizeService {
                             raw.instruction = canonical;
                         }
                     }
+                    // 上传文件：写法不标准时改成「上传文件 <路径> 到<控件>」（执行引擎按这个写法预注册文件选择框）
+                    String uploadFailure = normalizeUpload(raw);
+                    if (uploadFailure != null) {
+                        failure = uploadFailure;
+                        break;
+                    }
                 }
             }
         }
@@ -220,8 +229,28 @@ public class NlpOptimizeService {
         return steps;
     }
 
-    private Step toStep(int source, RawStep raw) {
-        Step s = new Step();
+    /**
+     * 上传文件步骤规范化：模型标了 uploadFile，或指令本身是上传动作且能唯一确定文件路径时，
+     * 改写为标准写法并把操作类型记为 uploadFile。
+     *
+     * @return 无法规范化时给用户看的原因（调用方回退原文）；成功返回 null
+     */
+    private static String normalizeUpload(RawStep raw) {
+        boolean declared = "uploadFile".equals(raw.method == null ? "" : raw.method.trim());
+        if (!declared && !UploadInstruction.isUploadIntent(raw.instruction)) return null;
+        String standard = UploadInstruction.normalize(raw.instruction);
+        if (standard == null) {
+            return declared ? "上传步骤里找不到唯一的文件路径，无法改成「上传文件 <路径> 到<控件>」的标准写法，已保留原步骤" : null;
+        }
+        raw.instruction = standard;
+        if (!declared) {
+            raw.method = "uploadFile";
+            log.debug("[NlpOptimize] 上传步骤已规范化为标准写法: {}", standard);
+        }
+        return null;
+    }
+
+    private Step toStep(int source, RawStep raw) {        Step s = new Step();
         s.setSourceIndex(source);
         s.setAiProduced(true);
         boolean needsConfirmation = false;
@@ -352,6 +381,16 @@ public class NlpOptimizeService {
                 indexes.add(occ.getIndex());
             }
             selections.add(new ParameterizeSelection(item.getVariable(), item.getText(), item.getKind(), indexes));
+        }
+        // 环境里还没有的取值：只给建议，不自动替换（由用户决定是否加入执行环境）
+        for (NlpParameterizationService.NewItem item : proposal.getNewVariables()) {
+            if (item == null || item.getText() == null || item.getName() == null) continue;
+            NlpOptimizeResult.NewParameter n = new NlpOptimizeResult.NewParameter();
+            n.setText(item.getText());
+            n.setName(item.getName());
+            n.setReason(item.getReason());
+            for (NlpParameterizationService.Occurrence occ : item.getOccurrences()) n.getLines().add(occ.getLine());
+            result.getNewParameters().add(n);
         }
         if (selections.isEmpty()) return;
 

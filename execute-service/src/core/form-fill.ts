@@ -50,14 +50,41 @@ export interface FormFillFilled {
   type: FormFillType
   field: string
   value: string
-  /** exact = 控件名字与字段完全一致；contains = 唯一一个名字互相包含的控件 */
-  matchedBy: 'exact' | 'contains'
+  /** exact = 控件名字与字段完全一致；contains = 唯一一个名字互相包含的控件；visual = 页面上匹配不到，改由 Midscene 视觉操作完成 */
+  matchedBy: 'exact' | 'contains' | 'visual'
 }
 
 export interface FormFillResult {
   filled: FormFillFilled[]
   pending: FormFillPending[]
   durationMs: number
+}
+
+/** 页面访问桥：生产环境走 Playwright 页内脚本；单测里换成假实现 */
+export interface FormFillBridge {
+  collect: (kind: string, seed: number) => Promise<ControlCandidate[]>
+  read: (key: number) => Promise<any>
+  clear: (keys: number[]) => Promise<void>
+}
+
+export interface FormFillOptions {
+  /**
+   * 字段在页面上匹配不到（包括需要点开再选的自定义下拉框）或填写没生效时，改由 Midscene 视觉操作完成；
+   * 返回 true 表示已完成。不提供时保持原行为：匹配不上的字段留在 pending 里。
+   */
+  visualFallback?: (pending: FormFillPending) => Promise<boolean>
+  bridge?: FormFillBridge
+}
+
+/** 回退给 Midscene 的指令：字段名和取值原样带入 */
+export function visualFallbackPrompt(action: FormFillAction): string {
+  switch (action.type) {
+    case 'input': return `在「${action.field}」输入框中输入「${action.value}」`
+    case 'select': return `在「${action.field}」下拉框中选择「${action.value}」`
+    case 'check': return `勾选「${action.field}」复选框`
+    case 'uncheck': return `取消勾选「${action.field}」复选框`
+    case 'radio': return `在「${action.field}」中选择「${action.value}」`
+  }
 }
 
 export const FORM_FILL_PREFIX = '批量填写'
@@ -388,20 +415,29 @@ const withTimeout = { timeout: ACTION_TIMEOUT_MS }
 /**
  * 在当前页面上按动作列表批量填写。字段按顺序执行；能唯一匹配的都填完，
  * 匹配不上或有歧义的记入 pending，最后统一返回（由调用方决定如何处理）。
+ * 提供了 visualFallback 时，pending 里的字段逐个改由 Midscene 视觉操作完成。
  */
-export async function runFormFill(page: Page, actions: FormFillAction[]): Promise<FormFillResult> {
+export async function runFormFill(page: Page, actions: FormFillAction[], options: FormFillOptions = {}): Promise<FormFillResult> {
   const started = Date.now()
   const result: FormFillResult = { filled: [], pending: [], durationMs: 0 }
   const markKeys = new Set<number>()
   let seed = 0
   const kindOf: Record<FormFillType, string> = { input: 'text', select: 'select', check: 'check', uncheck: 'check', radio: 'radio' }
 
-  const collect = async (type: FormFillType): Promise<ControlCandidate[]> => {
-    const found = await evaluateInPage(page, collectControls, { kind: kindOf[type], seed: ++seed }) as ControlCandidate[]
-    for (const c of found) markKeys.add(c.key)
-    return found
+  const bridge: FormFillBridge = options.bridge ?? {
+    collect: async (kind, s) => {
+      const found = await evaluateInPage(page, collectControls, { kind, seed: s }) as ControlCandidate[]
+      for (const c of found) markKeys.add(c.key)
+      return found
+    },
+    read: (key) => evaluateInPage(page, readState, { key }).catch(() => null),
+    clear: (keys) => Promise.race([
+      evaluateInPage(page, clearMarks, { keys }).catch(() => {}),
+      page.waitForTimeout(2000).catch(() => {}),
+    ]),
   }
-  const read = async (key: number): Promise<any> => evaluateInPage(page, readState, { key }).catch(() => null)
+  const collect = async (type: FormFillType): Promise<ControlCandidate[]> => bridge.collect(kindOf[type], ++seed)
+  const read = (key: number): Promise<any> => bridge.read(key)
   const retryDelay = () => page.waitForTimeout(RETRY_DELAY_MS).catch(() => {})
 
   try {
@@ -431,12 +467,25 @@ export async function runFormFill(page: Page, actions: FormFillAction[]): Promis
         result.pending.push({ ...a, value, reason: 'action_failed', candidates: [], detail: errorMessage(error) })
       }
     }
+    // 结构化填写没成的字段：逐个改由 Midscene 视觉操作（自定义下拉框、名字对不上的控件都走这里）
+    if (options.visualFallback && result.pending.length > 0) {
+      const leftovers: FormFillPending[] = []
+      for (const pending of result.pending) {
+        let done = false
+        try {
+          done = await options.visualFallback(pending)
+        } catch (error) {
+          leftovers.push({ ...pending, reason: 'action_failed', candidates: [], detail: `Midscene 视觉操作失败：${errorMessage(error)}` })
+          continue
+        }
+        if (done) result.filled.push({ type: pending.type, field: pending.field, value: pending.value, matchedBy: 'visual' })
+        else leftovers.push({ ...pending, reason: 'action_failed', candidates: [], detail: 'Midscene 视觉操作未能完成该字段' })
+      }
+      result.pending = leftovers
+    }
   } finally {
     // 页面正在跳转时清理可能挂住：最多等 2 秒
-    await Promise.race([
-      evaluateInPage(page, clearMarks, { keys: [...markKeys] }).catch(() => {}),
-      page.waitForTimeout(2000).catch(() => {}),
-    ])
+    await bridge.clear([...markKeys])
     result.durationMs = Date.now() - started
   }
   return result

@@ -73,6 +73,32 @@ public class EnvironmentController {
         }
     }
 
+    @Operation(summary = "Add one top-level variable to an environment")
+    @PostMapping("/{id}/variables")
+    public ResponseEntity<?> addVariable(@Parameter(description = "Environment ID") @Size(max = 64) @PathVariable String id,
+                                          @Valid @RequestBody VariableRequest body) {
+        if (environmentService.getById(id) == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Environment not found"));
+        }
+        try {
+            return ResponseEntity.ok(environmentService.putVariable(id, body.getName(), body.getValue(), body.getSource()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @lombok.Data
+    public static class VariableRequest {
+        @javax.validation.constraints.NotBlank
+        @Size(max = 128)
+        private String name;
+        @Size(max = 4000)
+        private String value;
+        /** 来源：manual（默认）/ import / plugin */
+        @Size(max = 20)
+        private String source;
+    }
+
     @Operation(summary = "Delete environment")
     @DeleteMapping("/{id}")
     public ResponseEntity<?> delete(@Parameter(description = "Environment ID") @Size(max = 64) @PathVariable String id) {

@@ -465,12 +465,32 @@ describe('YamlRunner 接入 formFill', () => {
   );
 
   it(
-    'YAML 模式：有待确认字段时抛错，错误信息列出已填写项和待确认项',
+    'YAML 模式：有待确认字段且 Midscene 视觉操作也失败时抛错，错误信息列出已填写项和待确认项',
     async () => withPage(FORM_HTML, async (page) => {
-      await expect(runner.executeYamlFileStep(page, {} as any, {
+      const agent = { aiAct: vi.fn(async () => { throw new Error('找不到该输入框'); }) };
+      await expect(runner.executeYamlFileStep(page, agent as any, {
         formFill: [{ type: 'input', field: '姓名', value: '张三' }, { type: 'input', field: '不存在的字段', value: 'x' }],
-      }, bus(), 'e1', {})).rejects.toThrow(/已填写 1 个字段（输入\[姓名\]）.*输入\[不存在的字段\]=x：页面上没有找到/s);
+      }, bus(), 'e1', {})).rejects.toThrow(/已填写 1 个字段（输入\[姓名\]）.*输入\[不存在的字段\]=x：.*Midscene 视觉操作失败/s);
       expect(await page.locator('#name').inputValue()).toBe('张三');
+      // 页面上匹配不到的字段改由 Midscene 视觉操作，指令里带上字段名和取值
+      expect(agent.aiAct).toHaveBeenCalledTimes(1);
+      expect(agent.aiAct).toHaveBeenCalledWith('在「不存在的字段」输入框中输入「x」');
+    }),
+    60_000,
+  );
+
+  it(
+    'YAML 模式：页面上匹配不到的字段由 Midscene 视觉操作完成后，这一步不算失败',
+    async () => withPage(FORM_HTML, async (page) => {
+      const agent = { aiAct: vi.fn(async () => {}) };
+      const progress = bus();
+      await runner.executeYamlFileStep(page, agent as any, {
+        formFill: [{ type: 'input', field: '姓名', value: '张三' }, { type: 'select', field: '客户类型', value: '企业客户' }],
+      }, progress, 'e1', {});
+      expect(await page.locator('#name').inputValue()).toBe('张三');
+      expect(agent.aiAct).toHaveBeenCalledTimes(1);
+      expect(agent.aiAct).toHaveBeenCalledWith('在「客户类型」下拉框中选择「企业客户」');
+      expect(progress.emit).toHaveBeenCalledWith('e1', expect.objectContaining({ subTask: expect.stringContaining('客户类型') }));
     }),
     60_000,
   );
@@ -478,11 +498,13 @@ describe('YamlRunner 接入 formFill', () => {
   it(
     'NLP 模式：按"批量填写："识别行级步骤；其它行返回 false 交给 AI',
     async () => withPage(FORM_HTML, async (page) => {
-      expect(await runner.tryFormFillLine(page, '批量填写：输入[姓名]=张三；勾选[协议]', bus(), 'e1')).toBe(true);
+      const agent = { aiAct: vi.fn(async () => { throw new Error('找不到'); }) };
+      expect(await runner.tryFormFillLine(page, agent as any, '批量填写：输入[姓名]=张三；勾选[协议]', bus(), 'e1')).toBe(true);
       expect(await page.locator('#name').inputValue()).toBe('张三');
       expect(await page.locator('#agree').isChecked()).toBe(true);
-      expect(await runner.tryFormFillLine(page, '输入姓名张三', bus(), 'e1')).toBe(false);
-      await expect(runner.tryFormFillLine(page, '批量填写：输入[没有这个]=1', bus(), 'e1')).rejects.toThrow(/需要确认/);
+      expect(await runner.tryFormFillLine(page, agent as any, '输入姓名张三', bus(), 'e1')).toBe(false);
+      expect(agent.aiAct).not.toHaveBeenCalled();
+      await expect(runner.tryFormFillLine(page, agent as any, '批量填写：输入[没有这个]=1', bus(), 'e1')).rejects.toThrow(/需要确认/);
     }),
     60_000,
   );

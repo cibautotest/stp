@@ -31,8 +31,8 @@
                 <el-form-item label="环境名称" required>
                   <el-input v-model="form.name" placeholder="如 SIT / UAT / 灰度" maxlength="50" />
                 </el-form-item>
-                <el-form-item label="baseUrl">
-                  <el-input v-model="form.baseUrl" placeholder="http://test1.sit.com（可在用例中用 ${baseUrl} 引用）" maxlength="255" />
+                <el-form-item label="baseUrl" required>
+                  <el-input v-model="form.baseUrl" placeholder="http://test1.sit.com（必填，可在用例中用 ${baseUrl} 引用）" maxlength="255" />
                 </el-form-item>
                 <el-form-item label="描述">
                   <el-input v-model="form.description" type="textarea" :rows="3" placeholder="可选，说明该环境的用途、数据特点等" maxlength="255" show-word-limit />
@@ -116,7 +116,7 @@
 
               <div v-show="viewMode === 'list'" class="var-table">
                 <div class="var-row var-head">
-                  <span>变量路径</span><span>变量值</span><span>引用</span><span>操作</span>
+                  <span>变量路径</span><span>变量值</span><span>来源</span><span>引用</span><span>操作</span>
                 </div>
                 <div class="var-body">
                   <div v-for="(row, idx) in varRows" :key="idx" class="var-row" :class="{ 'is-error': rowErrors[idx] }">
@@ -125,6 +125,13 @@
                       <div v-if="rowErrors[idx]" class="var-error">{{ rowErrors[idx] }}</div>
                     </div>
                     <el-input v-model="row.value" placeholder="值（一律按文本保存）" maxlength="1000" @change="onRowsChanged" />
+                    <div class="var-source">
+                      <el-tooltip :content="SOURCE_TIPS[sourceOf(row.path)]" placement="top">
+                        <el-tag size="small" :type="sourceOf(row.path) === 'manual' ? 'info' : sourceOf(row.path) === 'import' ? 'warning' : 'success'" effect="plain" disable-transitions>
+                          {{ SOURCE_LABELS[sourceOf(row.path)] }}
+                        </el-tag>
+                      </el-tooltip>
+                    </div>
                     <div class="var-ref">
                       <el-button link :type="usageCount(row.path) ? 'primary' : 'info'" @click="openUsage(row.path)">
                         {{ usageCount(row.path) ? `${usageCount(row.path)} 处` : '无引用' }}
@@ -225,7 +232,7 @@ import {
   MAX_JSON_LENGTH,
 } from '@/utils/variableTree'
 import { treeToCsv, treeToJson, hasEmptyContainer, exportFileName } from '@/utils/variableIO'
-import type { Environment } from '@/types'
+import type { Environment, VariableSource } from '@/types'
 
 /**
  * 环境编辑器（列表 + 表单）。表单两个页签：基本信息（名称 / baseUrl / 描述）、环境变量（列表 / JSON 双视图）。
@@ -302,6 +309,36 @@ const saveNewAccount = async () => {
 
 /** 真源：嵌套变量对象 */
 const tree = ref<JsonObject>({})
+/** 变量来源：叶子路径 → manual 手工 / import 文件导入 / plugin 插件录制（只用于展示） */
+const variableSources = ref<Record<string, VariableSource>>({})
+const SOURCE_LABELS: Record<VariableSource, string> = { manual: '手工', import: '导入', plugin: '插件录制' }
+const SOURCE_TIPS: Record<VariableSource, string> = {
+  manual: '在环境里手工添加或修改的变量',
+  import: '通过导入文件加入的变量',
+  plugin: '插件录制用例时填写的页面数据',
+}
+const sourceOf = (path: string): VariableSource => variableSources.value[path] ?? 'manual'
+const parseEnvSources = (env: Environment): Record<string, VariableSource> => {
+  try {
+    const parsed = JSON.parse(env.variableSources || '{}') as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, VariableSource> = {}
+    Object.entries(parsed).forEach(([path, value]) => {
+      if (value === 'manual' || value === 'import' || value === 'plugin') out[path] = value
+    })
+    return out
+  } catch {
+    return {}
+  }
+}
+/** 导入后：新增或取值被改动的变量记为导入，其余保留原来源 */
+const markImported = (previous: Record<string, string>, next: JsonObject) => {
+  const sources = { ...variableSources.value }
+  rowsOfTree(next).forEach((row) => {
+    if (previous[row.path] === undefined || previous[row.path] !== row.value) sources[row.path] = 'import'
+  })
+  variableSources.value = sources
+}
 /** 列表行（叶子路径 + 值 + 原值） */
 const varRows = ref<LeafRow[]>([])
 /** 列表行冲突（下标 → 提示） */
@@ -389,6 +426,7 @@ const resetForm = () => {
   newAccountVisible.value = false
   tree.value = {}
   varRows.value = []
+  variableSources.value = {}
   rowErrors.value = {}
   jsonText.value = '{}'
   jsonError.value = null
@@ -431,6 +469,7 @@ const select = (env: Environment) => {
   loginType.value = loginTypeOf(defaultAccountOf(env))
   newAccountVisible.value = false
   tree.value = parseEnvVariables(env)
+  variableSources.value = parseEnvSources(env)
   varRows.value = rowsOfTree(tree.value)
   rowErrors.value = {}
   jsonText.value = JSON.stringify(tree.value, null, 2)
@@ -471,7 +510,9 @@ const applyTree = (next: JsonObject) => {
 }
 
 const onImported = (next: JsonObject) => {
+  const previous = Object.fromEntries(rowsOfTree(tree.value).map((row) => [row.path, row.value]))
   applyTree(next)
+  markImported(previous, tree.value)
   ElMessage.success(`已导入 ${countLeaves(tree.value)} 个变量，确认无误后点击"保存"`)
 }
 
@@ -602,6 +643,14 @@ const currentTree = (): JsonObject => tree.value
 
 const save = async () => {
   if (!form.name.trim()) { activeTab.value = 'basic'; ElMessage.warning('请填写环境名称'); return }
+  // 环境地址必填：未填网址的用例以它作为入口地址
+  const baseUrl = form.baseUrl.trim()
+  if (!baseUrl) { activeTab.value = 'basic'; ElMessage.warning('请填写环境地址 baseUrl'); return }
+  if (!/^https?:\/\/\S+$/i.test(baseUrl)) {
+    activeTab.value = 'basic'
+    ElMessage.warning('环境地址 baseUrl 需以 http:// 或 https:// 开头')
+    return
+  }
   if (viewMode.value === 'json' && jsonError.value) {
     activeTab.value = 'vars'
     ElMessage.warning(`JSON 语法错误：${jsonError.value}`)
@@ -639,9 +688,11 @@ const save = async () => {
     const payload = {
       projectId: props.projectId,
       name: form.name.trim(),
-      baseUrl: form.baseUrl.trim() || undefined,
+      baseUrl,
       description: form.description.trim() || undefined,
       variables,
+      // 变量来源随变量一起保存；没有记录的路径后端按手工处理
+      variableSources: variables ? JSON.stringify(variableSources.value) : undefined,
       // 更新：空串表示清除默认账户；新建：没有选就不传
       defaultLoginMethodId: form.id ? form.defaultLoginMethodId : (form.defaultLoginMethodId || undefined),
     }
@@ -795,6 +846,7 @@ defineExpose({ reload: load })
   code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 4px; border-radius: 3px; }
 }
 .var-ref { display: flex; align-items: center; justify-content: center; height: 32px; }
+.var-source { display: flex; align-items: center; height: 32px; }
 /* JSON 视图：编辑器 + 右侧变量引用面板 */
 .var-json-layout { display: flex; gap: 12px; align-items: stretch; }
 .var-json-main { flex: 1; min-width: 0; }
@@ -854,7 +906,7 @@ defineExpose({ reload: load })
 }
 .var-row {
   display: grid;
-  grid-template-columns: minmax(180px, 1.2fr) 1fr 78px 130px;
+  grid-template-columns: minmax(180px, 1.2fr) 1fr 68px 78px 130px;
   gap: 10px;
   align-items: start;
   padding: 6px 10px;

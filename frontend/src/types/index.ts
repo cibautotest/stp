@@ -21,6 +21,8 @@ export interface Environment {
   baseUrl?: string
   /** 环境变量：嵌套 JSON 对象字符串（叶子保留原类型，按路径引用） */
   variables?: string
+  /** 变量来源：JSON 对象字符串（变量路径 → manual 手工 / import 导入 / plugin 插件录制），只用于展示 */
+  variableSources?: string
   /** 环境默认登录账户（login_methods.id）：未单独指定账户的用例执行时用它登录 */
   defaultLoginMethodId?: string | null
   createdAt?: string
@@ -28,6 +30,9 @@ export interface Environment {
 }
 
 export type PlaceholderSource = 'override' | 'env'
+
+/** 环境变量的来源：手工添加 / 文件导入 / 插件录制 */
+export type VariableSource = 'manual' | 'import' | 'plugin'
 
 /** POST /params/resolve 结果：每个占位符的取值、来源与解析链 */
 export interface PlaceholderResolution {

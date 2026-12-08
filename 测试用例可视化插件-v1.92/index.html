@@ -160,7 +160,8 @@
 
     /* ─── Export modal ───────────────────────────────────── */
     #midscene-modal-overlay,
-    #midscene-random-overlay {
+    #midscene-random-overlay,
+    #midscene-page-data-overlay {
       display: none;
       position: fixed;
       top: 0;
@@ -174,9 +175,128 @@
       padding: 20px;
     }
     #midscene-modal-overlay.active,
-    #midscene-random-overlay.active {
+    #midscene-random-overlay.active,
+    #midscene-page-data-overlay.active {
       display: flex;
     }
+
+    /* ─── 填写本页数据（录制时收集页面表单数据） ─────────── */
+    #midscene-page-data-card {
+      background: #fff;
+      border-radius: var(--stp-radius-lg);
+      box-shadow: var(--stp-shadow-lg);
+      max-width: 90vw;
+      max-height: 85vh;
+      width: 720px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #midscene-page-data-card .stp-dialog-body { padding: 20px; overflow-y: auto; flex: 1; }
+    #midscene-page-data-card .stp-dialog-footer {
+      padding: 12px 20px;
+      border-top: 1px solid var(--stp-border);
+    }
+    #midscene-page-data-card .stp-dialog-footer button {
+      padding: 6px 14px;
+      font-size: 12px;
+      border-radius: var(--stp-radius-sm);
+      cursor: pointer;
+      border: 1px solid var(--stp-border-strong);
+      background: #fff;
+      color: var(--stp-text-2);
+    }
+    #midscene-page-data-card .stp-dialog-footer button:hover { background: var(--stp-fill); }
+    #midscene-page-data-card .stp-dialog-footer .copy-btn {
+      background: var(--stp-primary);
+      color: #fff;
+      border-color: var(--stp-primary);
+    }
+    .pd-actions { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .pd-actions button {
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: var(--stp-radius-sm);
+      cursor: pointer;
+      border: 1px solid var(--stp-border-strong);
+      background: #fff;
+      color: var(--stp-text-2);
+      transition: background var(--stp-dur-fast) var(--stp-ease);
+    }
+    .pd-actions button:hover { background: var(--stp-fill); }
+    .pd-actions .pd-primary { background: var(--stp-primary); color: #fff; border-color: var(--stp-primary); }
+    .pd-actions .pd-primary:hover { background: var(--stp-primary-hover); }
+    .pd-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .pd-table th, .pd-table td { padding: 4px 6px; text-align: left; vertical-align: middle; }
+    .pd-table th { font-weight: 600; color: var(--stp-text-2); border-bottom: 1px solid var(--stp-border); }
+    .pd-table input, .pd-table select {
+      width: 100%;
+      padding: 5px 8px;
+      font-size: 12px;
+      border: 1px solid var(--stp-border-strong);
+      border-radius: var(--stp-radius-sm);
+      outline: none;
+      background: #fff;
+      color: var(--stp-text-1);
+    }
+    .pd-table input:focus, .pd-table select:focus {
+      border-color: var(--stp-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
+    }
+    .pd-table .pd-del {
+      padding: 3px 8px;
+      font-size: 11px;
+      border-radius: var(--stp-radius-sm);
+      cursor: pointer;
+      border: 1px solid var(--stp-danger-border);
+      background: #fff;
+      color: var(--stp-danger);
+    }
+    .pd-table .pd-del:hover { background: var(--stp-danger-soft); }
+    .pd-empty { padding: 16px; text-align: center; color: var(--stp-text-3); font-size: 12px; }
+    .pd-json {
+      width: 100%;
+      min-height: 110px;
+      margin-top: 4px;
+      padding: 8px 10px;
+      font-family: 'SF Mono', Monaco, 'Cascadia Code', Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      border: 1px solid var(--stp-border-strong);
+      border-radius: var(--stp-radius-sm);
+      outline: none;
+      resize: vertical;
+      color: var(--stp-text-2);
+    }
+    .pd-json:focus { border-color: var(--stp-primary); }
+    .pd-error { margin-top: 8px; font-size: 12px; color: var(--stp-danger); min-height: 16px; }
+    .pd-error.ok { color: var(--stp-success); }
+    /* 导出弹窗里的页面数据清单 */
+    .midscene-pd-list { margin-top: 4px; }
+    .midscene-pd-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 8px;
+      font-size: 12px;
+      border: 1px solid var(--stp-border);
+      border-radius: var(--stp-radius-sm);
+      margin-bottom: 4px;
+      color: var(--stp-text-2);
+    }
+    .midscene-pd-item .pd-item-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .midscene-pd-item button {
+      padding: 2px 8px;
+      font-size: 11px;
+      border-radius: var(--stp-radius-sm);
+      cursor: pointer;
+      border: 1px solid var(--stp-border-strong);
+      background: #fff;
+      color: var(--stp-text-2);
+    }
+    .midscene-pd-item button:hover { background: var(--stp-fill); }
+    .midscene-pd-item .pd-del { border-color: var(--stp-danger-border); color: var(--stp-danger); }
     #midscene-modal {
       background: #fff;
       border-radius: var(--stp-radius-lg);
@@ -1368,6 +1488,7 @@
     <button id="midscene-random-btn" title="生成指定位数随机数并填入聊天输入框">随机数</button>
     <button id="midscene-clear-btn" title="仅清除历史录制的步骤（登录信息、平台地址、项目选择均保留）">清空</button>
     <button id="midscene-logout-btn" style="display:none;" title="退出登录">登出</button>
+    <button id="midscene-page-data-btn" title="读取当前页面的表单，把本页填写的数据存成可复用的变量">填写本页数据</button>
     <button id="midscene-export-btn">导出步骤</button>
   </div>
   <div id="root"></div>
@@ -1434,6 +1555,28 @@
           </div>
         </div>
         <div class="midscene-form-group">
+          <label>定位精度</label>
+          <div class="midscene-login-type-group">
+            <label class="midscene-login-type-item"><input type="checkbox" id="midscene-deep-locate" value="1"> Midscene 深度定位</label>
+            <label class="midscene-login-type-item" for="midscene-replan-limit">重规划次数
+              <input type="number" id="midscene-replan-limit" min="1" max="50" step="1" placeholder="默认 20" style="width:80px;margin-left:6px;">
+            </label>
+          </div>
+          <div class="midscene-test-url-hint">开启深度定位或增加重规划次数可提高准确率；执行会更慢、模型调用更多。不勾选、留空则按默认执行（重规划次数默认 20 次）。</div>
+        </div>
+        <div class="midscene-form-group">
+          <label for="midscene-environment-select">执行环境</label>
+          <select id="midscene-environment-select">
+            <option value="">— 不使用执行环境 —</option>
+          </select>
+          <div class="midscene-test-url-hint">录制时「填写本页数据」收集的数据会写入该环境的变量，用例步骤按 ${分组.变量} 引用；带了页面数据时必须选择。</div>
+        </div>
+        <div class="midscene-form-group" id="midscene-page-data-section" style="display:none;">
+          <label>页面数据</label>
+          <div class="midscene-test-url-hint" style="margin-bottom:6px;">录制时通过「填写本页数据」收集的表单数据，可重新编辑或删除</div>
+          <div class="midscene-pd-list" id="midscene-page-data-list"></div>
+        </div>
+        <div class="midscene-form-group">
           <label for="midscene-case-name">用例名称 <span class="stp-required">*</span></label>
           <input type="text" id="midscene-case-name" placeholder="请输入用例名称">
         </div>
@@ -1492,6 +1635,47 @@
       <div id="midscene-random-btns" class="stp-dialog-footer">
         <button type="button" id="midscene-random-cancel">取消</button>
         <button type="button" id="midscene-random-generate">生成并填入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── Confirm Dialog（替代浏览器原生 confirm） ────── -->
+  <div id="midscene-page-data-overlay">
+    <div id="midscene-page-data-card" class="stp-dialog">
+      <div class="stp-dialog-header">
+        <h3>填写本页数据</h3>
+        <button type="button" id="midscene-pd-close" class="stp-dialog-close" title="关闭">&times;</button>
+      </div>
+      <div class="stp-dialog-body">
+        <div class="midscene-form-group">
+          <label for="midscene-pd-namespace">数据分组 <span class="stp-required">*</span></label>
+          <input type="text" id="midscene-pd-namespace" placeholder="如 customer_page" maxlength="100">
+          <div class="midscene-test-url-hint">按页面地址自动生成，可修改；数据写入执行环境后用 ${分组.变量名} 引用，同一个分组再次填写会合并。</div>
+        </div>
+        <div class="pd-actions">
+          <button type="button" id="midscene-pd-read" class="pd-primary">读取本页表单</button>
+          <button type="button" id="midscene-pd-add">添加字段</button>
+          <span class="midscene-test-url-hint" style="margin:0;">读取当前页面上已填写的输入框、下拉框、勾选项；不需要的字段可删除，取值可修改</span>
+        </div>
+        <table class="pd-table">
+          <thead>
+            <tr><th style="width:26%;">字段名（页面上显示的名称）</th><th style="width:16%;">控件类型</th><th style="width:28%;">取值</th><th style="width:22%;">变量名</th><th style="width:10%;"></th></tr>
+          </thead>
+          <tbody id="midscene-pd-rows"></tbody>
+        </table>
+        <div class="pd-empty" id="midscene-pd-empty">还没有字段，点击「读取本页表单」或「添加字段」</div>
+        <div class="midscene-form-group" style="margin-top:14px;">
+          <label for="midscene-pd-json">JSON 预览（可直接修改，修改后点「应用」）</label>
+          <textarea id="midscene-pd-json" class="pd-json" spellcheck="false"></textarea>
+          <div class="pd-actions" style="margin-top:6px;">
+            <button type="button" id="midscene-pd-apply-json">应用 JSON</button>
+          </div>
+        </div>
+        <div class="pd-error" id="midscene-pd-error"></div>
+      </div>
+      <div class="stp-dialog-footer">
+        <button type="button" id="midscene-pd-cancel">取消</button>
+        <button type="button" id="midscene-pd-save" class="copy-btn">保存为填写步骤</button>
       </div>
     </div>
   </div>

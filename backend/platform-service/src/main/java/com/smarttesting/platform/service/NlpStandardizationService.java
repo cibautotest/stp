@@ -6,11 +6,14 @@ import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.smarttesting.platform.entity.AiConfig;
+import com.smarttesting.platform.util.UploadInstruction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -45,6 +48,58 @@ public class NlpStandardizationService {
     public String standardize(String nlp) {
         if (nlp == null || nlp.isBlank()) return nlp;
         String cleaned = nlp.trim();
+        return keepFormFillLines(cleaned, (block) -> standardizeBlock(block));
+    }
+
+    /**
+     * 「批量填写：…」行是程序生成的固定语法（执行引擎按原文解析动作，占位符也按原文解析），
+     * 交给模型改写会被拆成多行普通步骤，所以原样保留，只标准化它前后的普通步骤。
+     */
+    @FunctionalInterface
+    private interface BlockStandardizer {
+        String standardize(String block);
+    }
+
+    static String keepFormFillLines(String cleaned, BlockStandardizer standardizer) {
+        String[] rawLines = cleaned.split("\\R", -1);
+        boolean[] isFormFill = new boolean[rawLines.length];
+        boolean any = false;
+        for (int i = 0; i < rawLines.length; i++) {
+            if (com.smarttesting.platform.util.FormFillInstruction.isFormFill(rawLines[i])) {
+                try {
+                    com.smarttesting.platform.util.FormFillInstruction.parse(rawLines[i]);
+                    isFormFill[i] = true;
+                    any = true;
+                } catch (IllegalArgumentException ignored) {
+                    // 格式不对的批量填写行按普通步骤处理，交给标准化修正
+                }
+            }
+        }
+        if (!any) return standardizer.standardize(cleaned);
+
+        List<String> out = new ArrayList<>();
+        StringBuilder run = new StringBuilder();
+        for (int i = 0; i <= rawLines.length; i++) {
+            if (i < rawLines.length && !isFormFill[i]) {
+                if (run.length() > 0) run.append('\n');
+                run.append(rawLines[i]);
+                continue;
+            }
+            if (run.length() > 0) {
+                String standardized = standardizer.standardize(run.toString());
+                if (standardized != null && !standardized.isBlank()) {
+                    for (String line : standardized.trim().split("\\R")) {
+                        if (!line.isBlank()) out.add(line);
+                    }
+                }
+                run.setLength(0);
+            }
+            if (i < rawLines.length) out.add(rawLines[i].trim());
+        }
+        return String.join("\n", out);
+    }
+
+    private String standardizeBlock(String cleaned) {
 
         // 已含显式动态标签的输入：不再调 AI（结构已标准），仅统一标签格式为【动态】并给未标记的动态行补标
         if (cleaned.contains("[动态]") || cleaned.contains("【动态】")) {
@@ -138,6 +193,9 @@ public class NlpStandardizationService {
             for (String clause : clauses) {
                 String c = clause.trim();
                 if (c.isEmpty()) continue;
+                // 上传文件：AI 不可用时也按规则改成标准写法（能唯一确定文件路径才改）
+                String upload = UploadInstruction.normalize(c);
+                if (upload != null) c = upload;
                 java.util.regex.Matcher m = DYNAMIC_KEYWORD.matcher(c);
                 if (m.find()) {
                     sb.append(new StringBuilder(c).insert(m.start(), "【动态】")).append("\n");
