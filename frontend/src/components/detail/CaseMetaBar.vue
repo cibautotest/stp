@@ -24,7 +24,7 @@
       <div class="meta-row">
         <!-- 空间不足时先省略"项目 / 创建"，执行状态和登录标识保持可见 -->
         <span class="meta-lead">
-          <span class="meta-shrink">项目 <b>{{ detail.project || '默认项目' }}</b></span>
+          <span class="meta-shrink">项目 <b>{{ projectName }}</b></span>
           <i class="sep" />
           <span class="meta-shrink">创建 <b>{{ formatDateTime(detail.createdAt) }}</b></span>
           <i class="sep" />
@@ -78,11 +78,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, View } from '@element-plus/icons-vue'
 import type { TestCase, CaseStatusType } from '@/types'
 import { formatDate } from '@/utils'
+import { resolveProjectName } from '@/utils/projectName'
+import { useProjectStore } from '@/stores/project'
 
 /**
  * 用例详情顶部元信息条
@@ -141,6 +143,19 @@ const statusClass = computed(() => {
 })
 
 const formatDateTime = (value?: string) => value ? formatDate(value, 'YYYY-MM-DD HH:mm') : '-'
+
+// ── 所属项目：用例接口只给 projectId，按项目列表查出名称（列表里没有时拉一次全量，避免分页导致漏掉） ──
+const projectStore = useProjectStore()
+const projectName = computed(() =>
+  resolveProjectName(props.detail.projectId, projectStore.projects, projectStore.currentProject),
+)
+watch(
+  () => props.detail.projectId,
+  (id) => {
+    if (id && !projectStore.projects.some((p) => p.id === id)) projectStore.fetchAllProjects().catch(() => {})
+  },
+  { immediate: true },
+)
 
 // ── 名称内联编辑 ──
 const editingName = ref(false)

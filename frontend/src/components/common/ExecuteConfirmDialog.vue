@@ -16,11 +16,11 @@
     <div v-loading="loading">
       <!-- 分区一：用例、环境、登录账户 -->
       <section class="ec-section">
-      <!-- 用例 + 执行环境同行；说明文字收进字段名旁的问号 -->
+      <!-- 用例行：用例名、执行环境，最右边是浏览器（有头 / 无头）；说明文字收进字段名旁的问号 -->
       <div class="ec-row ec-row-case">
         <span class="ec-label">用例</span>
-        <span class="ec-main ec-case-name">{{ caseName || caseId }}</span>
-        <div class="ec-side">
+        <span class="ec-c1 ec-case-name">{{ caseName || caseId }}</span>
+        <div class="ec-c2 ec-side">
           <span class="ec-inline-label">
             执行环境
             <el-tooltip :content="environmentName ? '环境在用例详情页的“执行环境”中修改并保存' : '该用例未设置环境，脚本里的占位符没有取值，执行时将原样输出；可在用例详情页的“执行环境”里选择'" placement="top">
@@ -29,6 +29,18 @@
           </span>
           <el-tag v-if="environmentName" type="primary" effect="plain" size="small">{{ environmentName }}</el-tag>
           <span v-else class="ec-muted">未设置</span>
+        </div>
+        <div class="ec-c3 ec-side">
+          <span class="ec-inline-label">
+            浏览器
+            <el-tooltip content="有头会弹出浏览器窗口；执行机部署在服务器上时窗口不可见" placement="top">
+              <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </span>
+          <el-radio-group v-model="headlessSelected" class="ec-browser">
+            <el-radio-button :label="false">有头</el-radio-button>
+            <el-radio-button :label="true">无头</el-radio-button>
+          </el-radio-group>
         </div>
       </div>
       <!-- 登录账户：默认是这条用例当前生效的账户（用例绑定 > 环境默认）；选了别的账户直接写回用例 -->
@@ -75,41 +87,39 @@
       </div>
       <el-collapse-transition>
         <div v-if="rememberModeVisible" class="ec-row ec-remember-mode">
+          <span class="ec-label" />
           <el-checkbox v-model="rememberMode">设为该用例的默认执行方式</el-checkbox>
-          <span class="ec-muted">写入该用例的执行方式，下次打开默认选中它；不勾只影响本次执行</span>
+          <span class="ec-muted ec-full">写入该用例的执行方式，下次打开默认选中它；不勾只影响本次执行</span>
         </div>
       </el-collapse-transition>
       </section>
-      <!-- 分区三：浏览器 + 定位精度同行；两项调优都不改时请求里不带这些字段，与默认执行完全一致 -->
+      <!-- 分区三：高级（定位精度、参数），默认折叠；点「高级」才展开这两行 -->
       <section class="ec-section">
+      <button type="button" class="ec-fold" @click="advancedOpen = !advancedOpen">
+        <span class="ec-label ec-fold-title">高级</span>
+        <el-icon class="ec-fold-icon" :class="{ 'is-open': advancedOpen }"><ArrowDown /></el-icon>
+      </button>
+      <el-collapse-transition>
+      <div v-show="advancedOpen" class="ec-advanced">
       <div class="ec-row ec-row-run">
         <span class="ec-label">
-          浏览器
-          <el-tooltip content="有头会弹出浏览器窗口；执行机部署在服务器上时窗口不可见" placement="top">
+          定位精度
+          <el-tooltip :content="`开启深度定位或增加重规划次数可提高准确率；执行会更慢、模型调用更多。重规划次数留空时用 Midscene 默认值（当前模型为 ${REPLAN_LIMIT_DEFAULT} 次），步骤复杂、经常因反复重规划失败时可适当调大（1–${REPLAN_LIMIT_MAX}）`" placement="top">
             <el-icon class="tip-icon"><QuestionFilled /></el-icon>
           </el-tooltip>
         </span>
-        <el-radio-group v-model="headlessSelected" class="ec-main">
-          <el-radio-button :label="false">有头</el-radio-button>
-          <el-radio-button :label="true">无头</el-radio-button>
-        </el-radio-group>
-        <div class="ec-side">
-          <span class="ec-inline-label">
-            定位精度
-            <el-tooltip :content="`开启深度定位或增加重规划次数可提高准确率；执行会更慢、模型调用更多。重规划次数留空时用 Midscene 默认值（当前模型为 ${REPLAN_LIMIT_DEFAULT} 次），步骤复杂、经常因反复重规划失败时可适当调大（1–${REPLAN_LIMIT_MAX}）`" placement="top">
-              <el-icon class="tip-icon"><QuestionFilled /></el-icon>
-            </el-tooltip>
+        <div class="ec-c1 ec-tuning">
+          <span class="ec-tuning-item">
+            <span class="ec-tuning-text">深度定位</span>
+            <el-switch v-model="deepLocate" aria-label="深度定位" />
           </span>
-          <el-switch v-model="deepLocate" active-text="深度定位" />
-          <span class="ec-tuning-limit">
+          <span class="ec-tuning-item ec-tuning-limit">
             重规划次数
             <el-input-number v-model="replanLimit" :min="1" :max="REPLAN_LIMIT_MAX" :step="1" :precision="0" controls-position="right" :placeholder="`默认 ${REPLAN_LIMIT_DEFAULT}`" />
           </span>
         </div>
       </div>
-      </section>
-      <!-- 分区四：参数 -->
-      <section class="ec-section">
+      <!-- 参数：未解析占位符的提示始终显示，不受折叠影响 -->
       <transition name="fade">
         <el-alert
           v-if="unresolved.length"
@@ -120,13 +130,18 @@
           :title="`未解析占位符：${unresolved.join(', ')}（执行时将原样输出）`"
         />
       </transition>
-      <div v-if="rows.length" class="ec-params">
+      <div class="ec-row ec-row-params">
+      <span class="ec-label">
+        参数
+        <el-tooltip content="脚本里的占位符及其取值来源；本次取值留空 = 不覆盖，沿用环境取值" placement="top">
+          <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+        </el-tooltip>
+      </span>
+      <div class="ec-params">
+      <div v-if="rows.length">
         <!-- 三列等宽：都只给最小宽度，剩余宽度由表格平均分配 -->
         <el-table :data="rows" size="small">
           <el-table-column label="参数" prop="name" min-width="120">
-            <template #header>
-              <span class="ec-th">参数<el-tooltip content="留空 = 不覆盖，沿用环境取值" placement="top"><el-icon class="tip-icon"><QuestionFilled /></el-icon></el-tooltip></span>
-            </template>
             <template #default="{ row }"><code>{{ '${' + row.name + '}' }}</code></template>
           </el-table-column>
           <el-table-column label="来源" min-width="120">
@@ -140,6 +155,10 @@
         </el-table>
       </div>
       <div v-else class="ec-muted ec-noparams">脚本中没有任何占位符</div>
+      </div>
+      </div>
+      </div>
+      </el-collapse-transition>
       </section>
     </div>
     <template #footer>
@@ -175,7 +194,7 @@ export interface ExecuteConfirmPayload {
   rememberMode?: boolean
   /** 空串 = 不登录；其余 = 账户 id（在弹窗里新建的账户保存后是它的 id） */
   loginMethodId?: string
-  /** Midscene 深度定位：开启时为 true，关闭时不带该字段 */
+  /** Midscene 深度定位：开启时为 true，关闭时不带该字段（默认开启） */
   deepLocate?: true
   /** Midscene 每步重规划次数上限（1–50）；留空时不带该字段 */
   replanningCycleLimit?: number
@@ -239,9 +258,11 @@ const showLogin = computed(() => Array.isArray(props.loginMethods))
 const newAccount = ref<NewAccountFormData>(emptyNewAccountForm())
 const creatingAccount = ref(false)
 
-// ── Midscene 调优（深度定位 / 重规划次数）：每次打开都回到默认（关闭 / 留空） ──
-const deepLocate = ref(false)
+// ── Midscene 调优（深度定位 / 重规划次数）：每次打开都回到默认（深度定位开启 / 重规划次数留空） ──
+const deepLocate = ref(true)
 const replanLimit = ref<number | null>(null)
+// 「高级」分区（定位精度、参数）默认折叠，每次打开都收起
+const advancedOpen = ref(false)
 
 const loginOptionLabel = (m: LoginMethod) =>
   `${m.type === 'cas' ? 'CAS' : m.type === 'local' ? '本地' : '免登录'} · ${m.username || m.name}`
@@ -300,8 +321,9 @@ const onOpen = () => {
   // "不登录"用哨兵值：空字符串会被下拉当成未选择而显示占位文字
   loginSelected.value = props.caseLoginMethodId || props.environmentDefaultLoginId || NO_LOGIN_ACCOUNT
   newAccount.value = emptyNewAccountForm()
-  deepLocate.value = false
+  deepLocate.value = true
   replanLimit.value = null
+  advancedOpen.value = false
   // 执行方式默认用用例自己保存的（不可用时回退），浏览器默认跟全局配置；每次打开都不勾"设为默认"
   const run = resolveRunOptions(props.executionMode, props.headless === false ? 'headful' : 'headless', availability.value)
   modeSelected.value = run.executionMode
@@ -375,37 +397,51 @@ const confirm = async () => {
   border-top: 1px solid var(--color-border-extra-light);
 }
 .ec-section > .ec-row:last-child { margin-bottom: 0; }
+.ec-advanced > .ec-row:last-child { margin-bottom: 0; }
+// 每行是同一套网格：字段名列（80px + 10px 间距）+ 三等分的内容列；不带列间距，参数表的三列才能与上面各行的三列完全重合
 .ec-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 90px repeat(3, minmax(0, 1fr));
   align-items: center;
-  gap: 10px;
   margin-bottom: 12px;
   font-size: 13px;
 }
 // 字段名：加大加粗、字号统一，小于弹窗标题
-.ec-label { width: 80px; flex: none; font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
-// 第二列（主选项）：固定宽度，各行左边缘对齐，并给第三列留出统一起点
-// 第二列（主选项）：宽度取整行的三分之二（扣掉字段名和间距），第三列因此与下方参数表的第三列左对齐
-.ec-main { width: calc(200% / 3 - 100px); flex: none; min-width: 0; }
-.ec-main.el-radio-group { flex-wrap: nowrap; }
-.ec-login { width: calc(200% / 3 - 100px); flex: none; }
-// 第三列：自成一块，放不下时在这一列内换行（换行后仍与这一列的字段名左对齐）
+.ec-label { grid-column: 1; min-width: 0; padding-right: 10px; box-sizing: border-box; font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
+// 内容列：第一、二、三列；跨满三列
+.ec-c1 { grid-column: 2; min-width: 0; }
+.ec-c2 { grid-column: 3; min-width: 0; }
+.ec-c3 { grid-column: 4; min-width: 0; }
+.ec-full, .ec-main { grid-column: 2 / -1; min-width: 0; }
+.ec-main.el-radio-group {
+  display: flex;
+  flex-wrap: nowrap;
+  &:deep(.el-radio-button) { flex: 1; }
+  &:deep(.el-radio-button__inner) { width: 100%; }
+}
+.ec-login { grid-column: 2 / -1; width: 100%; min-width: 0; }
+// 定位精度展开后的内容：两个控件分别落在第一列和第三列
+.ec-tuning { display: contents; }
+.ec-tuning-item { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-primary); white-space: nowrap; }
+.ec-tuning-text { color: var(--color-text-regular); }
+.ec-tuning-limit { grid-column: 4; }
+.ec-tuning-limit .el-input-number { width: 120px; }
+// 行内的第二项（执行环境、浏览器）
 .ec-side {
-  flex: 1;
-  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 8px;
+  gap: 8px;
+  min-width: 0;
 }
+.ec-browser { flex: none; flex-wrap: nowrap; }
 .ec-login-tag { margin-left: 8px; }
-.ec-new-account { align-items: flex-start; margin-bottom: 4px; }
-.ec-new-account-form { flex: 1; min-width: 0; margin-bottom: 8px; }
+.ec-new-account { align-items: start; margin-bottom: 4px; }
+.ec-new-account-form { grid-column: 2 / -1; min-width: 0; margin-bottom: 8px; }
 .ec-remember-mode {
-  flex-wrap: wrap;
-  .ec-muted { flex-basis: 100%; padding-left: 24px; }
+  .ec-muted { grid-column: 2 / -1; }
 }
-// 第三列的字段名：固定宽度且不折行，各行左边缘对齐
+// 行内第二项的字段名：固定宽度且不折行
 .ec-inline-label {
   display: inline-flex;
   align-items: center;
@@ -417,14 +453,34 @@ const confirm = async () => {
   font-weight: 600;
   color: var(--color-text-primary);
 }
-.ec-row-case, .ec-row-run { flex-wrap: wrap; }
-.ec-case-name {
-  display: inline-block;
-  font-size: 13px;
-  font-weight: 400;
+// 「浏览器」后面紧跟单选按钮，字段名按内容宽度显示
+.ec-c3 .ec-inline-label { width: auto; }
+// 可折叠分区的标题：字段名的位置，整行可点，最右是展开 / 收起箭头
+.ec-fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  &:focus { outline: none; }
+  &:hover .ec-fold-title { color: var(--color-primary); }
 }
-.ec-tuning-limit { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-primary); }
-.ec-tuning-limit .el-input-number { width: 104px; }
+.ec-fold-title { display: inline-flex; align-items: center; gap: 2px; transition: color var(--transition-fast, 0.15s ease); }
+.ec-fold-icon {
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  transition: transform var(--transition-base, 0.25s ease);
+  &.is-open { transform: rotate(180deg); }
+}
+// 参数表从第一列内容的位置开始，占满三列
+.ec-params { grid-column: 2 / -1; min-width: 0; }
+.ec-row-params { align-items: start; }
 // 字段名旁的问号：弱化显示，悬停加深
 .tip-icon {
   font-size: 14px;
@@ -436,7 +492,6 @@ const confirm = async () => {
 .ec-reason { margin-top: -6px; }
 .ec-muted { color: var(--color-text-secondary); font-size: 12px; }
 .ec-alert { margin-bottom: 12px; }
-.ec-th { display: inline-flex; align-items: center; gap: 2px; }
 .ec-noparams { margin-top: 8px; }
 code {
   background: var(--color-bg-page);

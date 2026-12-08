@@ -28,7 +28,7 @@ const api = async (method, p, body) => {
 const shot = async (page, name) => { await page.waitForTimeout(600); await page.screenshot({ path: path.join(OUT, name + '.png') }) }
 const confirmDialog = (page) => page.locator('.el-dialog:visible').filter({ hasText: '执行确认' })
 const rowOf = (page, name) => page.locator('.el-table__row').filter({ hasText: name })
-const modeGroup = (page) => confirmDialog(page).locator('.el-radio-group').nth(0)
+const modeGroup = (page) => confirmDialog(page).locator('.ec-main.el-radio-group').first()
 const activeRadio = async (group) => (await group.locator('.el-radio-button.is-active').innerText()).trim()
 const messages = async (page) => (await page.locator('.el-message').allInnerTexts())
 
@@ -103,6 +103,12 @@ const cleanupLeftovers = async () => {
     check('1.2 执行与查看缓存都是 primary 链接按钮（可点击外观）', (await execBtn.getAttribute('class')).includes('el-button--primary') && (await cacheBtn.getAttribute('class')).includes('el-button--primary'))
     await execBtn.click()
     await confirmDialog(page).waitFor()
+    const dlg = () => confirmDialog(page)
+    const folded = !(await dlg().locator('.ec-row-run').isVisible()) && !(await dlg().locator('.ec-params').isVisible())
+    check('1.2b 「高级」（定位精度、参数）默认折叠', folded)
+    const folds = () => dlg().locator('.ec-fold')
+    check('1.2c 折叠标题为「高级」，只有一个折叠入口', (await folds().count()) === 1 && (await folds().innerText()).includes('高级'))
+    await folds().click()
     await page.locator('.ec-params').waitFor({ timeout: 8000 }).catch(() => {})
     const dlgText = (await confirmDialog(page).innerText()).replace(/\s+/g, ' ')
     check('1.3 弹窗包含 用例 / 执行环境 / 登录账户 / 参数 / 执行方式 / 浏览器', ['用例', '执行环境', '登录账户', '参数', '执行方式', '浏览器'].every(k => dlgText.includes(k)), dlgText.slice(0, 260))
@@ -111,8 +117,8 @@ const cleanupLeftovers = async () => {
     check('1.5 浏览器两项：有头 / 无头', /有头/.test(dlgText) && /无头/.test(dlgText))
     const caseRow = confirmDialog(page).locator('.ec-row-case')
     const runRow = confirmDialog(page).locator('.ec-row-run')
-    check('1.3c 用例与执行环境在同一行', (await caseRow.innerText()).includes(TAG + 'free') && (await caseRow.innerText()).includes('sit'))
-    check('1.5c 浏览器与定位精度在同一行：深度定位开关 + 重规划次数输入；默认关闭 / 留空', (await runRow.innerText()).includes('有头') && (await runRow.innerText()).includes('深度定位') && (await runRow.innerText()).includes('重规划次数') && !(await runRow.locator('.el-switch').evaluate(e => e.classList.contains('is-checked'))) && (await runRow.locator('.el-input-number input').inputValue()) === '', (await runRow.innerText()).replace(/\s+/g, ' '))
+    check('1.3c 用例、执行环境与浏览器在同一行', (await caseRow.innerText()).includes(TAG + 'free') && (await caseRow.innerText()).includes('sit') && (await caseRow.innerText()).includes('有头'))
+    check('1.5c 定位精度展开后：深度定位开关（默认开启）+ 重规划次数输入（默认留空），与浏览器不在同一行', (await runRow.innerText()).includes('深度定位') && (await runRow.innerText()).includes('重规划次数') && !(await runRow.innerText()).includes('有头') && (await runRow.locator('.el-switch').evaluate(e => e.classList.contains('is-checked'))) && (await runRow.locator('.el-input-number input').inputValue()) === '', (await runRow.innerText()).replace(/\s+/g, ' '))
     const tipCount = await confirmDialog(page).locator('.tip-icon').count()
     const hintsGone = !['环境在用例详情页', '留空 = 不覆盖', '会弹出浏览器窗口', '可提高准确率'].some(t => dlgText.includes(t))
     check(`1.5d 说明文字收进字段名旁的问号（${tipCount} 个），不再占用行`, tipCount >= 3 && hintsGone, 'tips=' + tipCount)
@@ -134,8 +140,7 @@ const cleanupLeftovers = async () => {
     await page.locator('.ec-remember-mode').waitFor()
     check('1.10 改了执行方式后出现"设为该用例的默认执行方式"且默认不勾', !(await page.locator('.ec-remember-mode .el-checkbox').evaluate(e => e.classList.contains('is-checked'))))
     await confirmDialog(page).locator('.el-radio-button').filter({ hasText: '有头' }).click()
-    // 开启 Midscene 深度定位、重规划次数填 3
-    await confirmDialog(page).locator('.ec-row-run .el-switch').click()
+    // 深度定位默认开启（不再点开关）；重规划次数填 3
     await confirmDialog(page).locator('.ec-row-run .el-input-number input').fill('3')
     await shot(page, '02-list-confirm-yaml-headful')
     await confirmDialog(page).getByRole('button', { name: '确认执行' }).click()
@@ -204,6 +209,8 @@ const cleanupLeftovers = async () => {
     await confirmDialog(page).waitFor()
     await page.waitForTimeout(600)
     check('3.4 详情页弹窗：默认选中用例的执行方式（YAML）', (await activeRadio(modeGroup(page))) === 'YAML 脚本执行', await activeRadio(modeGroup(page)))
+    // 「高级」默认折叠：展开后再核对参数
+    await confirmDialog(page).locator('.ec-fold').click()
     const dText = (await confirmDialog(page).innerText()).replace(/\s+/g, ' ')
     check('3.5 详情页弹窗内容与列表页一致（环境 / 登录账户 / 执行方式 / 浏览器 / 参数）', ['执行环境', '登录账户', '执行方式', '浏览器', '参数'].every(k => dText.includes(k)))
     // 录制脚本头部注释里的示例写法 ${name} 不是用例参数：弹窗不应把它列为未解析占位符
@@ -214,7 +221,7 @@ const cleanupLeftovers = async () => {
     await page.waitForTimeout(1200)
     const b2 = execBodies[CASE_FREE]
     check('3.6 执行请求按弹窗选择：executionMode=NLP（未勾设为默认）', b2 && b2.executionMode === 'NLP', JSON.stringify({ executionMode: b2 && b2.executionMode, headless: b2 && b2.headless }))
-    check('3.6b 重新打开弹窗后调优项回到默认：请求不带深度定位 / 重规划次数', b2 && b2.deepLocate === undefined && b2.replanningCycleLimit === undefined, JSON.stringify({ deepLocate: b2 && b2.deepLocate, replan: b2 && b2.replanningCycleLimit }))
+    check('3.6b 重新打开弹窗后调优项回到默认：深度定位开启、重规划次数不传', b2 && b2.deepLocate === true && b2.replanningCycleLimit === undefined, JSON.stringify({ deepLocate: b2 && b2.deepLocate, replan: b2 && b2.replanningCycleLimit }))
     c = (await api('GET', '/cases/' + CASE_FREE)).json
     check('3.7 未勾设为默认 → 用例 executionMode 仍为 YAML', c.executionMode === 'YAML', 'mode=' + c.executionMode)
 
