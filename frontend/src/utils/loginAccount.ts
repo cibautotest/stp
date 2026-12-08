@@ -76,13 +76,9 @@ export interface LoginDecisionInput {
   caseLoginMethodId: string | null | undefined
   /** 所选环境的默认账户 */
   environmentDefaultLoginId: string | null | undefined
-  /** 用户是否勾了"后续都用这个账户" */
-  remember: boolean
 }
 
 export interface LoginDecision {
-  /** 传给执行接口的临时账户：null = 不覆盖；空串 = 本次不登录；其余 = 账户 id */
-  override: string | null
   /** 要写回用例的绑定：null = 不改；空串 = 解绑；其余 = 账户 id */
   persist: string | null
   /** 没法按用户意图做到时给用户看的原因 */
@@ -90,25 +86,19 @@ export interface LoginDecision {
 }
 
 /**
- * 确认执行弹窗里的账户选择怎么落地：
- * 生效账户 = 用例直绑 > 环境默认。没改账户就不覆盖；改了只影响本次执行；
- * 勾了"后续都用这个账户"才写回用例绑定，之后点"执行"直接按它跑。
+ * 确认执行弹窗里的账户选择直接写回用例绑定（没有"后续都用这个账户"开关，用户随时可以再改）。
+ * 生效账户 = 用例直绑 > 环境默认；弹窗里选的与当前生效账户不同才写回（没改就不动，包括仍在用环境默认账户的情况）。
  */
 export function loginDecision(input: LoginDecisionInput): LoginDecision {
   const selected = input.selected
-  const direct = input.caseLoginMethodId || ''
-  const effective = direct || input.environmentDefaultLoginId || ''
-  const unchanged = selected === effective
-  if (!input.remember) {
-    return { override: unchanged ? null : selected, persist: null, warning: null }
-  }
-  // 记住"不登录"：解绑后会回落到环境默认账户，做不到时如实说明
+  const effective = input.caseLoginMethodId || input.environmentDefaultLoginId || ''
+  if (selected === effective) return { persist: null, warning: null }
+  // 选"不登录"：解绑后会回落到环境默认账户，做不到时如实说明
   if (!selected && input.environmentDefaultLoginId) {
     return {
-      override: selected,
       persist: null,
-      warning: '该环境配置了环境默认账户，解绑后仍会使用它；要固定为不登录，请先在项目设置里清除该环境的环境默认账户',
+      warning: '该环境配置了环境默认账户，不登录无法生效；要固定为不登录，请先在项目设置里清除该环境的环境默认账户',
     }
   }
-  return { override: unchanged ? null : selected, persist: direct === selected ? null : selected, warning: null }
+  return { persist: selected, warning: null }
 }

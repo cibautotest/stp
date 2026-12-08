@@ -313,9 +313,47 @@ class NlpOptimizeServiceTest {
         }
 
         @Test
+        @DisplayName("模型给出的 uploadFile 步骤写法不标准 → 改写为「上传文件 <路径> 到<控件>」，操作类型保留 uploadFile")
+        void uploadStepNormalized() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(
+                    step(1, "uploadFile", "选择文件 C:/test/demo.pdf 并点击上传按钮")));
+            NlpOptimizeResult.Step s = service.optimize("选择文件 C:/test/demo.pdf 并点击上传按钮", "p1", null, "rewrite").getSteps().get(0);
+            assertThat(s.getInstruction()).isEqualTo("上传文件 C:/test/demo.pdf 到上传按钮");
+            assertThat(s.getOperationMethod()).isEqualTo("uploadFile");
+            assertThat(s.getStatus()).isEqualTo("optimized");
+        }
+
+        @Test
+        @DisplayName("模型把上传写成通用操作（aiAct）时同样改成标准写法")
+        void uploadAiActNormalized() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(
+                    step(1, "aiAct", "把 C:/files/合同.pdf 上传到附件区")));
+            NlpOptimizeResult.Step s = service.optimize("把 C:/files/合同.pdf 上传到附件区", "p1", null, "rewrite").getSteps().get(0);
+            assertThat(s.getInstruction()).isEqualTo("上传文件 C:/files/合同.pdf 到附件区");
+            assertThat(s.getOperationMethod()).isEqualTo("uploadFile");
+        }
+
+        @Test
+        @DisplayName("模型标了 uploadFile 但指令里找不到文件路径 → 回退原文并提示")
+        void uploadWithoutPathFallsBack() {
+            when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(step(1, "uploadFile", "上传刚才的文件")));
+            NlpOptimizeResult.Step s = service.optimize("上传刚才的文件", "p1", null, "rewrite").getSteps().get(0);
+            assertThat(s.getInstruction()).isEqualTo("上传刚才的文件");
+            assertThat(s.getStatus()).isEqualTo("manual_review");
+            assertThat(s.getIssues()).anyMatch(x -> x.contains("上传"));
+        }
+
+        @Test
+        @DisplayName("Prompt 说明：上传步骤的标准写法")
+        void promptTeachesUpload() {
+            assertThat(NlpOptimizeService.SYSTEM_PROMPT)
+                    .contains("上传文件 <完整路径> 到<上传控件描述>")
+                    .contains("uploadFile");
+        }
+
+        @Test
         @DisplayName("指令中的换行被压成空格，保证一步一行")
-        void newlinesCollapsed() {
-            // 模型输出的是合法 JSON：指令内的换行以转义 \n 出现
+        void newlinesCollapsed() {            // 模型输出的是合法 JSON：指令内的换行以转义 \n 出现
             when(aiClient.complete(anyString(), anyString(), anyInt())).thenReturn(ai(
                     step(1, "aiInput", "第一行\\n第二行")));
             NlpOptimizeResult r = service.optimize("输入多行内容", "p1", null, "rewrite");

@@ -10,6 +10,8 @@ import {
   placeholderStatusOf,
   placeholderReasonOf,
   resolvePreview,
+  stripLineComments,
+  replaceLiteralWithPlaceholder,
   resolvePreviewText,
   isTestUrlAcceptable,
   buildParamOverrides,
@@ -202,5 +204,25 @@ describe('其他工具', () => {
     expect(environmentTree({ id: 'e', projectId: 'p', name: 'SIT', variables: '{"a":1}' })).toEqual({ a: 1 })
     expect(environmentTree({ id: 'e', projectId: 'p', name: 'SIT', variables: 'bad json' })).toEqual({})
     expect(environmentTree(null)).toEqual({})
+  })
+
+  it('stripLineComments：录制脚本整行注释里的示例占位符（如头部说明里的 ${name}）不算引用，代码里的仍算', () => {
+    const script = [
+      '//       脚本中的 ${name} 为用例参数占位符',
+      '  // 缩进的整行注释 ${commented}',
+      'await stp.goto(page, "https://x.com/${id}");',
+    ].join('\n')
+    expect(placeholderNames(stripLineComments(script))).toEqual(['id'])
+    expect(stripLineComments('')).toBe('')
+    expect(stripLineComments(null)).toBe('')
+  })
+
+  it('replaceLiteralWithPlaceholder：把取值改成 ${变量}，只替换完整出现的片段（字母数字边界），已是占位符的地方不动', () => {
+    expect(replaceLiteralWithPlaceholder('输入手机号13800138000后点击查询', '13800138000', 'mobile'))
+      .toBe('输入手机号${mobile}后点击查询')
+    expect(replaceLiteralWithPlaceholder('金额为abc元，编号abc123', 'abc', 'code')).toBe('金额为${code}元，编号abc123')
+    expect(replaceLiteralWithPlaceholder('打开 ${mobile} 页面', 'mobile', 'mobile')).toBe('打开 ${mobile} 页面')
+    expect(replaceLiteralWithPlaceholder('a.b.b', '.', 'x')).toBe('a${x}b${x}b')
+    expect(replaceLiteralWithPlaceholder('无匹配', 'zzz', 'x')).toBe('无匹配')
   })
 })

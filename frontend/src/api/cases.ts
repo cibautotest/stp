@@ -75,6 +75,10 @@ export interface ExecuteOptions {
   params?: Record<string, string>
   /** 本次执行临时使用的登录账户：不传 / null = 不覆盖（按用例绑定或环境默认）；空串 = 本次不登录；其余 = 账户 id */
   loginMethodId?: string | null
+  /** Midscene 深度定位（true = 开启；不带 = 关闭） */
+  deepLocate?: boolean
+  /** Midscene 每步重规划次数上限（1–50）；不带 = 默认 */
+  replanningCycleLimit?: number
 }
 export const executeCase = (id: string, customYaml?: string, headless?: boolean, executionMode: ExecutionMode = 'NLP', options?: ExecuteOptions) => {
   return request.post<{ caseId: string; executionId: string }>(`/platform/execute/cases/${encodeURIComponent(id)}`, {
@@ -84,7 +88,9 @@ export const executeCase = (id: string, customYaml?: string, headless?: boolean,
     environmentId: options?.environmentId || undefined,
     params: options?.params && Object.keys(options.params).length ? options.params : undefined,
     // 空串有含义（本次不登录），不能用 || undefined 吞掉
-    loginMethodId: options?.loginMethodId ?? undefined
+    loginMethodId: options?.loginMethodId ?? undefined,
+    deepLocate: options?.deepLocate === true ? true : undefined,
+    replanningCycleLimit: typeof options?.replanningCycleLimit === 'number' ? options.replanningCycleLimit : undefined
   })
 }
 

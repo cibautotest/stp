@@ -21,6 +21,31 @@ export interface TestCaseInput {
   params?: Record<string, string>;
   /** 缓存分片标识（含占位符的用例按环境分片：env_{环境ID} / base）。缺省 → 沿用 caseId 单一缓存 */
   cacheKey?: string;
+  /** Midscene 深度定位（定位更准、更慢）；缺省关闭 */
+  deepLocate?: boolean | null;
+  /** Midscene 每步重规划次数上限；缺省按 Midscene 默认 */
+  replanningCycleLimit?: number | null;
+}
+
+/** Midscene 调优项（agent 初始化配置） */
+export interface AgentTuning {
+  deepLocate?: boolean;
+  replanningCycleLimit?: number;
+}
+
+/**
+ * 合并 Midscene 调优项：请求里显式传的值优先于 YAML agent: 段；两处都没有的项不出现在结果里（交给 Midscene 默认值）。
+ */
+export function mergeAgentTuning(
+  request: { deepLocate?: boolean | null; replanningCycleLimit?: number | null } | undefined,
+  yamlAgent: { deepLocate?: boolean | null; replanningCycleLimit?: number | null } | undefined,
+): AgentTuning {
+  const out: AgentTuning = {};
+  const deepLocate = request?.deepLocate ?? yamlAgent?.deepLocate ?? null;
+  if (deepLocate !== null) out.deepLocate = deepLocate;
+  const limit = request?.replanningCycleLimit ?? yamlAgent?.replanningCycleLimit ?? null;
+  if (limit !== null && limit !== undefined) out.replanningCycleLimit = limit;
+  return out;
 }
 
 // 登录方式负载（type != none 时执行登录阶段，独立缓存 ID：login_{id}）
@@ -54,6 +79,7 @@ export interface YamlAgentConfig {
   autoPrintReportMsg?: boolean;
   reportFileName?: string;
   replanningCycleLimit?: number;
+  deepLocate?: boolean;
   aiActContext?: string;
   cache?: {
     strategy: string;

@@ -45,6 +45,8 @@ export const executeSyncSchema = z.object({
   targetUrl: z.string().nullish(),
   params: z.record(z.string()).nullish(),
   cacheKey: z.string().nullish(),
+  deepLocate: z.boolean().nullish(),
+  replanningCycleLimit: z.number().int().min(1).max(50).nullish(),
 });
 
 export const executeAsyncSchema = executeSyncSchema.omit({ yamlScript: true }).extend({

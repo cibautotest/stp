@@ -3,6 +3,8 @@ package com.smarttesting.platform.model;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import javax.validation.constraints.Max;
+import javax.validation.constraints.Min;
 import javax.validation.constraints.Pattern;
 import javax.validation.constraints.Size;
 import java.util.Map;
@@ -17,6 +19,14 @@ public class ExecuteCaseRequest {
 
     @Schema(description = "Whether to run browser in headless mode", example = "true")
     private Boolean headless;
+
+    @Schema(description = "Midscene deep locate for each step (more accurate element location, slower)", example = "false")
+    private Boolean deepLocate;
+
+    @Min(value = 1, message = "replanningCycleLimit must be at least 1")
+    @Max(value = 50, message = "replanningCycleLimit must be at most 50")
+    @Schema(description = "Midscene replanning cycle limit per step; absent = Midscene default", minimum = "1", maximum = "50", example = "3")
+    private Integer replanningCycleLimit;
 
     @Pattern(regexp = "NLP|YAML|CODE|nlp|yaml|code", message = "executionMode must be NLP, YAML or CODE")
     @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML", "CODE"}, example = "YAML")

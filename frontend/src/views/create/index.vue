@@ -4,13 +4,13 @@
       <h3 class="panel-title">创建测试用例</h3>
 
       <el-row :gutter="16">
-        <el-col :span="12">
+        <el-col :span="8">
           <div class="form-item">
             <label class="form-label">用例名称 <span class="required">*</span></label>
             <el-input v-model="caseName" placeholder="例如：登录后查询订单" clearable maxlength="100" />
           </div>
         </el-col>
-        <el-col :span="12">
+        <el-col :span="8">
           <div class="form-item">
             <label class="form-label">所属目录 <span class="required">*</span></label>
             <el-select v-model="directoryId" placeholder="请选择目录" :disabled="!currentProjectId" class="full-width">
@@ -23,6 +23,18 @@
             </el-select>
           </div>
         </el-col>
+        <el-col :span="8">
+          <!-- 执行环境：与用例名称、目录同行；脚本中的占位符从所选环境取值 -->
+          <div class="form-item">
+            <label class="form-label">
+              执行环境
+              <el-tooltip content="脚本中的 ${xxx} 从所选环境取值；可在下拉末尾“环境配置”里新建" placement="top">
+                <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+              </el-tooltip>
+            </label>
+            <EnvironmentSelect v-model="caseEnvId" :project-id="currentProjectId" placeholder="不使用环境" />
+          </div>
+        </el-col>
       </el-row>
 
       <div class="form-item">
@@ -30,12 +42,7 @@
         <el-input v-model="caseDescription" type="textarea" :rows="2" placeholder="描述此用例的业务含义，如：验证登录后可以查询订单" clearable />
       </div>
 
-      <!-- 执行环境 + 登录账户：账户默认取所选环境的默认账户，可随时切换；用例记住这里最终选择的账户 -->
-      <div class="form-item">
-        <label class="form-label">执行环境</label>
-        <EnvironmentSelect v-model="caseEnvId" :project-id="currentProjectId" placeholder="不使用环境" />
-        <span class="field-tip">脚本中的 ${xxx} 从所选环境取值；可在下拉末尾"环境配置"里新建</span>
-      </div>
+      <!-- 登录账户：账户默认取所选环境的默认账户，可随时切换；用例记住这里最终选择的账户 -->
 
       <div class="form-item">
         <label class="form-label">登录账户</label>
@@ -55,56 +62,24 @@
         </span>
 
         <el-collapse-transition>
-        <div v-if="isNewLoginAccount(selectedLoginMethodId)" class="login-form login-new-form">
-          <div class="login-field-row">
-            <span class="login-field-label">登录类型</span>
-            <el-radio-group v-model="newLogin.type" class="login-field-input">
-              <el-radio label="cas">CAS 登录</el-radio>
-              <el-radio label="local">本地登录</el-radio>
-            </el-radio-group>
-          </div>
-          <div class="login-field-row">
-            <span class="login-field-label">登录网址</span>
-            <PlaceholderInput v-model="newLogin.loginUrl" placeholder="例如：https://sso.example.com/login" class="login-field-input" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
-          </div>
-          <div class="login-field-row">
-            <span class="login-field-label">账号</span>
-            <PlaceholderInput v-model="newLogin.username" placeholder="登录账号（可用 ${name} 引用参数）" class="login-field-input" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
-          </div>
-          <div class="login-field-row">
-            <span class="login-field-label">密码</span>
-            <PlaceholderInput v-model="newLogin.password" placeholder="登录密码" show-password class="login-field-input" :resolution="resolution" :environment-name="environmentName" />
-          </div>
-          <div v-for="(step, si) in newLogin.extraSteps" :key="si" class="login-form login-extra-step">
-            <div class="login-field-row">
-              <span class="login-field-label">动态值类型</span>
-              <el-select v-model="step.valueType" placeholder="请选择动态值" class="login-field-input">
-                <el-option v-for="opt in dynamicValueOptions" :key="opt" :label="opt" :value="opt" />
-              </el-select>
-            </div>
-            <div v-if="step.valueType === '自定义'" class="login-field-row">
-              <span class="login-field-label">自定义名称</span>
-              <el-input v-model="step.customName" placeholder="请输入动态值名称" class="login-field-input" />
-            </div>
-            <div class="login-field-row">
-              <span class="login-field-label">补充步骤</span>
-              <el-input v-model="step.desc" placeholder="该动态值的处理步骤，如：识别图形验证码并填入" class="login-field-input" />
-              <el-button type="danger" link @click="newLogin.extraSteps.splice(si, 1)">删除</el-button>
-            </div>
-          </div>
-          <el-button type="primary" link @click="newLogin.extraSteps.push({ valueType: '', customName: '', desc: '' })">
-            <el-icon><Plus /></el-icon>新增补充步骤
-          </el-button>
-          <div class="login-new-actions">
-            <el-button type="primary" :loading="savingLogin" @click="saveNewLoginMethod">确认保存</el-button>
-            <span class="field-tip">保存后自动选中（角色名默认为账号）</span>
-          </div>
-        </div>
+        <!-- 新建登录账号：选了执行环境时登录网址默认取环境地址；保存后环境还没有默认账户的话把它设为默认 -->
+        <NewAccountForm
+          v-if="isNewLoginAccount(selectedLoginMethodId)"
+          v-model="newLogin"
+          class="login-new-form"
+          show-save
+          :saving="savingLogin"
+          :default-login-url="currentEnv?.baseUrl"
+          :variables="variables"
+          :resolution="resolution"
+          :environment-name="environmentName"
+          @save="saveNewLoginMethod"
+        />
         </el-collapse-transition>
       </div>
 
       <el-collapse-transition>
-      <div v-if="needsTargetUrl(selectedLoginMethodId)" class="form-item collapse-item">
+      <div v-if="showEntryUrl(selectedLoginMethodId, caseEnvId)" class="form-item collapse-item">
         <label class="form-label">目标网址 <span class="required">*</span></label>
         <PlaceholderInput v-model="noneUrl" placeholder="例如：https://www.example.com（可用 ${baseUrl} 引用环境地址）" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
       </div>
@@ -141,7 +116,7 @@
           <el-button link size="small" @click="undoOptimize">撤销优化</el-button>
         </div>
         <StepBubbles v-model="steps" :picker="pick.picker" />
-        <OptimizeNotes :result="optimizeMeta" :steps="steps" :guessed="pick.guessedNames.value" />
+        <OptimizeNotes ref="optimizeNotesRef" :result="optimizeMeta" :steps="steps" :guessed="pick.guessedNames.value" @add-parameter="addNewParameter" />
       </div>
       </el-collapse-transition>
 
@@ -175,7 +150,7 @@
     <!-- 替换预览：按当前环境解析结果展示占位符替换后的内容 -->
     <el-dialog v-model="previewVisible" title="替换预览" width="720px" append-to-body>
       <div class="preview-dialog">
-        <ResolvedPreview v-if="needsTargetUrl(selectedLoginMethodId)" :text="noneUrl" :resolution="resolution" title="目标网址" />
+        <ResolvedPreview v-if="showEntryUrl(selectedLoginMethodId, caseEnvId)" :text="noneUrl" :resolution="resolution" title="目标网址" />
         <ResolvedPreview :text="nlpInstruction" :resolution="resolution" title="测试指令（NLP）" />
         <el-empty v-if="!previewHasPlaceholder" description="当前内容没有占位符（如 ${name}），无需替换" :image-size="60" />
       </div>
@@ -186,26 +161,30 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MagicStick, Plus, Loading } from '@element-plus/icons-vue'
-import { PlaceholderInput, ResolvedPreview, StepBubbles, OptimizeNotes } from '@/components/common'
+import { MagicStick, Plus, Loading, QuestionFilled } from '@element-plus/icons-vue'
+import { PlaceholderInput, ResolvedPreview, StepBubbles, OptimizeNotes, NewAccountForm } from '@/components/common'
 import { PlaceholderEditor } from '@/components/code'
 import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
 import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
-import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable } from '@/utils/placeholder'
+import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable, replaceLiteralWithPlaceholder } from '@/utils/placeholder'
 import { useProjectStore, useCaseStore } from '@/stores'
 import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
+import { updateEnvironment, addEnvironmentVariable } from '@/api'
+import type { Environment } from '@/types'
 import {
   createCaseDirectory, getCaseDirectories, getLoginMethods, createLoginMethod,
   type CaseDirectory, type LoginMethod, type LoginMethodType,
 } from '@/api/cases'
-import { optimizeNlp, reportOptimizeAdoption, type NlpOptimizeMode, type NlpOptimizeResult } from '@/api/nlp'
+import { optimizeNlp, reportOptimizeAdoption, type NlpOptimizeMode, type NlpOptimizeNewParameter, type NlpOptimizeResult } from '@/api/nlp'
 import { resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
 import { saveCaseSteps } from '@/utils/caseStepsStorage'
 import {
   NO_LOGIN_ACCOUNT, NEW_LOGIN_ACCOUNT,
-  isNoLoginAccount, isNewLoginAccount, needsTargetUrl,
+  isNoLoginAccount, isNewLoginAccount,
 } from '@/utils/loginAccount'
+import { showEntryUrl } from '@/utils/caseEntryUrl'
+import { emptyNewAccountForm, validateNewAccount, toCreatePayload, type NewAccountFormData } from '@/utils/newLoginAccount'
 
 const projectStore = useProjectStore()
 const caseStore = useCaseStore()
@@ -281,54 +260,46 @@ const accountLabelForConfirm = computed(() => {
   return m ? `${typeLabel(m.type)} · ${m.username || m.name}` : '不用登录'
 })
 
-// ── 新建登录账号（并入了登录账户下拉） ──
-interface ExtraStep { valueType: string; customName: string; desc: string }
-const dynamicValueOptions = ['图形验证码', '短信验证码', '滑块验证', '邮件验证码', '自定义']
-const emptyNewLogin = () => ({ type: 'cas' as LoginMethodType, loginUrl: '', username: '', password: '', extraSteps: [] as ExtraStep[] })
-const newLogin = ref(emptyNewLogin())
-
-// 补充步骤（结构化）→ stepsNlp 存储文本（[动态] 前缀，与执行引擎兼容）
-const extraStepsToNlp = (steps: ExtraStep[]): string => {
-  return steps.filter(s => s.desc.trim()).map(s => `[动态] ${s.desc.trim()}`).join('\n')
-}
+// ── 新建登录账号（并入了登录账户下拉；表单为公共组件 NewAccountForm） ──
+const newLogin = ref<NewAccountFormData>(emptyNewAccountForm())
 
 const savingLogin = ref(false)
 
-const validateNewLogin = (): string | null => {
-  const f = newLogin.value
-  if (!f.loginUrl.trim()) return '请输入登录网址'
-  if (!f.username.trim() || !f.password.trim()) return '请输入账号和密码'
-  for (const s of f.extraSteps) {
-    if (!s.valueType) return '请选择补充步骤的动态值类型'
-    if (s.valueType === '自定义' && !s.customName.trim()) return '请输入自定义动态值名称'
-    if (!s.desc.trim()) return '请填写补充步骤内容'
+/**
+ * 已选执行环境且该环境还没有默认账户时，把新建的账户设为它的默认账户
+ * （账户是项目级资产，"写进环境"即环境的默认账户引用；环境已有默认账户时不覆盖，避免影响其它用例）。
+ */
+const attachAccountToEnvironment = async (account: LoginMethod) => {
+  const env = currentEnv.value
+  if (!env || (env.defaultLoginMethodId && loginMethods.value.some(m => m.id === env.defaultLoginMethodId))) return
+  try {
+    await updateEnvironment(env.id, {
+      projectId: env.projectId || currentProjectId.value,
+      name: env.name,
+      baseUrl: env.baseUrl,
+      defaultLoginMethodId: account.id,
+    } as Partial<Environment>)
+    await projectStore.fetchEnvironments(currentProjectId.value)
+    ElMessage.success(`已把该账户设为环境「${env.name}」的默认登录账户`)
+  } catch (e: any) {
+    ElMessage.warning(e?.response?.data?.error || e?.message || '账户已保存，但设为环境默认账户失败')
   }
-  return null
 }
 
 // 确认保存新建登录账号（账号即角色名，点击即落库并自动选中）
 const saveNewLoginMethod = async (): Promise<LoginMethod | null> => {
-  const err = validateNewLogin()
+  const err = validateNewAccount(newLogin.value, currentEnv.value?.baseUrl)
   if (err) { ElMessage.warning(err); return null }
   if (!currentProjectId.value) return null
   savingLogin.value = true
   try {
-    const f = newLogin.value
-    const created = await createLoginMethod({
-      projectId: currentProjectId.value,
-      type: f.type,
-      name: `${f.type}登录-${f.username.trim()}`,
-      roleName: f.username.trim(),
-      loginUrl: f.loginUrl.trim(),
-      username: f.username.trim(),
-      password: f.password,
-      stepsNlp: extraStepsToNlp(f.extraSteps) || undefined,
-    })
+    const created = await createLoginMethod(toCreatePayload(newLogin.value, currentProjectId.value, currentEnv.value?.baseUrl))
     loginMethods.value = await getLoginMethods(currentProjectId.value)
     selectedLoginMethodId.value = created.id
     accountTouched.value = true
-    newLogin.value = emptyNewLogin()
+    newLogin.value = emptyNewAccountForm()
     ElMessage.success('登录账号已保存')
+    await attachAccountToEnvironment(created)
     return created
   } catch (e: any) {
     ElMessage.error(e?.response?.data?.error || e?.message || '保存登录账号失败')
@@ -345,7 +316,7 @@ const saveNewLoginMethod = async (): Promise<LoginMethod | null> => {
 /** 不用登录时的目标网址校验，通过返回 true 并给出提示；返回 '' 表示不用登录 */
 const validateNoneUrl = (): boolean => {
   const url = noneUrl.value.trim()
-  if (!url) { ElMessage.warning('请输入目标网址，或选择登录账户'); return false }
+  if (!url) { ElMessage.warning('请输入目标网址，或选择登录账户 / 执行环境'); return false }
   if (!isTestUrlAcceptable(url)) {
     ElMessage.warning('目标网址需以 http:// 或 https:// 开头，或以占位符开头（如 ${baseUrl}/order）')
     return false
@@ -358,7 +329,7 @@ const resolveAccountId = async (): Promise<string | null> => {
     const created = await saveNewLoginMethod()
     return created ? created.id : null
   }
-  if (isNoLoginAccount(selectedLoginMethodId.value)) return validateNoneUrl() ? '' : null
+  if (isNoLoginAccount(selectedLoginMethodId.value)) return showEntryUrl(selectedLoginMethodId.value, caseEnvId.value) && !validateNoneUrl() ? null : ''
   return selectedLoginMethodId.value
 }
 
@@ -388,7 +359,35 @@ const pick = useParameterCandidates(steps)
 const stepsVisible = ref(false)
 /** 当前这批气泡对应的优化记录：创建成功后上报"已应用"，撤销 / 被新结果替换时上报"放弃"（统计采纳率） */
 let pendingOptimizeId: string | null = null
-const optimizeMeta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'summary'> | null>(null)
+const optimizeMeta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'summary' | 'newParameters'> | null>(null)
+const optimizeNotesRef = ref<InstanceType<typeof OptimizeNotes> | null>(null)
+
+/**
+ * AI 建议的新变量：写入所选执行环境，并把步骤里的该取值改成 ${变量名}。
+ * 只在已选择执行环境时可用（变量必须有地方存放）。
+ */
+const addNewParameter = async (item: NlpOptimizeNewParameter) => {
+  if (!caseEnvId.value) { ElMessage.warning('请先选择执行环境，再加入参数'); optimizeNotesRef.value?.resetParameterAdding(item.text); return }
+  try {
+    await addEnvironmentVariable(caseEnvId.value, item.name, item.text)
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '加入执行环境失败')
+    optimizeNotesRef.value?.resetParameterAdding(item.text)
+    return
+  }
+  try { await projectStore.fetchEnvironments(currentProjectId.value) } catch { /* 环境列表刷新失败不影响已写入的变量 */ }
+  let replaced = 0
+  steps.value = steps.value.map((s) => {
+    const next = replaceLiteralWithPlaceholder(s.instruction, item.text, item.name)
+    if (next === s.instruction) return s
+    replaced++
+    return { ...s, instruction: next }
+  })
+  optimizeNotesRef.value?.markParameterAdded(item.text)
+  ElMessage.success(replaced
+    ? `已把「${item.name}」加入执行环境，并把 ${replaced} 个步骤里的取值改为 \${${item.name}}`
+    : `已把「${item.name}」加入执行环境；步骤里没有找到可替换的取值`)
+}
 const nlpBeforeOptimize = ref('')
 const optimizing = ref(false)
 const optimizingMode = ref<NlpOptimizeMode>('rewrite')
@@ -447,6 +446,7 @@ const runOptimize = async (mode: NlpOptimizeMode): Promise<boolean> => {
       suggestions: result.suggestions || [],
       warnings: result.warnings || [],
       summary: result.summary || '',
+      newParameters: result.newParameters || [],
     }
     stepsVisible.value = true
     return true
@@ -489,8 +489,10 @@ const handleCreate = async () => {
   if (!directoryId.value) { ElMessage.warning('请选择所属目录'); return }
   if (!nlpInstruction.value.trim()) { ElMessage.warning('请输入测试指令（NLP）'); return }
   // 账户 / 目标网址的问题先拦住，不让用户白等一轮 AI 优化
-  if (needsTargetUrl(selectedLoginMethodId.value) && !validateNoneUrl()) return
-  const newLoginError = isNewLoginAccount(selectedLoginMethodId.value) ? validateNewLogin() : null
+  if (showEntryUrl(selectedLoginMethodId.value, caseEnvId.value) && !validateNoneUrl()) return
+  const newLoginError = isNewLoginAccount(selectedLoginMethodId.value)
+    ? validateNewAccount(newLogin.value, currentEnv.value?.baseUrl)
+    : null
   if (newLoginError) { ElMessage.warning(newLoginError); return }
 
   // 气泡里已经是优化服务产出的步骤（可能被用户改过）时不再重复调用；否则先做一次步骤优化（rewrite）
@@ -527,7 +529,8 @@ const confirmCreate = async () => {
       // 优化后的步骤，一步一行；带标记让后端不再二次标准化
       nlp: finalNlp,
       environmentId: caseEnvId.value || undefined,
-      url: loginMethodId ? undefined : noneUrl.value.trim(),
+      // 网址框隐藏（选了账户或执行环境）时不写入用例网址，执行时由登录网址 / 环境地址兜底
+      url: showEntryUrl(selectedLoginMethodId.value, caseEnvId.value) ? noneUrl.value.trim() : undefined,
       executionMode: 'NLP',
       nlpOptimized: true,
     })
@@ -552,7 +555,7 @@ const confirmCreate = async () => {
 const previewVisible = ref(false)
 /** 弹窗只展示目标网址与 NLP，所以只看这两处有没有占位符（内联新建账号表单里的不算） */
 const previewHasPlaceholder = computed(() => placeholderNamesOf(
-  needsTargetUrl(selectedLoginMethodId.value) ? [noneUrl.value, nlpInstruction.value] : [nlpInstruction.value],
+  showEntryUrl(selectedLoginMethodId.value, caseEnvId.value) ? [noneUrl.value, nlpInstruction.value] : [nlpInstruction.value],
 ).length > 0)
 
 // ── 生命周期 ──
@@ -623,6 +626,15 @@ const handleClear = () => {
     font-size: 12px;
     line-height: 1.6;
     color: var(--color-text-secondary);
+  }
+
+  // 字段名旁的问号提示
+  .tip-icon {
+    margin-left: 4px;
+    font-size: 14px;
+    color: var(--color-text-secondary);
+    vertical-align: -2px;
+    cursor: help;
   }
 
   .nlp-editor { width: 100%; }

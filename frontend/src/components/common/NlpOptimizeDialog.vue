@@ -27,7 +27,7 @@
         <span class="result-summary">{{ meta.summary || `${steps.length} 步` }}</span>
       </div>
       <StepBubbles v-model="steps" :picker="pick.picker" />
-      <OptimizeNotes :result="meta" :steps="steps" :guessed="pick.guessedNames.value" />
+      <OptimizeNotes ref="notesRef" :result="meta" :steps="steps" :guessed="pick.guessedNames.value" @add-parameter="addParameter" />
     </template>
 
     <el-empty v-else :image-size="60" description="本次没有拿到优化结果">
@@ -47,7 +47,10 @@ import { ElMessage } from 'element-plus'
 import { Loading } from '@element-plus/icons-vue'
 import StepBubbles from './StepBubbles.vue'
 import OptimizeNotes from './OptimizeNotes.vue'
-import { optimizeNlp, reportOptimizeAdoption, type NlpOptimizeResult } from '@/api/nlp'
+import { optimizeNlp, reportOptimizeAdoption, type NlpOptimizeNewParameter, type NlpOptimizeResult } from '@/api/nlp'
+import { addEnvironmentVariable } from '@/api'
+import { replaceLiteralWithPlaceholder } from '@/utils/placeholder'
+import { useProjectStore } from '@/stores'
 import { resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
 
@@ -74,8 +77,42 @@ const emit = defineEmits<{
 
 const optimizing = ref(false)
 const elapsed = ref(0)
-const meta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'summary'> | null>(null)
+const meta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'summary' | 'newParameters'> | null>(null)
 const steps = ref<BubbleStep[]>([])
+const notesRef = ref<InstanceType<typeof OptimizeNotes> | null>(null)
+
+/**
+ * AI 建议的新变量：写入用例所选的执行环境，并把步骤里的该取值改成 ${变量名}（与创建页一致）。
+ * 变量写入后立即生效；步骤改动随"应用到测试描述"一起交还调用方。
+ */
+const addParameter = async (item: NlpOptimizeNewParameter) => {
+  if (!props.environmentId) {
+    ElMessage.warning('该用例未选择执行环境，请先在用例详情里选择执行环境')
+    notesRef.value?.resetParameterAdding(item.text)
+    return
+  }
+  try {
+    await addEnvironmentVariable(props.environmentId, item.name, item.text)
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '加入执行环境失败')
+    notesRef.value?.resetParameterAdding(item.text)
+    return
+  }
+  if (props.projectId) {
+    try { await useProjectStore().fetchEnvironments(props.projectId) } catch { /* 环境列表刷新失败不影响已写入的变量 */ }
+  }
+  let replaced = 0
+  steps.value = steps.value.map((s) => {
+    const next = replaceLiteralWithPlaceholder(s.instruction, item.text, item.name)
+    if (next === s.instruction) return s
+    replaced++
+    return { ...s, instruction: next }
+  })
+  notesRef.value?.markParameterAdded(item.text)
+  ElMessage.success(replaced
+    ? `已把「${item.name}」加入执行环境，并把 ${replaced} 个步骤里的取值改为 \${${item.name}}`
+    : `已把「${item.name}」加入执行环境；步骤里没有找到可替换的取值`)
+}
 /** 本次优化的记录 id：弹窗关闭时还没应用 → 上报"放弃" */
 let pendingOptimizeId: string | null = null
 let applied = false
@@ -134,6 +171,7 @@ const run = async () => {
       guessedParameters: result.guessedParameters || [],
       suggestions: result.suggestions || [],
       warnings: result.warnings || [],
+      newParameters: result.newParameters || [],
       summary: result.summary || '',
     }
   } catch (e: any) {

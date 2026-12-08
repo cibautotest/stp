@@ -109,41 +109,29 @@ describe('candidateAccounts：确认执行弹窗里可换的账户', () => {
   })
 })
 
-describe('loginDecision：确认执行弹窗里的账户选择怎么落到本次执行与用例绑定', () => {
+describe('loginDecision：确认执行弹窗里选的账户直接写回用例（可随时再改，没有"后续都用"开关）', () => {
   // selected：弹窗里选的账户（空串 = 不登录）；case：用例直绑；envDefault：所选环境的默认账户
-  const decide = (selected: string, o: { case?: string | null; envDefault?: string | null; remember: boolean }) =>
-    loginDecision({ selected, caseLoginMethodId: o.case ?? null, environmentDefaultLoginId: o.envDefault ?? null, remember: o.remember })
+  const decide = (selected: string, o: { case?: string | null; envDefault?: string | null } = {}) =>
+    loginDecision({ selected, caseLoginMethodId: o.case ?? null, environmentDefaultLoginId: o.envDefault ?? null })
 
-  it('没改账户、也不记住 → 不覆盖、不改绑定', () => {
-    expect(decide('a', { case: 'a', remember: false })).toEqual({ override: null, persist: null, warning: null })
-    expect(decide('', { remember: false })).toEqual({ override: null, persist: null, warning: null })
+  it('没改账户 → 不写回', () => {
+    expect(decide('a', { case: 'a' })).toEqual({ persist: null, warning: null })
+    expect(decide('e', { envDefault: 'e' })).toEqual({ persist: null, warning: null })
+    expect(decide('', {})).toEqual({ persist: null, warning: null })
   })
 
-  it('临时换账户、不记住 → 只覆盖本次执行，不改用例绑定', () => {
-    expect(decide('b', { case: 'a', remember: false })).toEqual({ override: 'b', persist: null, warning: null })
+  it('换了账户 → 写回用例绑定', () => {
+    expect(decide('b', { case: 'a' })).toEqual({ persist: 'b', warning: null })
+    expect(decide('b', { envDefault: 'e' })).toEqual({ persist: 'b', warning: null })
   })
 
-  it('选了"不登录"而当前有生效账户（直绑或环境默认）→ 本次覆盖为不登录', () => {
-    expect(decide('', { case: 'a', remember: false }).override).toBe('')
-    expect(decide('', { envDefault: 'e', remember: false }).override).toBe('')
+  it('选"不登录"且环境没有默认账户 → 解绑用例的账户', () => {
+    expect(decide('', { case: 'a' })).toEqual({ persist: '', warning: null })
   })
 
-  it('换账户并记住 → 写回用例绑定，本次也用它', () => {
-    expect(decide('b', { case: 'a', remember: true })).toEqual({ override: 'b', persist: 'b', warning: null })
-  })
-
-  it('当前用的是环境默认账户，不改账户只点记住 → 把它固定为用例绑定（之后换环境默认账户不影响这条用例）', () => {
-    expect(decide('e', { envDefault: 'e', remember: true })).toEqual({ override: null, persist: 'e', warning: null })
-  })
-
-  it('想记住"不登录"，但所选环境有默认账户 → 解绑后会回落到环境默认，无法做到，给出原因且不写回', () => {
-    const d = decide('', { envDefault: 'e', remember: true })
+  it('选"不登录"但环境有默认账户 → 解绑后仍会用环境默认账户，做不到时给出原因且不写回', () => {
+    const d = decide('', { case: 'a', envDefault: 'e' })
     expect(d.persist).toBeNull()
-    expect(d.override).toBe('')
     expect(d.warning).toContain('环境默认账户')
-  })
-
-  it('想记住"不登录"且环境没有默认账户 → 清掉用例的直绑', () => {
-    expect(decide('', { case: 'a', remember: true })).toEqual({ override: '', persist: '', warning: null })
   })
 })

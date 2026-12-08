@@ -75,6 +75,67 @@ class EnvironmentServiceTest {
     }
 
     @Test
+    @DisplayName("创建环境：baseUrl 为空被拒绝（variables.baseUrl 可代替 baseUrl 字段）")
+    void createRejectsEmptyBaseUrl() {
+        when(environmentMapper.selectCount(any())).thenReturn(0L);
+        assertThatThrownBy(() -> environmentService.createEnvironment(env(null, "p1", "UAT", null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("baseUrl");
+        assertThatThrownBy(() -> environmentService.createEnvironment(env(null, "p1", "UAT", "  ", "{\"adminUser\":\"lisi\"}")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("baseUrl");
+        verify(environmentMapper, never()).insert(any());
+
+        Environment viaVariables = environmentService.createEnvironment(
+                env(null, "p1", "SIT", null, "{\"baseUrl\":\"https://sit.example.com\"}"));
+        assertThat(viaVariables.getVariables()).contains("baseUrl");
+        verify(environmentMapper).insert(viaVariables);
+    }
+
+    @Test
+    @DisplayName("更新环境：合并后 baseUrl 为空被拒绝；仅改名称不触碰 baseUrl 时放行")
+    void updateRejectsEmptyBaseUrl() {
+        Environment existing = env("e1", "p1", "UAT", "https://uat.example.com", null);
+        when(environmentMapper.selectById("e1")).thenReturn(existing);
+
+        Environment rename = env("e1", null, "UAT2", null, null);
+        assertThat(environmentService.updateEnvironment(rename).getName()).isEqualTo("UAT2");
+
+        Environment blank = env("e1", null, null, "   ", null);
+        assertThatThrownBy(() -> environmentService.updateEnvironment(blank))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("baseUrl");
+        verify(environmentMapper, times(1)).updateById(any());
+    }
+
+    @Test
+    @DisplayName("新增变量：写入顶层变量并保留原有变量；重名 / 变量名非法被拒绝")
+    void putVariable() {
+        Environment existing = env("e1", "p1", "SIT", "https://sit.example.com", "{\"custName\":\"张三\"}");
+        when(environmentMapper.selectById("e1")).thenReturn(existing);
+
+        environmentService.putVariable("e1", "mobile", "13800138000");
+        ArgumentCaptor<Environment> saved = ArgumentCaptor.forClass(Environment.class);
+        verify(environmentMapper).updateById(saved.capture());
+        assertThat(EnvironmentService.variablesOf(saved.getValue()))
+                .containsEntry("custName", "张三")
+                .containsEntry("mobile", "13800138000");
+
+        assertThatThrownBy(() -> environmentService.putVariable("e1", "custName", "x"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("已存在");
+        assertThatThrownBy(() -> environmentService.putVariable("e1", "bad name", "x"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("变量名");
+        assertThatThrownBy(() -> environmentService.putVariable("e1", "a.b", "x"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("顶层");
+
+        // 环境原来没有 variables JSON 也能写入
+        Environment bare = env("e2", "p1", "UAT", "https://uat.example.com", null);
+        when(environmentMapper.selectById("e2")).thenReturn(bare);
+        assertThat(EnvironmentService.variablesOf(environmentService.putVariable("e2", "token", "abc")))
+                .containsEntry("token", "abc");
+    }
+
+    @Test
     @DisplayName("同项目重名被拒绝")
     void duplicateName() {
         when(environmentMapper.selectCount(any())).thenReturn(1L);
@@ -105,7 +166,7 @@ class EnvironmentServiceTest {
     void nestedVariablesOk() {
         when(environmentMapper.selectCount(any())).thenReturn(0L);
         String json = "{\"贷款\":[{\"贷款编号\":\"1212\",\"贷款期限（月）\":3333,\"主贷人\":{\"姓名\":\"444\"}}]}";
-        Environment created = environmentService.createEnvironment(env(null, "p1", "SIT", null, json));
+        Environment created = environmentService.createEnvironment(env(null, "p1", "SIT", "https://sit.example.com", json));
         assertThat(created.getVariables()).contains("贷款编号").contains("主贷人");
         verify(environmentMapper).insert(created);
     }

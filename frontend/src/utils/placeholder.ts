@@ -52,6 +52,48 @@ export function placeholderNames(text: string | string[] | null | undefined): st
   return out
 }
 
+/**
+ * 去掉整行注释（以 // 开头的行），用于扫描录制脚本：脚本头部的说明文字里会出现示例写法的占位符，
+ * 它们不是用例引用的参数。只处理整行注释，行尾注释与字符串里的 "//"（如网址）原样保留。
+ */
+export function stripLineComments(text: string | null | undefined): string {
+  return (text || '').replace(/^[ \t]*\/\/[^\n]*/gm, '')
+}
+
+/**
+ * 把文本里的某个取值改成 ${变量}：按原文逐字查找，只替换"完整出现"的片段
+ * （取值首尾是字母 / 数字 / 下划线时，两侧不能紧挨同类字符），已有占位符区域不动。
+ */
+export function replaceLiteralWithPlaceholder(text: string, literal: string, name: string): string {
+  if (!text || !literal) return text || ''
+  const placeholder = '${' + name + '}'
+  // 已有占位符 / 转义的区域不参与替换
+  const protectedRanges: Array<[number, number]> = []
+  for (const m of text.matchAll(/\$\{[^}]*\}|\\\$/g)) {
+    protectedRanges.push([m.index!, m.index! + m[0].length])
+  }
+  const overlapsProtected = (start: number, end: number) => protectedRanges.some(([s, e]) => start < e && s < end)
+  const isWordChar = (c?: string) => !!c && /[A-Za-z0-9_]/.test(c)
+  const headWord = isWordChar(literal[0])
+  const tailWord = isWordChar(literal[literal.length - 1])
+  let out = ''
+  let from = 0
+  let cursor = 0
+  while (cursor <= text.length - literal.length) {
+    const at = text.indexOf(literal, cursor)
+    if (at < 0) break
+    const end = at + literal.length
+    cursor = end
+    // 不满足边界 / 命中已有占位符：跳过这一处，不消耗任何文本
+    if (headWord && isWordChar(text[at - 1])) continue
+    if (tailWord && isWordChar(text[end])) continue
+    if (overlapsProtected(at, end)) continue
+    out += text.slice(from, at) + placeholder
+    from = end
+  }
+  return out + text.slice(from)
+}
+
 // ── 环境变量树（供校验时给出精确原因） ──
 
 let activeVariables: JsonValue | null = null

@@ -61,6 +61,14 @@ export interface NlpOptimizeCandidate {
   confirmed?: boolean
 }
 
+/** AI 建议新增的环境变量：text → ${name} */
+export interface NlpOptimizeNewParameter {
+  text: string
+  name: string
+  reason?: string | null
+  lines?: number[]
+}
+
 export interface NlpOptimizeResult {
   /** full：步骤优化 + 参数化；rewrite：仅步骤优化 */
   mode: NlpOptimizeMode
@@ -78,6 +86,8 @@ export interface NlpOptimizeResult {
   guessedParameters?: string[]
   /** 推测替换的候选：当前变量 + 按可能性排序的其它候选 */
   candidates?: NlpOptimizeCandidate[]
+  /** 环境里还没有对应变量的取值：AI 建议做成新变量，由用户决定是否加入执行环境 */
+  newParameters?: NlpOptimizeNewParameter[]
   warnings: string[]
   summary: string
   /** 本次优化的记录 id：应用 / 放弃后通过 reportOptimizeAdoption 上报，用于统计采纳率 */

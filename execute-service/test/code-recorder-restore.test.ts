@@ -202,4 +202,16 @@ describe('code recorder placeholder restore', () => {
     expect(script).toContain('stp.goto(page, "http://host/order/${paramKey}")');
     expect(script).not.toContain('test111');
   });
+
+  it('整行注释里不出现 ${…}：平台会把注释里的示例写法当成用例引用的参数（如 ${name}）', async () => {
+    const script = await recorder.generateScript({
+      ...base, nlp: '打开页面', rawNlp: '打开页面',
+      targetUrl: 'http://host/order/test111', rawTargetUrl: 'http://host/order/${paramKey}',
+      params: { paramKey: 'test111' },
+    });
+    const commentLines = script.split('\n').filter((l) => /^\s*\/\//.test(l));
+    expect(commentLines.length).toBeGreaterThan(0);
+    expect(commentLines.filter((l) => l.includes('${'))).toEqual([]);
+    expect(script).toContain('"http://host/order/${paramKey}"');
+  });
 });

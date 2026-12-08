@@ -41,6 +41,13 @@ class TestCaseVariableRefsTest {
     }
 
     @Test
+    @DisplayName("录制脚本整行注释里的 ${name} 不是引用，不计入")
+    void skipScriptLineComments() {
+        String script = "// 脚本中的 ${name} 为用例参数占位符\nawait stp.fill(page, [], \"${query}\");";
+        assertThat(TestCaseService.computeVariableRefs(tc(null, null, script, null))).isEqualTo("query");
+    }
+
+    @Test
     @DisplayName("无占位符返回 null")
     void none() {
         assertThat(TestCaseService.computeVariableRefs(tc("没有变量", "", null, null))).isNull();

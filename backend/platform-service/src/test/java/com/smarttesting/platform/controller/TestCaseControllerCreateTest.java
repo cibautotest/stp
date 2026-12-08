@@ -100,4 +100,39 @@ class TestCaseControllerCreateTest {
             throw new IllegalStateException(e);
         }
     }
+
+    private TestCase existingCase() {
+        TestCase existing = new TestCase();
+        existing.setId("c1");
+        existing.setProjectId("p1");
+        existing.setEnvironmentId("e1");
+        return existing;
+    }
+
+    @Test
+    @DisplayName("更新用例：environmentId 传空串 = 清除执行环境（updateById 忽略 null，须显式置空落库）")
+    void updateClearsEnvironmentWhenBlankSent() {
+        when(testCaseService.getById("c1")).thenReturn(existingCase());
+        when(environmentService.normalizeCaseEnvironment("p1", "")).thenReturn(null);
+
+        TestCase patch = new TestCase();
+        patch.setEnvironmentId("");
+        ResponseEntity<?> resp = controller.update("c1", patch);
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(testCaseService).clearEnvironment("c1");
+    }
+
+    @Test
+    @DisplayName("更新用例：不传 environmentId = 不动执行环境")
+    void updateKeepsEnvironmentWhenNotSent() {
+        when(testCaseService.getById("c1")).thenReturn(existingCase());
+
+        TestCase patch = new TestCase();
+        patch.setName("改名");
+        ResponseEntity<?> resp = controller.update("c1", patch);
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(testCaseService, never()).clearEnvironment(anyString());
+    }
 }

@@ -124,6 +124,11 @@ public class CaseExecutionService {
         ExecuteRequest request = buildExecuteRequest(testCase, customYaml, executionMode, null, options, ctxHolder::add);
         ParameterContext parameterContext = ctxHolder.isEmpty() ? new ParameterContext() : ctxHolder.get(0);
         request.setHeadless(headless != null ? headless : true);
+        // Midscene 调优项（深度定位 / 重规划次数）：不传时保持为空，执行机按默认处理
+        if (options != null) {
+            request.setDeepLocate(options.getDeepLocate());
+            request.setReplanningCycleLimit(options.getReplanningCycleLimit());
+        }
         if ("YAML".equals(request.getExecutionMode()) && (request.getYamlScript() == null || request.getYamlScript().isBlank())) {
             throw new IllegalArgumentException("yaml脚本未生成");
         }
@@ -298,12 +303,28 @@ public class CaseExecutionService {
         request.setCacheContent(testCase.getCacheContent());
         projectExecutionSettingsService.apply(testCase.getProjectId(), request);
 
-        // 目标网址：用例测试地址优先，回退 YAML 中的 web.url（三种模式一致；YAML 模式由引擎优先使用 targetUrl）
-        String targetUrl = resolveTargetUrl(testCase.getUrl(), yamlScript);
+        // 目标网址：用例测试地址优先；为空且本次不登录时回退执行环境地址（${baseUrl} 占位符，由引擎按环境渲染）；
+        // 环境地址也为空则回退 YAML 中的 web.url（三种模式一致；YAML 模式由引擎优先使用 targetUrl）。
+        // 有登录账户且用例地址为空时维持不下发：登录后由登录方式阶段决定去向，避免额外导航跳过登录后重定向页。
+        String requestedEnvironmentId = options != null ? options.getEnvironmentId() : null;
+        Environment resolvedEnv = null;
+        if (isBlank(testCase.getUrl()) && request.getLoginMethod() == null
+                && (!isBlank(requestedEnvironmentId) || !isBlank(testCase.getEnvironmentId()))) {
+            resolvedEnv = environmentService.resolveForCase(
+                    testCase.getProjectId(), requestedEnvironmentId, testCase.getEnvironmentId());
+        }
+        String envBaseUrl = resolvedEnv == null ? null : EnvironmentService.variablesOf(resolvedEnv).get("baseUrl");
+        String targetUrl = resolveTargetUrl(testCase.getUrl(), envBaseUrl, yamlScript);
         if (targetUrl != null) {
             request.setTargetUrl(targetUrl);
         } else if (warnings != null) {
             warnings.add(mode + " 模式：未设置测试地址且 YAML 中无 web.url，执行时将不做前置导航（targetUrl 为空）");
+        }
+        if (isBlank(testCase.getUrl()) && request.getLoginMethod() == null
+                && (envBaseUrl == null || envBaseUrl.isBlank()) && targetUrl != null) {
+            String warn = "用例未设置测试地址且执行环境未配置 baseUrl，入口地址回退为 YAML 中的 web.url：" + targetUrl;
+            if (warnings != null) warnings.add(warn);
+            log.warn("[CaseExecution] caseId={}, {}", caseId, warn);
         }
 
         // YAML 模式且注入了登录方式：剔除 YAML 中的登录 task（登录由登录方式阶段独立缓存执行，避免重复登录）
@@ -313,7 +334,7 @@ public class CaseExecutionService {
         }
 
         // 参数与环境：仅含占位符时介入（在登录前缀剥离 / 登录 task 剔除之后，扫描的是最终下发文本）
-        ParameterContext parameterContext = applyParameters(testCase, request, options, warnings);
+        ParameterContext parameterContext = applyParameters(testCase, request, options, warnings, resolvedEnv);
         if (onResolved != null) onResolved.accept(parameterContext);
 
         return request;
@@ -388,38 +409,56 @@ public class CaseExecutionService {
                 caseId, executionId, record.getEnvironmentId());
     }
 
-    /** 执行选项：环境 ID、参数覆盖值、本次执行临时使用的登录账户；全空时与现状完全一致 */
+    /** 执行选项：环境 ID、参数覆盖值、本次执行临时使用的登录账户、Midscene 调优项；全空时与现状完全一致 */
     public static class ExecutionOptions {
         private final String environmentId;
         private final Map<String, String> paramOverrides;
         /** 本次执行临时使用的登录账户 id；null = 不覆盖（按用例绑定 / 环境默认解析），空串 = 本次不登录 */
         private final String loginMethodId;
+        /** Midscene 深度定位；null = 不传（执行机按默认关闭） */
+        private final Boolean deepLocate;
+        /** Midscene 每步重规划次数上限；null = 不传（按 Midscene 默认） */
+        private final Integer replanningCycleLimit;
 
         public ExecutionOptions(String environmentId, Map<String, String> paramOverrides) {
-            this(environmentId, paramOverrides, null);
+            this(environmentId, paramOverrides, null, null, null);
         }
 
         public ExecutionOptions(String environmentId, Map<String, String> paramOverrides, String loginMethodId) {
+            this(environmentId, paramOverrides, loginMethodId, null, null);
+        }
+
+        public ExecutionOptions(String environmentId, Map<String, String> paramOverrides, String loginMethodId,
+                                Boolean deepLocate, Integer replanningCycleLimit) {
             this.environmentId = environmentId;
             this.paramOverrides = paramOverrides;
             this.loginMethodId = loginMethodId;
+            this.deepLocate = deepLocate;
+            this.replanningCycleLimit = replanningCycleLimit;
         }
 
         public static ExecutionOptions of(String environmentId, Map<String, String> paramOverrides) {
-            return of(environmentId, paramOverrides, null);
+            return of(environmentId, paramOverrides, null, null, null);
         }
 
         public static ExecutionOptions of(String environmentId, Map<String, String> paramOverrides, String loginMethodId) {
+            return of(environmentId, paramOverrides, loginMethodId, null, null);
+        }
+
+        public static ExecutionOptions of(String environmentId, Map<String, String> paramOverrides, String loginMethodId,
+                                          Boolean deepLocate, Integer replanningCycleLimit) {
             boolean noEnv = environmentId == null || environmentId.isBlank();
             boolean noParams = paramOverrides == null || paramOverrides.isEmpty();
-            return noEnv && noParams && loginMethodId == null ? null
-                    : new ExecutionOptions(environmentId, paramOverrides, loginMethodId);
+            return noEnv && noParams && loginMethodId == null && deepLocate == null && replanningCycleLimit == null ? null
+                    : new ExecutionOptions(environmentId, paramOverrides, loginMethodId, deepLocate, replanningCycleLimit);
         }
 
         public String getEnvironmentId() { return environmentId; }
         public Map<String, String> getParamOverrides() { return paramOverrides; }
         /** null = 不覆盖；空串 = 本次不登录；其余 = 临时使用的账户 id */
         public String getLoginMethodId() { return loginMethodId; }
+        public Boolean getDeepLocate() { return deepLocate; }
+        public Integer getReplanningCycleLimit() { return replanningCycleLimit; }
     }
 
     /** 本次执行的参数解析上下文：所用环境、最终参数值、未解析项、缓存分片标识 */
@@ -452,12 +491,18 @@ public class CaseExecutionService {
      * - 缓存：含占位符时下发 cacheKey（env_{环境ID} / base），缓存内容改读分片缓存
      */
     public ParameterContext applyParameters(TestCase testCase, ExecuteRequest request, ExecutionOptions options, List<String> warnings) {
+        return applyParameters(testCase, request, options, warnings, null);
+    }
+
+    /** @param resolvedEnv 入口地址解析阶段已解析出的执行环境（可为 null；null 时在此按需解析） */
+    private ParameterContext applyParameters(TestCase testCase, ExecuteRequest request, ExecutionOptions options, List<String> warnings,
+                                             Environment resolvedEnv) {
         ParameterContext ctx = new ParameterContext();
         if (!hasPlaceholder(request)) return ctx;
 
         // 环境：请求指定 > 用例字段（仅对该用例生效）> 无环境
         String requestedEnvironmentId = options != null ? options.getEnvironmentId() : null;
-        Environment env = environmentService.resolveForCase(
+        Environment env = resolvedEnv != null ? resolvedEnv : environmentService.resolveForCase(
                 testCase.getProjectId(), requestedEnvironmentId, testCase.getEnvironmentId());
         Map<String, String> overrides = options != null ? options.getParamOverrides() : null;
         ParameterService.Resolution resolution = parameterService.resolveForEnvironment(
@@ -484,7 +529,8 @@ public class CaseExecutionService {
     /** 用例四字段（已含自定义 YAML、登录前缀剥离后的 nlp）或启用的登录方式五字段任一含有效占位符 */
     static boolean hasPlaceholder(ExecuteRequest request) {
         if (PlaceholderScanner.containsAnyPlaceholder(
-                request.getNlp(), request.getYamlScript(), request.getScript(), request.getTargetUrl())) {
+                request.getNlp(), request.getYamlScript(),
+                PlaceholderScanner.stripLineComments(request.getScript()), request.getTargetUrl())) {
             return true;
         }
         ExecuteRequest.LoginMethodPayload lm = request.getLoginMethod();
@@ -497,7 +543,8 @@ public class CaseExecutionService {
         List<String> texts = new ArrayList<>();
         addText(texts, request.getNlp());
         addText(texts, request.getYamlScript());
-        addText(texts, request.getScript());
+        // 录制脚本只扫描代码：整行注释里的示例占位符（如头部说明里的 ${name}）不是用例引用的参数
+        addText(texts, PlaceholderScanner.stripLineComments(request.getScript()));
         addText(texts, request.getTargetUrl());
         ExecuteRequest.LoginMethodPayload lm = request.getLoginMethod();
         if (lm != null) {
@@ -542,14 +589,22 @@ public class CaseExecutionService {
     }
 
     /**
-     * 目标地址解析：用例测试地址优先，回退 YAML 中的 web.url；均为空时返回 null。
+     * 目标地址解析：用例测试地址优先；为空且环境有 baseUrl → {@code ${baseUrl}} 占位符（引擎按环境渲染，
+     * 占位符形式保证 CODE 录制脚本可还原）；否则回退 YAML 中的 web.url；均为空时返回 null。
      * 纯函数，三种执行模式共用，可单测。
      */
-    static String resolveTargetUrl(String caseUrl, String yamlScript) {
+    static String resolveTargetUrl(String caseUrl, String envBaseUrl, String yamlScript) {
         if (caseUrl != null && !caseUrl.isBlank()) {
             return caseUrl.trim();
         }
+        if (envBaseUrl != null && !envBaseUrl.isBlank()) {
+            return "${baseUrl}";
+        }
         return extractWebUrl(yamlScript);
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
     }
 
     /**

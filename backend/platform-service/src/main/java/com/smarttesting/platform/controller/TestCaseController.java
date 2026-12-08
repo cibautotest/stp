@@ -194,9 +194,13 @@ public class TestCaseController {
         if (testCase.getName() != null) existing.setName(testCase.getName());
         if (testCase.getDescription() != null) existing.setDescription(testCase.getDescription());
         // 执行环境（用例级）：传空串 = 清除（不使用环境）；传值必须属于用例所在项目，否则 400
+        // 清除后的字段为 null，updateById 会忽略 null，保存后需显式置空（见 clearEnvironment）
+        boolean clearEnvironment = false;
         if (testCase.getEnvironmentId() != null) {
             try {
-                existing.setEnvironmentId(environmentService.normalizeCaseEnvironment(existing.getProjectId(), testCase.getEnvironmentId()));
+                String normalized = environmentService.normalizeCaseEnvironment(existing.getProjectId(), testCase.getEnvironmentId());
+                clearEnvironment = normalized == null;
+                existing.setEnvironmentId(normalized);
             } catch (IllegalArgumentException e) {
                 return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
             }
@@ -225,6 +229,7 @@ public class TestCaseController {
 
         testCaseService.refreshVariableRefs(existing);
         testCaseService.updateById(existing);
+        if (clearEnvironment) testCaseService.clearEnvironment(id);
         return ResponseEntity.ok(testCaseService.getById(id));
     }
 

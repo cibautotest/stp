@@ -21,6 +21,9 @@ export interface QueueTask {
   kafkaConfig?: KafkaConfig;
   loginMethod?: LoginMethodPayload;
   targetUrl?: string;
+  /** Midscene 深度定位 / 重规划次数（请求透传，缺省按默认） */
+  deepLocate?: boolean | null;
+  replanningCycleLimit?: number | null;
   /** 平台解析好的参数值表（原始文本在 worker 入口渲染；原始文本保留给录制器做占位符还原） */
   params?: Record<string, string>;
   /** 缓存分片标识；缺省沿用 caseId */

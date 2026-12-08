@@ -1,20 +1,17 @@
 <template>
   <div class="detail-view">
     <CaseMetaBar
-      v-model:execution-mode="executionMode"
       :detail="detail"
       :login-label="loginLabel"
       :login-cache-status="currentLoginMethod?.cacheStatus"
       :login-disabled="loginDisabled"
-      :code-mode-available="codeModeAvailable"
       :running="executing"
       :saving="saving"
       :dirty="dirty"
       :report-available="reportAvailable"
       @back="goBack"
       @save="handleSave()"
-      @execute="handleExecute"
-      @confirm-execute="openConfirm"
+      @execute="openConfirm"
       @preview="previewVisible = true"
       @view-cache="viewCache"
       @view-report="goReport"
@@ -50,7 +47,7 @@
             <el-tag v-else-if="urlRequired && !testUrl.trim()" size="small" type="danger" effect="plain" class="url-tag">
               必填
             </el-tag>
-            <el-tooltip v-else-if="!urlRequired" content="有用例自己的登录账户（或环境默认账户）时以登录网址为入口，目标网址可以留空" placement="top">
+            <el-tooltip v-else-if="!urlRequired" :content="urlOptionalTip" placement="top">
               <el-tag size="small" type="info" effect="plain" class="url-tag">可选</el-tag>
             </el-tooltip>
           </div>
@@ -119,7 +116,7 @@
         @save-script="saveScript"
       />
 
-    <!-- 单条执行确认：环境名 + 未解析提示 + 可编辑参数表 + 可临时换登录账户 -->
+    <!-- 单条执行确认：环境名 + 登录账户 + 执行方式 + 有头/无头 + 未解析提示 + 可编辑参数表 -->
     <ExecuteConfirmDialog
       v-model="confirmVisible"
       :case-id="detail.id || ''"
@@ -130,7 +127,13 @@
       :login-methods="confirmLoginCandidates"
       :case-login-method-id="detail.loginMethodId"
       :environment-default-login-id="caseEnv?.defaultLoginMethodId"
+      :environment-base-url="caseEnv?.baseUrl"
       :target-url="noLoginEntryUrl"
+      :execution-mode="executionMode"
+      :headless="configStore.aiConfig.browserMode === 'headless'"
+      :yaml-available="!!yamlContent.trim()"
+      :code-mode-available="codeModeAvailable"
+      can-remember-mode
       @confirm="doExecute"
     />
 
@@ -301,7 +304,7 @@ import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution
 import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
 import { useExecutionPoller } from '@/composables/useExecutionPoller'
 import { useExecutionRunLog } from '@/composables/useExecutionRunLog'
-import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable } from '@/utils/placeholder'
+import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable, stripLineComments } from '@/utils/placeholder'
 import { candidateAccounts, loginDecision } from '@/utils/loginAccount'
 import type { ExecuteConfirmPayload } from '@/components/common/ExecuteConfirmDialog.vue'
 import { stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
@@ -343,7 +346,8 @@ const generatingScript = ref(false)
 const caseEnvId = ref<string | null>(null)
 const savedEnvId = computed(() => detail.value.environmentId || null)
 /** 执行确认弹窗参与解析的文本（以界面当前内容为准，与执行时自动保存的内容一致） */
-const confirmTexts = computed(() => [nlpText.value, yamlContent.value, scriptDraft.value, testUrl.value])
+// 录制脚本只扫描代码：整行注释里的示例占位符（如头部说明里的 ${name}）不是用例引用的参数
+const confirmTexts = computed(() => [nlpText.value, yamlContent.value, stripLineComments(scriptDraft.value), testUrl.value])
 const confirmVisible = ref(false)
 /** 替换预览弹窗（顶部"替换预览"按钮打开）：测试地址 / 描述 / YAML / 录制脚本按当前环境解析结果展示 */
 const previewVisible = ref(false)
@@ -451,16 +455,22 @@ const dirty = computed(() =>
 
 
 /**
- * 目标网址是否必填：没有生效的登录账户时必须填（与创建页一致）；
- * 有账户时以登录网址为入口，可以留空（登录后停在当前页，由描述里的第一步自行导航）。
+ * 目标网址是否必填：没有生效的登录账户、也没有选执行环境时必须填（与创建页一致）；
+ * 有账户时以登录网址为入口，选了环境时以环境地址为入口，都可以留空。
  */
 const urlRequired = computed(() => {
   const m = currentLoginMethod.value
-  return !m || (m.enabled ?? 1) === 0
+  const loginEnabled = m && (m.enabled ?? 1) !== 0
+  return !loginEnabled && !caseEnvId.value
 })
+const urlOptionalTip = computed(() => (caseEnvId.value
+  ? '留空则以执行环境的地址为入口；可用 ${baseUrl} 引用环境地址'
+  : '有用例自己的登录账户（或环境默认账户）时以登录网址为入口，目标网址可以留空'))
 const urlPlaceholder = computed(() => (urlRequired.value
   ? 'https://example.com/page（必填，执行时优先作为目标地址；可用 ${baseUrl} 引用环境地址）'
-  : '可选，留空则登录后停在当前页；可用 ${baseUrl} 引用环境地址'))
+  : caseEnvId.value
+    ? '可选，留空则使用执行环境地址；可用 ${baseUrl} 引用环境地址'
+    : '可选，留空则登录后停在当前页；可用 ${baseUrl} 引用环境地址'))
 
 /** 目标网址校验（保存与执行前统一拦截） */
 const requireUrl = (): boolean => {
@@ -578,32 +588,17 @@ const startPolling = async (executionId: string) => {
   }
 }
 
-/** 执行前校验：测试地址、YAML / 录制脚本可用性；通过返回 true */
-const validateBeforeExecute = (): boolean => {
-  if (!detail.value.id) { ElMessage.warning('缺少用例 ID'); return false }
-  if (!requireUrl()) return false
-  if (executionMode.value === 'YAML' && !yamlContent.value.trim()) {
-    ElMessage.warning('YAML 脚本为空，请先生成脚本')
-    return false
-  }
-  if (executionMode.value === 'CODE' && !codeModeAvailable.value) {
-    ElMessage.warning('录制脚本不可用，请先以 NLP/YAML 模式执行成功')
-    return false
-  }
-  return true
-}
-
-/** 直接执行：不弹确认框，按用例已保存的环境与参数取值发起 */
-const handleExecute = () => {
-  if (validateBeforeExecute()) doExecute({ environmentId: null, params: {} })
-}
-
-/** 确认执行：由独立按钮触发，弹窗核对环境名、未解析占位符并可临时改参后再执行 */
+/** 执行前校验：测试地址（执行方式 / 录制脚本可用性由执行确认框按可用性禁用）；通过后弹出执行确认框 */
 const openConfirm = () => {
-  if (validateBeforeExecute()) confirmVisible.value = true
+  if (!detail.value.id) { ElMessage.warning('缺少用例 ID'); return }
+  if (!requireUrl()) return
+  confirmVisible.value = true
 }
 
-/** 执行确认后发起执行：未保存的改动先落库，保证执行内容与界面一致 */
+/**
+ * 执行确认后发起执行：未保存的改动先落库，保证执行内容与界面一致；
+ * 执行方式与有头 / 无头取弹窗里的选择，只对本次生效（勾了"设为默认"才把执行方式写回用例）。
+ */
 const doExecute = async (payload: ExecuteConfirmPayload) => {
   const id = detail.value.id
   if (!id) { ElMessage.warning('缺少用例 ID'); return }
@@ -612,35 +607,47 @@ const doExecute = async (payload: ExecuteConfirmPayload) => {
     if (!saved) return
   }
 
-  // 换登录账户：改了只影响本次执行；勾了"后续都用这个账户"才写回用例绑定
-  let execPayload: ExecuteConfirmPayload = payload
+  // 勾了"设为该用例的默认执行方式"：写回用例，之后打开弹窗默认选中它
+  const mode = payload.executionMode || executionMode.value
+  if (payload.rememberMode && mode !== (detail.value.executionMode || 'NLP')) {
+    try {
+      await updateCase(String(id), { executionMode: mode }) as unknown as TestCase
+      executionMode.value = mode
+      detail.value = { ...detail.value, executionMode: mode }
+      ElMessage.success(`已将该用例的默认执行方式设为${mode === 'YAML' ? 'YAML 脚本执行' : mode === 'CODE' ? '代码脚本执行' : '自然语言执行'}`)
+    } catch (e: any) {
+      ElMessage.error(e?.response?.data?.error || e?.message || '更新执行方式失败')
+      return
+    }
+  }
+
+  // 换登录账户（含在弹窗里新建的账户）：直接写回用例绑定，之后随时可以再改
   if (payload.loginMethodId !== undefined) {
     const decision = loginDecision({
       selected: payload.loginMethodId,
       caseLoginMethodId: detail.value.loginMethodId,
       environmentDefaultLoginId: caseEnv.value?.defaultLoginMethodId,
-      remember: !!payload.rememberLogin,
     })
-    if (decision.warning) ElMessage.warning(decision.warning)
+    // 做不到用户的选择（例如环境有默认账户时选"不登录"）：说明原因并中止，不按别的账户执行
+    if (decision.warning) { ElMessage.warning(decision.warning); return }
     if (decision.persist !== null) {
       try {
         const updated = await updateCase(String(id), { loginMethodId: decision.persist }) as unknown as TestCase
         detail.value = { ...detail.value, ...(updated || {}), loginMethodId: updated?.loginMethodId ?? decision.persist }
         await reloadLoginMethods()
-        ElMessage.success('已更新该用例的登录账户，之后点"执行"直接按它运行')
+        ElMessage.success('已更新该用例的登录账户')
       } catch (e: any) {
         ElMessage.error(e?.response?.data?.error || e?.message || '更新登录账户失败')
         return
       }
     }
-    execPayload = { ...payload, loginMethodId: decision.override ?? undefined }
   }
 
   executing.value = true
   try {
-    const headless = configStore.aiConfig.browserMode === 'headless'
-    const customYaml = executionMode.value === 'YAML' ? yamlContent.value : undefined
-    const res = await caseStore.runCase(String(id), customYaml, headless, executionMode.value, execPayload) as any
+    const headless = payload.headless ?? configStore.aiConfig.browserMode === 'headless'
+    const customYaml = mode === 'YAML' ? yamlContent.value : undefined
+    const res = await caseStore.runCase(String(id), customYaml, headless, mode, payload) as any
     const executionId = res?.executionId
     if (!executionId) {
       executing.value = false

@@ -256,6 +256,39 @@ class NlpParameterizationServiceTest {
         }
 
         @Test
+        @DisplayName("新变量建议：环境里没有的取值由模型起变量名；逐字出现在原文、不与已有匹配重叠、不与现有变量重名才采纳")
+        void newVariableSuggestions() {
+            when(aiClient.complete(anyString(), anyString())).thenReturn(
+                    "{\"mappings\":[{\"variable\":\"custName\",\"text\":\"张三\"}],\"disambiguate\":[],\"newVariables\":["
+                            + "{\"text\":\"13800138000\",\"name\":\"mobile\",\"reason\":\"手机号\"},"
+                            + "{\"text\":\"不在原文\",\"name\":\"ghost\",\"reason\":\"原文没有\"},"
+                            + "{\"text\":\"张三\",\"name\":\"taken\",\"reason\":\"与已有匹配重叠\"},"
+                            + "{\"text\":\"李四\",\"name\":\"custName\",\"reason\":\"与现有变量重名\"},"
+                            + "{\"text\":\"王五\",\"name\":\"bad name!\",\"reason\":\"变量名非法\"},"
+                            + "{\"text\":\"13800138000\",\"name\":\"phone\",\"reason\":\"同一取值重复\"}]}");
+            NlpParameterizationService.Proposal p = service.propose("输入张三的手机号13800138000",
+                    vars("custName", "张三"));
+            assertThat(p.getNewVariables()).hasSize(1);
+            NlpParameterizationService.NewItem n = p.getNewVariables().get(0);
+            assertThat(n.getText()).isEqualTo("13800138000");
+            assertThat(n.getName()).isEqualTo("mobile");
+            assertThat(n.getReason()).isEqualTo("手机号");
+            assertThat(n.getOccurrences()).hasSize(1);
+            assertThat(n.getOccurrences().get(0).getAfter()).isEqualTo("输入张三的手机号${mobile}");
+            ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+            verify(aiClient).complete(anyString(), user.capture());
+            assertThat(user.getValue()).contains("newVariables");
+        }
+
+        @Test
+        @DisplayName("模型没有给出 newVariables 时建议为空列表")
+        void noNewVariables() {
+            when(aiClient.complete(anyString(), anyString())).thenReturn("{\"mappings\":[],\"disambiguate\":[]}");
+            NlpParameterizationService.Proposal p = service.propose("输入张三", vars("custName", "张三"));
+            assertThat(p.getNewVariables()).isEmpty();
+        }
+
+        @Test
         @DisplayName("rankOptions：同值多变量时当前选择排第一，其余候选按路径浅 → 字典序跟上，并标注来源")
         void rankOptionsAmbiguous() {
             Map<String, String> vars = vars("adminUser", "zhangsan", "backupUser", "zhangsan", "a.b.c", "zhangsan");

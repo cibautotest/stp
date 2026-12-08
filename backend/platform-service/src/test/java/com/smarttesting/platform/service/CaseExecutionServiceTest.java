@@ -1,5 +1,6 @@
 package com.smarttesting.platform.service;
 
+import com.smarttesting.platform.entity.Environment;
 import com.smarttesting.platform.entity.LoginMethod;
 import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.model.ExecuteRequest;
@@ -43,10 +44,15 @@ class CaseExecutionServiceTest {
     @Mock
     private EnvironmentService environmentService;
 
+    @Mock
+    private ParameterService parameterService;
+
     @BeforeEach
     void passthroughLoginResolution() {
         // 本类只关心登录负载的组装：用例直绑账户原样透传（环境默认账户的回退见 CaseExecutionDefaultLoginTest）
         lenient().when(environmentService.resolveCaseLoginMethodId(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+        // targetUrl 含 ${baseUrl} 时会进入参数解析：空解析结果即可
+        lenient().when(parameterService.resolveForEnvironment(any(), any(), any())).thenReturn(new ParameterService.Resolution());
     }
 
     /** 反射调用 private 方法 */
@@ -273,6 +279,63 @@ class CaseExecutionServiceTest {
         assertThat(preview.getLoginYamlPreview()).contains("aiInput: admin").contains("name: 登录").startsWith("tasks:");
     }
 
+    // ── 入口地址回退环境 baseUrl（execution-entry-unify） ──
+
+    private Environment envWithBaseUrl(String id, String baseUrl) {
+        Environment env = new Environment();
+        env.setId(id);
+        env.setProjectId("p1");
+        env.setBaseUrl(baseUrl);
+        return env;
+    }
+
+    @Test
+    @DisplayName("预览: 免登录 + 用例地址为空 + 环境有 baseUrl → targetUrl 为 ${baseUrl} 占位符")
+    void previewFinalScript_noLogin_blankUrl_fallsBackToEnvBaseUrl() {
+        TestCase tc = buildCase("2001", "NLP", "查询订单", null, null);
+        tc.setProjectId("p1");
+        tc.setEnvironmentId("e1");
+        when(testCaseService.getById("2001")).thenReturn(tc);
+        lenient().when(environmentService.resolveForCase("p1", null, "e1")).thenReturn(envWithBaseUrl("e1", "https://env.example.com"));
+
+        FinalScriptPreview preview = service.previewFinalScript("2001");
+
+        assertThat(preview.getTargetUrl()).isEqualTo("${baseUrl}");
+        assertThat(preview.getLoginMethod()).isNull();
+    }
+
+    @Test
+    @DisplayName("预览: 有登录账户 + 用例地址为空 → 即使环境有 baseUrl 也不回退环境地址（维持变更前行为：仅取 YAML web.url，无则不下发）")
+    void previewFinalScript_loginPresent_blankUrl_keepsTargetEmpty() {
+        TestCase tc = buildCase("2002", "NLP", "在首页断言用户名 admin", null, "lm-1");
+        tc.setProjectId("p1");
+        tc.setEnvironmentId("e1");
+        when(testCaseService.getById("2002")).thenReturn(tc);
+        when(loginMethodService.getById("lm-1")).thenReturn(buildLocalLogin("lm-1"));
+        lenient().when(environmentService.resolveForCase("p1", null, "e1")).thenReturn(envWithBaseUrl("e1", "https://env.example.com"));
+
+        FinalScriptPreview preview = service.previewFinalScript("2002");
+
+        assertThat(preview.getLoginMethod()).isNotNull();
+        assertThat(preview.getTargetUrl()).isNull();
+    }
+
+    @Test
+    @DisplayName("预览: 免登录 + 用例地址为空 + 环境 baseUrl 也为空 → 回退 YAML web.url 并给出 warning")
+    void previewFinalScript_noLogin_blankUrl_envBaseUrlEmpty_fallsBackToYaml() {
+        String yaml = "web:\n  url: https://yaml.example.com/home\ntasks:\n  - name: 查询\n    flow: []\n";
+        TestCase tc = buildCase("2003", "NLP", "查询订单", yaml, null);
+        tc.setProjectId("p1");
+        tc.setEnvironmentId("e1");
+        when(testCaseService.getById("2003")).thenReturn(tc);
+        lenient().when(environmentService.resolveForCase("p1", null, "e1")).thenReturn(envWithBaseUrl("e1", "  "));
+
+        FinalScriptPreview preview = service.previewFinalScript("2003");
+
+        assertThat(preview.getTargetUrl()).isEqualTo("https://yaml.example.com/home");
+        assertThat(preview.getWarnings()).anyMatch(w -> w.contains("baseUrl"));
+    }
+
     // ── buildExecuteRequest（执行与预览共用组装路径） ──
 
     @Test
@@ -286,6 +349,15 @@ class CaseExecutionServiceTest {
         assertThat(request.getTimeout()).isEqualTo(600 * 1000);
         assertThat(request.getCacheContent()).isNull();
         assertThat(request.getName()).isEqualTo("用例-1006");
+    }
+
+    @Test
+    @DisplayName("parameterTexts: 录制脚本整行注释里的 ${name} 不参与参数解析，代码里的 ${query} 仍参与")
+    void parameterTexts_ignoresScriptLineComments() {
+        ExecuteRequest request = new ExecuteRequest();
+        request.setScript("// 脚本中的 ${name} 为用例参数占位符\nawait stp.fill(page, [], \"${query}\");");
+        String joined = String.join("\n", CaseExecutionService.parameterTexts(request));
+        assertThat(com.smarttesting.platform.util.PlaceholderScanner.names(joined)).containsExactly("query");
     }
 
     @Test

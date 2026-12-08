@@ -497,7 +497,8 @@ export class CodeRecorder {
     lines.push(`// 用例: ${input.caseName || input.caseId}  |  源执行: ${input.executionId}  |  录制时间: ${new Date().toISOString()}`);
     lines.push('// 说明：登录阶段不录制（执行时由用例绑定的登录方式完成，本脚本不含登录凭据）；');
     lines.push('//       stp 上下文由执行机注入——元素定位失败时以本步骤语义为 prompt 由 Midscene AI 兜底。');
-    lines.push('//       脚本中的 ${name} 为用例参数占位符，CODE 模式执行时由执行机按当前环境的参数值替换。');
+    // 注意：注释里不要写出 "$" 紧跟 "{参数名}" 的完整写法——平台会把注释里的示例也当成用例引用的参数
+    lines.push('//       脚本中参数位置用「美元符号 + 花括号包住参数名」表示，CODE 模式执行时由执行机按当前环境的参数值替换。');
     lines.push('async function run(stp) {');
     lines.push('  const page = stp.page;');
 

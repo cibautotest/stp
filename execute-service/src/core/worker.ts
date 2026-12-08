@@ -44,6 +44,8 @@ export class Worker {
       targetUrl,
       params,
       cacheKey,
+      deepLocate,
+      replanningCycleLimit,
     } = task;
 
     const isHeadless = headless ?? getConfig().BROWSER_HEADLESS;
@@ -77,8 +79,8 @@ export class Worker {
         effectiveMode === 'CODE'
           ? this.codeRunner.run(executionId, caseId, name, rendered.script, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, screenshotMode, cacheKey)
           : effectiveMode === 'YAML'
-            ? this.runner.run(executionId, caseId, rendered.yamlScript, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey)
-            : this.runner.runNlp(executionId, caseId, rendered.nlp, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey),
+            ? this.runner.run(executionId, caseId, rendered.yamlScript, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit })
+            : this.runner.runNlp(executionId, caseId, rendered.nlp, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit }),
         timeout,
       );
       await executionProducer?.stop();

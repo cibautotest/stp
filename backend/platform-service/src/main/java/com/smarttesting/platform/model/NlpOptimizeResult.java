@@ -44,6 +44,9 @@ public class NlpOptimizeResult {
     @Schema(description = "Guessed replacements, each with alternative variables ordered by likelihood (the first one is currently applied)")
     private List<Candidate> candidates = new ArrayList<>();
 
+    @Schema(description = "Values the AI suggests turning into NEW environment variables (no existing variable covers them); the user decides whether to add them to the environment")
+    private List<NewParameter> newParameters = new ArrayList<>();
+
     @Schema(description = "Warnings produced during optimization")
     private List<String> warnings = new ArrayList<>();
 
@@ -161,5 +164,21 @@ public class NlpOptimizeResult {
 
         @Schema(description = "Placeholder path; null for text segments")
         private String name;
+    }
+
+    @Data
+    @Schema(description = "A value the AI suggests turning into a new environment variable")
+    public static class NewParameter {
+        @Schema(description = "Literal text in the steps that could become a variable")
+        private String text;
+
+        @Schema(description = "Suggested variable name")
+        private String name;
+
+        @Schema(description = "Why it is worth parametrizing")
+        private String reason;
+
+        @Schema(description = "1-based step lines where the text occurs")
+        private List<Integer> lines = new ArrayList<>();
     }
 }

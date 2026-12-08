@@ -2,26 +2,42 @@
   <el-dialog
     :model-value="modelValue"
     title="执行确认"
-    width="640px"
+    width="720px"
     :close-on-click-modal="false"
     @update:model-value="(v: boolean) => emit('update:modelValue', v)"
     @open="onOpen"
   >
+    <template #header>
+      <div class="ec-header">
+        <h3 class="ec-title">执行确认</h3>
+        <span class="ec-subtitle">核对以下设置后执行；执行方式、浏览器与定位精度的选择只对本次执行生效</span>
+      </div>
+    </template>
     <div v-loading="loading">
-      <div class="ec-row">
+      <!-- 分区一：用例、环境、登录账户 -->
+      <section class="ec-section">
+      <!-- 用例 + 执行环境同行；说明文字收进字段名旁的问号 -->
+      <div class="ec-row ec-row-case">
         <span class="ec-label">用例</span>
-        <span>{{ caseName || caseId }}</span>
+        <span class="ec-case-name">{{ caseName || caseId }}</span>
+        <span class="ec-inline-label">
+          执行环境
+          <el-tooltip :content="environmentName ? '环境在用例详情页的“执行环境”中修改并保存' : '该用例未设置环境，脚本里的占位符没有取值，执行时将原样输出；可在用例详情页的“执行环境”里选择'" placement="top">
+            <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+          </el-tooltip>
+        </span>
+        <el-tag v-if="environmentName" type="primary" effect="plain" size="small">{{ environmentName }}</el-tag>
+        <span v-else class="ec-muted">未设置</span>
       </div>
-      <div class="ec-row">
-        <span class="ec-label">执行环境</span>
-        <el-tag v-if="environmentName" type="primary" effect="plain">{{ environmentName }}</el-tag>
-        <span v-else class="ec-muted">该用例未设置环境（占位符无值，执行时将原样输出）</span>
-        <span class="ec-muted ec-hint">环境在用例详情页的"执行环境"中修改并保存</span>
-      </div>
-      <!-- 登录账户：默认是这条用例当前生效的账户（用例绑定 > 环境默认）；换一个只影响本次执行 -->
+      <!-- 登录账户：默认是这条用例当前生效的账户（用例绑定 > 环境默认）；选了别的账户直接写回用例 -->
       <template v-if="showLogin">
         <div class="ec-row">
-          <span class="ec-label">登录账户</span>
+          <span class="ec-label">
+            登录账户
+            <el-tooltip v-if="!loginMethods?.length" content="该项目还没有登录账户，可在下拉里选择「新建登录账户…」直接添加" placement="top">
+              <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </span>
           <el-select v-model="loginSelected" class="ec-login">
             <el-option :value="NO_LOGIN_ACCOUNT" label="不登录（直接打开目标网址）" />
             <el-option v-for="m in loginMethods" :key="m.id" :value="m.id" :label="loginOptionLabel(m)">
@@ -29,15 +45,67 @@
               <el-tag v-if="m.id === caseLoginMethodId" size="small" type="success" effect="plain" disable-transitions class="ec-login-tag">用例绑定</el-tag>
               <el-tag v-else-if="m.id === environmentDefaultLoginId" size="small" type="info" effect="plain" disable-transitions class="ec-login-tag">环境默认</el-tag>
             </el-option>
+            <el-option :value="NEW_LOGIN_ACCOUNT" label="新建登录账户…" />
           </el-select>
         </div>
+        <!-- 新建登录账户：原地填写（展开 / 收起带过渡），点「确认执行」时保存并选用，不必跳去项目设置 -->
         <el-collapse-transition>
-          <div v-if="loginDiffersFromBinding" class="ec-row ec-remember">
-            <el-checkbox v-model="rememberLogin">后续都用这个账户</el-checkbox>
-            <span class="ec-muted">写入该用例的登录账户，之后点"执行"直接按它运行，不需要再在这里确认</span>
+          <div v-if="isNewLoginAccount(loginSelected)" class="ec-row ec-new-account">
+            <span class="ec-label" />
+            <NewAccountForm v-model="newAccount" class="ec-new-account-form" :default-login-url="environmentBaseUrl" :resolution="resolution" :environment-name="environmentName" />
           </div>
         </el-collapse-transition>
       </template>
+      </section>
+      <!-- 分区二：执行方式，默认取用例自身的执行模式，选择只对本次执行生效 -->
+      <section class="ec-section">
+      <div class="ec-row">
+        <span class="ec-label">执行方式</span>
+        <el-radio-group v-model="modeSelected">
+          <el-tooltip v-for="o in modeOptions" :key="o.mode" :content="o.reason" :disabled="o.available" placement="top">
+            <el-radio-button :label="o.mode" :disabled="!o.available">{{ o.label }}</el-radio-button>
+          </el-tooltip>
+        </el-radio-group>
+      </div>
+      <div v-if="disabledModeReason" class="ec-row ec-reason">
+        <span class="ec-label" />
+        <span class="ec-muted">{{ disabledModeReason }}</span>
+      </div>
+      <el-collapse-transition>
+        <div v-if="rememberModeVisible" class="ec-row ec-remember-mode">
+          <el-checkbox v-model="rememberMode">设为该用例的默认执行方式</el-checkbox>
+          <span class="ec-muted">写入该用例的执行方式，下次打开默认选中它；不勾只影响本次执行</span>
+        </div>
+      </el-collapse-transition>
+      </section>
+      <!-- 分区三：浏览器 + 定位精度同行；两项调优都不改时请求里不带这些字段，与默认执行完全一致 -->
+      <section class="ec-section">
+      <div class="ec-row ec-row-run">
+        <span class="ec-label">
+          浏览器
+          <el-tooltip content="有头会弹出浏览器窗口；执行机部署在服务器上时窗口不可见" placement="top">
+            <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+          </el-tooltip>
+        </span>
+        <el-radio-group v-model="headlessSelected">
+          <el-radio-button :label="false">有头</el-radio-button>
+          <el-radio-button :label="true">无头</el-radio-button>
+        </el-radio-group>
+        <span class="ec-inline-label">
+          定位精度
+          <el-tooltip :content="`开启深度定位或增加重规划次数可提高准确率；执行会更慢、模型调用更多。重规划次数留空时用 Midscene 默认值（当前模型为 ${REPLAN_LIMIT_DEFAULT} 次），步骤复杂、经常因反复重规划失败时可适当调大（1–${REPLAN_LIMIT_MAX}）`" placement="top">
+            <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+          </el-tooltip>
+        </span>
+        <el-switch v-model="deepLocate" active-text="深度定位" />
+        <span class="ec-tuning-limit">
+          重规划次数
+          <el-input-number v-model="replanLimit" :min="1" :max="REPLAN_LIMIT_MAX" :step="1" :precision="0" controls-position="right" :placeholder="`默认 ${REPLAN_LIMIT_DEFAULT}`" />
+        </span>
+      </div>
+      </section>
+      <!-- 分区四：参数 -->
+      <section class="ec-section">
       <transition name="fade">
         <el-alert
           v-if="unresolved.length"
@@ -49,7 +117,12 @@
         />
       </transition>
       <div v-if="rows.length" class="ec-params">
-        <div class="ec-sub">参数（留空 = 不覆盖，沿用环境取值）</div>
+        <div class="ec-sub">
+          参数
+          <el-tooltip content="留空 = 不覆盖，沿用环境取值" placement="top">
+            <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+          </el-tooltip>
+        </div>
         <el-table :data="rows" size="small">
           <el-table-column label="参数" prop="name" width="160">
             <template #default="{ row }"><code>{{ '${' + row.name + '}' }}</code></template>
@@ -65,10 +138,11 @@
         </el-table>
       </div>
       <div v-else class="ec-muted ec-noparams">脚本中没有任何占位符</div>
+      </section>
     </div>
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
-      <el-button type="primary" :loading="loading" @click="confirm">确认执行</el-button>
+      <el-button type="primary" :loading="loading || creatingAccount" @click="confirm">确认执行</el-button>
     </template>
   </el-dialog>
 </template>
@@ -76,25 +150,39 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { QuestionFilled } from '@element-plus/icons-vue'
 import { resolvePlaceholders, type LoginMethod } from '@/api'
+import { createLoginMethod } from '@/api/cases'
 import { buildParamOverrides } from '@/utils/placeholder'
-import { NO_LOGIN_ACCOUNT } from '@/utils/loginAccount'
+import { agentTuningPayload, REPLAN_LIMIT_DEFAULT, REPLAN_LIMIT_MAX } from '@/utils/executionOptions'
+import { NO_LOGIN_ACCOUNT, NEW_LOGIN_ACCOUNT, isNewLoginAccount } from '@/utils/loginAccount'
+import { emptyNewAccountForm, validateNewAccount, toCreatePayload, type NewAccountFormData } from '@/utils/newLoginAccount'
+import NewAccountForm from './NewAccountForm.vue'
+import { modeOptionState, resolveRunOptions, type ExecutionMode, type ModeAvailability } from '@/utils/executionOptions'
 import type { PlaceholderResolution, PlaceholderSource } from '@/types'
 
 /** 确认执行时交给调用方的选择；loginMethodId 未传表示调用方没有启用账户选择 */
 export interface ExecuteConfirmPayload {
   environmentId: string | null
   params: Record<string, string>
-  /** 空串 = 不登录；其余 = 账户 id */
+  /** 本次执行的执行方式（自然语言 / YAML / 代码） */
+  executionMode: ExecutionMode
+  /** 本次是否无头执行 */
+  headless: boolean
+  /** 用户是否勾了"设为该用例的默认执行方式"（仅启用该选项的调用方会收到） */
+  rememberMode?: boolean
+  /** 空串 = 不登录；其余 = 账户 id（在弹窗里新建的账户保存后是它的 id） */
   loginMethodId?: string
-  /** 用户是否勾了"后续都用这个账户" */
-  rememberLogin?: boolean
+  /** Midscene 深度定位：开启时为 true，关闭时不带该字段 */
+  deepLocate?: true
+  /** Midscene 每步重规划次数上限（1–50）；留空时不带该字段 */
+  replanningCycleLimit?: number
 }
 
 /**
  * 单条执行确认框：显示用例自己的执行环境名、未解析占位符提示、可编辑的参数表（留空 = 不覆盖）。
- * 传入 loginMethods 后还可以换登录账户：默认是当前生效的账户，换一个只影响本次执行；
- * 勾选"后续都用这个账户"则由调用方把它写回用例绑定。
+ * 传入 loginMethods 后还可以换登录账户：默认是当前生效的账户，选了别的由调用方写回用例绑定；
+ * 也可以在下拉里选"新建登录账户…"原地填写，确认时保存并选用。
  * 确认后 emit('confirm', payload)，由调用方发起执行；取消不执行。
  * 环境由用例字段决定（仅展示），执行请求不带环境 ID，由后端按用例字段解析。
  */
@@ -115,8 +203,20 @@ const props = defineProps<{
   caseLoginMethodId?: string | null
   /** 所选环境的默认账户 */
   environmentDefaultLoginId?: string | null
-  /** 目标网址；传入（含空串）时，选了"不登录"而网址为空会拦截 */
+  /** 所选环境的地址；有值时新建登录账户的登录网址默认取它 */
+  environmentBaseUrl?: string | null
+  /** 目标网址；传入（含空串）时，选了"不登录"而网址为空且未选环境会拦截 */
   targetUrl?: string | null
+  /** 用例保存的执行方式：作为"执行方式"的默认选中项（空 / 非法 → 自然语言执行） */
+  executionMode?: string | null
+  /** 浏览器默认选中项：true = 无头，false = 有头（一般传全局浏览器模式是否为 headless） */
+  headless?: boolean
+  /** YAML 脚本已生成，可按 YAML 执行；缺省视为可用 */
+  yamlAvailable?: boolean
+  /** 已有可用录制脚本，可按代码脚本执行；缺省视为不可用 */
+  codeModeAvailable?: boolean
+  /** 是否允许把所选执行方式写回为用例默认（显示"设为该用例的默认执行方式"） */
+  canRememberMode?: boolean
 }>()
 const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
@@ -132,13 +232,32 @@ const localEnvId = ref<string | null>(null)
 
 // ── 登录账户 ──
 const loginSelected = ref('')
-const rememberLogin = ref(false)
 const showLogin = computed(() => Array.isArray(props.loginMethods))
-/** 当前生效的账户：用例直绑 > 环境默认 */
-const loginDiffersFromBinding = computed(() => showLogin.value && loginSelected.value !== (props.caseLoginMethodId || ''))
+/** 下拉里选"新建登录账户…"时填写的表单；点确认执行时保存 */
+const newAccount = ref<NewAccountFormData>(emptyNewAccountForm())
+const creatingAccount = ref(false)
+
+// ── Midscene 调优（深度定位 / 重规划次数）：每次打开都回到默认（关闭 / 留空） ──
+const deepLocate = ref(false)
+const replanLimit = ref<number | null>(null)
 
 const loginOptionLabel = (m: LoginMethod) =>
   `${m.type === 'cas' ? 'CAS' : m.type === 'local' ? '本地' : '免登录'} · ${m.username || m.name}`
+
+// ── 执行方式 / 有头无头 ──
+const modeSelected = ref<ExecutionMode>('NLP')
+const headlessSelected = ref(true)
+const rememberMode = ref(false)
+const availability = computed<ModeAvailability>(() => ({
+  yaml: props.yamlAvailable !== false,
+  code: props.codeModeAvailable === true,
+}))
+const modeOptions = computed(() => modeOptionState(availability.value))
+const disabledModeReason = computed(() =>
+  modeOptions.value.filter(o => !o.available).map(o => `${o.label}：${o.reason}`).join('；'))
+/** 用例当前保存的执行方式（CODE 脚本不可用时按 NLP 看，与详情页的取值一致由调用方保证） */
+const savedMode = computed<ExecutionMode>(() => (props.executionMode === 'YAML' || props.executionMode === 'CODE' ? props.executionMode : 'NLP'))
+const rememberModeVisible = computed(() => props.canRememberMode === true && modeSelected.value !== savedMode.value)
 
 const sourceType = (s: PlaceholderSource | 'unresolved') => s === 'env' ? 'primary' : s === 'override' ? 'success' : 'warning'
 const sourceLabel = (s: PlaceholderSource | 'unresolved') => s === 'env' ? '环境变量' : s === 'override' ? '执行传入' : '取不到值'
@@ -175,34 +294,85 @@ const onOpen = () => {
   localEnvId.value = props.environmentId || null
   rows.value = []
   unresolved.value = []
-  // 账户默认用当前生效的那个（用例绑定 > 环境默认），每次打开都不勾"记住"；
+  // 账户默认用当前生效的那个（用例绑定 > 环境默认）；
   // "不登录"用哨兵值：空字符串会被下拉当成未选择而显示占位文字
   loginSelected.value = props.caseLoginMethodId || props.environmentDefaultLoginId || NO_LOGIN_ACCOUNT
-  rememberLogin.value = false
+  newAccount.value = emptyNewAccountForm()
+  deepLocate.value = false
+  replanLimit.value = null
+  // 执行方式默认用用例自己保存的（不可用时回退），浏览器默认跟全局配置；每次打开都不勾"设为默认"
+  const run = resolveRunOptions(props.executionMode, props.headless === false ? 'headful' : 'headless', availability.value)
+  modeSelected.value = run.executionMode
+  headlessSelected.value = run.headless
+  rememberMode.value = false
   load()
 }
 watch(() => props.modelValue, (v) => { if (v) onOpen() }, { immediate: true })
 
-const confirm = () => {
+const confirm = async () => {
   // 界面上用哨兵值表示"不登录"，交给调用方时空串 = 不登录
-  const loginId = loginSelected.value === NO_LOGIN_ACCOUNT ? '' : loginSelected.value
-  // 选了"不登录"就没有登录网址做入口，必须有用例自己的目标网址
-  if (showLogin.value && !loginId && props.targetUrl !== undefined && props.targetUrl !== null
+  let loginId = loginSelected.value === NO_LOGIN_ACCOUNT ? '' : loginSelected.value
+  // 选了"新建登录账户…"：先校验并保存，再用新账户执行
+  if (isNewLoginAccount(loginSelected.value)) {
+    const error = validateNewAccount(newAccount.value, props.environmentBaseUrl)
+    if (error) { ElMessage.warning(error); return }
+    if (!props.projectId) { ElMessage.warning('缺少项目信息，无法新建登录账户'); return }
+    creatingAccount.value = true
+    try {
+      const created = await createLoginMethod(toCreatePayload(newAccount.value, props.projectId, props.environmentBaseUrl))
+      loginId = created.id
+    } catch (e: any) {
+      ElMessage.error(e?.response?.data?.error || e?.message || '保存登录账户失败')
+      return
+    } finally {
+      creatingAccount.value = false
+    }
+  }
+  // 选了"不登录"就没有登录网址做入口：未选执行环境时必须有用例自己的目标网址；
+  // 选了环境则由后端按环境地址兜底
+  if (showLogin.value && !loginId && !props.environmentId && props.targetUrl !== undefined && props.targetUrl !== null
       && !props.targetUrl.trim()) {
-    ElMessage.warning('选择"不登录"时必须有目标网址，请先在用例详情页填写')
+    ElMessage.warning('选择"不登录"时必须有目标网址，或为用例选择执行环境')
     return
   }
   // 不带环境 ID：后端按用例字段解析，环境已删除时自动按"无环境"执行而不是 400
   emit('confirm', {
     environmentId: null,
     params: buildParamOverrides(rows.value),
-    ...(showLogin.value ? { loginMethodId: loginId, rememberLogin: rememberLogin.value } : {}),
+    executionMode: modeSelected.value,
+    headless: headlessSelected.value,
+    ...(props.canRememberMode === true ? { rememberMode: rememberMode.value } : {}),
+    ...(showLogin.value ? { loginMethodId: loginId } : {}),
+    ...agentTuningPayload({ deepLocate: deepLocate.value, replanningCycleLimit: replanLimit.value }),
   })
   emit('update:modelValue', false)
 }
 </script>
 
 <style scoped lang="scss">
+// 标题：比默认的弹窗标题更醒目
+.ec-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 24px;
+}
+.ec-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-text-primary);
+}
+.ec-subtitle { font-size: 12px; color: var(--color-text-secondary); }
+// 分区之间留出间距并用细分隔线区分
+.ec-section + .ec-section {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-border-extra-light);
+}
+.ec-section > .ec-row:last-child { margin-bottom: 0; }
 .ec-row {
   display: flex;
   align-items: center;
@@ -213,11 +383,40 @@ const confirm = () => {
 .ec-label { width: 70px; flex: none; color: var(--color-text-secondary); }
 .ec-login { flex: 1; }
 .ec-login-tag { margin-left: 8px; }
-.ec-remember {
+.ec-new-account { align-items: flex-start; margin-bottom: 4px; }
+.ec-new-account-form { flex: 1; min-width: 0; margin-bottom: 8px; }
+.ec-remember-mode {
   flex-wrap: wrap;
   .ec-muted { flex-basis: 100%; padding-left: 24px; }
 }
-.ec-hint { margin-left: auto; }
+// 与前一个控件同行的字段名：固定宽度对齐，左侧留出间距
+.ec-inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-left: 16px;
+  color: var(--color-text-secondary);
+}
+.ec-row-case, .ec-row-run { flex-wrap: wrap; }
+.ec-case-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.ec-tuning-limit { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-primary); }
+.ec-tuning-limit .el-input-number { width: 104px; }
+// 字段名旁的问号：弱化显示，悬停加深
+.tip-icon {
+  font-size: 14px;
+  color: var(--color-text-placeholder, var(--color-text-secondary));
+  cursor: help;
+  transition: color var(--transition-fast, 0.15s ease);
+  &:hover { color: var(--color-primary); }
+}
+.ec-reason { margin-top: -6px; }
 .ec-muted { color: var(--color-text-secondary); font-size: 12px; }
 .ec-alert { margin-bottom: 12px; }
 .ec-sub { font-size: 12px; color: var(--color-text-regular); margin-bottom: 6px; }

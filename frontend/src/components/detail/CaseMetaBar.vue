@@ -57,25 +57,14 @@
     </div>
 
     <div class="ops">
-      <el-select
-        :model-value="executionMode"
-        class="mode-select"
-        size="default"
-        @update:model-value="onModeChange"
-      >
-        <el-option label="自然语言执行" value="NLP" />
-        <el-option label="YAML 脚本执行" value="YAML" />
-        <el-option label="代码脚本执行" value="CODE" :disabled="!codeModeAvailable" />
-      </el-select>
-
-      <el-button type="primary" :loading="running" @click="emit('execute')">
-        {{ running ? '执行中' : '执行' }}
-      </el-button>
+      <!-- 执行方式（自然语言 / YAML / 代码）与有头 / 无头统一在执行确认框里选择 -->
+      <el-tooltip content="核对环境、登录账户、参数取值，并选择有头 / 无头与执行方式后执行" placement="top" :show-after="300">
+        <el-button type="primary" :loading="running" @click="emit('execute')">
+          {{ running ? '执行中' : '执行' }}
+        </el-button>
+      </el-tooltip>
       <el-tooltip content="查看测试地址、测试描述、脚本按当前环境替换占位符后的内容" placement="top" :show-after="300">
         <el-button @click="emit('preview')">替换预览</el-button>
-      </el-tooltip>
-      <el-tooltip content="先核对环境、参数取值（可临时改参）再执行" placement="top" :show-after="300">
-        <el-button :disabled="running" @click="emit('confirm-execute')">确认执行</el-button>
       </el-tooltip>
       <el-button @click="emit('view-cache')">查看缓存</el-button>
       <el-button :loading="saving" class="save-btn" @click="emit('save')">
@@ -98,15 +87,13 @@ import { formatDate } from '@/utils'
 /**
  * 用例详情顶部元信息条
  * - 身份：名称（内联编辑）、项目、创建时间、最近执行状态与时间、报告入口、登录方式、用例 ID
- * - 操作：执行方式下拉、执行、查看缓存、保存
+ * - 操作：执行（弹出执行确认框）、查看缓存、保存
  */
 const props = withDefaults(defineProps<{
   detail: TestCase
   loginLabel?: string
   loginCacheStatus?: 'cached' | 'uncached' | ''
   loginDisabled?: boolean
-  executionMode?: 'NLP' | 'YAML' | 'CODE'
-  codeModeAvailable?: boolean
   running?: boolean
   saving?: boolean
   dirty?: boolean
@@ -115,8 +102,6 @@ const props = withDefaults(defineProps<{
   loginLabel: '免登录',
   loginCacheStatus: '',
   loginDisabled: false,
-  executionMode: 'NLP',
-  codeModeAvailable: false,
   running: false,
   saving: false,
   dirty: false,
@@ -127,13 +112,11 @@ const emit = defineEmits<{
   (e: 'back'): void
   (e: 'save'): void
   (e: 'execute'): void
-  (e: 'confirm-execute'): void
   (e: 'preview'): void
   (e: 'view-cache'): void
   (e: 'view-report'): void
   (e: 'edit-login'): void
   (e: 'rename', name: string): void
-  (e: 'update:executionMode', mode: 'NLP' | 'YAML' | 'CODE'): void
 }>()
 
 const STATUS_TEXT: Record<CaseStatusType, string> = {
@@ -158,8 +141,6 @@ const statusClass = computed(() => {
 })
 
 const formatDateTime = (value?: string) => value ? formatDate(value, 'YYYY-MM-DD HH:mm') : '-'
-
-const onModeChange = (mode: unknown) => emit('update:executionMode', mode as 'NLP' | 'YAML' | 'CODE')
 
 // ── 名称内联编辑 ──
 const editingName = ref(false)
@@ -389,8 +370,6 @@ const copyId = async () => {
   gap: 8px;
   flex: 0 0 auto;
 }
-
-.mode-select { width: 148px; }
 
 .save-btn { position: relative; }
 

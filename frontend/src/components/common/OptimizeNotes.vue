@@ -1,5 +1,17 @@
 <template>
-  <div v-if="notes.length" class="optimize-notes">
+  <div v-if="notes.length || newItems.length" class="optimize-notes">
+    <!-- 建议参数化：环境里还没有的取值，AI 建议做成新变量；由用户决定是否加入执行环境 -->
+    <div v-if="newItems.length" class="note-row is-new">
+      <span class="note-label">建议参数化</span>
+      <div class="new-item" v-for="item in newItems" :key="item.text">
+        <el-tag size="small" type="info" effect="plain">{{ item.text }}</el-tag>
+        <span class="new-arrow">改为</span>
+        <code class="new-var">${{ '{' + item.name + '}' }}</code>
+        <span v-if="item.reason" class="new-reason">{{ item.reason }}</span>
+        <el-button v-if="item.state !== 'done'" link type="primary" size="small" :loading="item.state === 'saving'" @click="addParameter(item)">加入执行环境</el-button>
+        <span v-else class="new-done">已加入</span>
+      </div>
+    </div>
     <div v-for="note in notes" :key="note.label" class="note-row" :class="{ 'is-warn': note.warn }">
       <span class="note-label">{{ note.label }}</span>
       <template v-if="note.tags?.length">
@@ -11,20 +23,43 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { NlpOptimizeResult } from '@/api/nlp'
+import { computed, ref } from 'vue'
+import type { NlpOptimizeNewParameter, NlpOptimizeResult } from '@/api/nlp'
 import type { BubbleStep } from '@/utils/stepBubbles'
 
 /**
- * AI 优化结果的四类说明：已参数化 / 建议确认 / 提示 / 待确认。
+ * AI 优化结果的说明：建议参数化（环境里还没有的取值）/ 已参数化 / 建议确认 / 提示 / 待确认。
  * 只负责展示；哪一步待确认由 steps 的状态决定，文案规则与创建页、详情页共用。
+ * "加入执行环境"由调用方执行（写环境变量 + 改写步骤），成功后回调 markParameterAdded。
  */
 const props = defineProps<{
-  result?: Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings'> | null
+  result?: Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'newParameters'> | null
   steps?: BubbleStep[]
   /** 尚未确认的推测参数（由候选状态实时给出；不传时退回优化结果里的原始列表） */
   guessed?: string[]
 }>()
+
+const emit = defineEmits<{
+  /** 用户点击"加入执行环境"：调用方写入环境变量并把步骤里的取值改成 ${name} */
+  (e: 'add-parameter', item: NlpOptimizeNewParameter): void
+}>()
+
+interface NewView extends NlpOptimizeNewParameter { state: 'idle' | 'saving' | 'done' }
+const newStates = ref(new Map<string, 'saving' | 'done'>())
+const newItems = computed<NewView[]>(() => (props.result?.newParameters ?? [])
+  .filter(i => i && i.text && i.name)
+  .map(i => ({ ...i, state: newStates.value.get(i.text) ?? 'idle' })))
+
+const addParameter = (item: NewView) => {
+  newStates.value.set(item.text, 'saving')
+  emit('add-parameter', item)
+}
+
+/** 调用方写入成功后回调：该项显示为"已加入" */
+const markParameterAdded = (text: string) => newStates.value.set(text, 'done')
+/** 调用方写入失败时回调：恢复为可再次点击 */
+const resetParameterAdding = (text: string) => newStates.value.delete(text)
+defineExpose({ markParameterAdded, resetParameterAdding })
 
 interface Note {
   label: string
@@ -79,5 +114,43 @@ const notes = computed<Note[]>(() => {
   }
 
   &.is-warn .note-label { background: var(--el-color-warning-light-9); }
+
+  &.is-new {
+    align-items: flex-start;
+
+    .note-label { line-height: 24px; }
+  }
+
+  .new-item {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 24px;
+    line-height: 22px;
+    animation: stp-fade-in var(--transition-base, 0.2s ease);
+
+    + .new-item { margin-top: 4px; }
+  }
+
+  .new-arrow, .new-reason, .new-done { color: var(--color-text-secondary); }
+  .new-reason::before { content: '（'; }
+  .new-reason::after { content: '）'; }
+
+  .new-var {
+    padding: 0 5px;
+    border-radius: var(--border-radius-small);
+    background: var(--el-fill-color);
+    font-family: var(--font-family-mono, ui-monospace, Consolas, monospace);
+    font-size: 12px;
+    color: var(--color-primary);
+  }
+
+  .new-done { color: var(--el-color-success); }
+}
+
+@keyframes stp-fade-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: none; }
 }
 </style>

@@ -25,7 +25,8 @@ const api = async (method, p, body) => {
 const shot = async (page, name) => { await page.waitForTimeout(700); return page.screenshot({ path: path.join(OUT, name + '.png') }) }
 const visibleOptions = async (page) => page.locator('.el-select-dropdown:visible .el-select-dropdown__item').allInnerTexts()
 const openConfirm = async (page) => {
-  await page.getByRole('button', { name: '确认执行' }).first().click()
+  // execution-entry-unify：详情页顶部合并为单个「执行」按钮（exact 以区别弹窗内的「确认执行」）
+  await page.getByRole('button', { name: '执行', exact: true }).first().click()
   await page.locator('.el-dialog:visible').filter({ hasText: '执行确认' }).waitFor()
   await page.locator('.el-select.ec-login').waitFor()
 }
@@ -47,7 +48,7 @@ const openConfirm = async (page) => {
 
   // ── A. 详情页确认执行：换账户 ──
   await page.goto('http://localhost:3000/#/detail/' + CASE1)
-  await page.getByRole('button', { name: '确认执行' }).first().waitFor()
+  await page.getByRole('button', { name: '执行', exact: true }).first().waitFor()
   await openConfirm(page)
   const selText = async () => (await page.locator('.el-select.ec-login').innerText()).replace(/\s+/g, ' ')
   await page.waitForTimeout(600)
@@ -110,7 +111,7 @@ const openConfirm = async (page) => {
 
   // ── B. 不登录且没有目标网址 → 拦截 ──
   await page.goto('http://localhost:3000/#/detail/' + CASE2)
-  await page.getByRole('button', { name: '确认执行' }).first().waitFor()
+  await page.getByRole('button', { name: '执行', exact: true }).first().waitFor()
   await openConfirm(page)
   await page.waitForTimeout(600)
   check('B1 无网址 + 有账户 → 目标网址可留空，弹窗能打开', true)
@@ -131,7 +132,7 @@ const openConfirm = async (page) => {
   const envObj = Array.isArray(envAfter) ? envAfter.find(e => e.id === ENV) : null
   console.log('env put', envPut.status, 'default now', envObj && envObj.defaultLoginMethodId)
   await page.goto('http://localhost:3000/#/detail/' + CASE1)
-  await page.getByRole('button', { name: '确认执行' }).first().waitFor()
+  await page.getByRole('button', { name: '执行', exact: true }).first().waitFor()
   // 用例选 sit 环境并保存
   await page.locator('.env-row .el-select').click()
   await page.locator('.el-select-dropdown:visible .el-select-dropdown__item').first().click()
@@ -172,7 +173,7 @@ const openConfirm = async (page) => {
   }
   await page.route('**/api/platform/nlp/optimize', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mock) }))
   await page.reload()
-  await page.getByRole('button', { name: '确认执行' }).first().waitFor()
+  await page.getByRole('button', { name: '执行', exact: true }).first().waitFor()
   await page.waitForTimeout(800)
   await page.getByRole('button', { name: 'AI 优化' }).first().click()
   const dlg = page.locator('.el-dialog:visible').filter({ hasText: 'AI 优化' })

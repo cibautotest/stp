@@ -81,9 +81,12 @@ public class ExecuteController {
             Map<String, String> params = body != null ? body.getParams() : null;
             // 本次执行临时使用的登录账户（不传 = 不覆盖；空串 = 本次不登录）
             String loginMethodId = body != null ? body.getLoginMethodId() : null;
+            // Midscene 调优：深度定位 / 重规划次数（不传 = 保持默认）
+            Boolean deepLocate = body != null ? body.getDeepLocate() : null;
+            Integer replanningCycleLimit = body != null ? body.getReplanningCycleLimit() : null;
             Long userId = authentication != null ? (Long) authentication.getPrincipal() : null;
             String executionId = caseExecutionService.execute(id, customYaml, null, headless, userId, executionMode,
-                    CaseExecutionService.ExecutionOptions.of(environmentId, params, loginMethodId));
+                    CaseExecutionService.ExecutionOptions.of(environmentId, params, loginMethodId, deepLocate, replanningCycleLimit));
             return ResponseEntity.ok(Map.of("caseId", id, "executionId", executionId));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

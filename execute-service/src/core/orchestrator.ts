@@ -63,6 +63,8 @@ export class Orchestrator {
       targetUrl: input.targetUrl,
       params: input.params,
       cacheKey: input.cacheKey,
+      deepLocate: input.deepLocate,
+      replanningCycleLimit: input.replanningCycleLimit,
     });
 
     const position = await this.queue.getPosition(executionId);
@@ -111,6 +113,8 @@ export class Orchestrator {
       targetUrl: input.targetUrl,
       params: input.params,
       cacheKey: input.cacheKey,
+      deepLocate: input.deepLocate,
+      replanningCycleLimit: input.replanningCycleLimit,
     });
 
     // 4. 推送 queued
