@@ -15,6 +15,18 @@
 | 平台前端端到端 | `node execution-entry-unify/verification/e2e-browser.cjs` | 49/49 |
 | 本地迁移 | `V20261208__environment_variable_sources.sql`（docker 容器 `stp-mysql`） | `environments.variable_sources` 列已存在 |
 
+## 补充：确认框三列对齐（2026-12-08）
+
+按用户标注调整列对齐、字段名字号与参数区标题后复跑：
+
+| 项 | 结果 |
+|---|---|
+| 前端类型检查 | 退出码 0 |
+| 前端 lint（`ExecuteConfirmDialog.vue`） | 0 错误 |
+| 平台前端端到端 | 49/49 |
+| 截图人工核对 | 三列左对齐；字段名 14px 加粗；参数区无标题，问号在表头 |
+| 列位置实测（浏览器量取） | 「定位精度」左边缘 761，参数表第三列左边缘 762；三列宽度各约 243 |
+
 已知问题：`execute-service/tests/logger.test.ts` 4 例失败，报 `DailyLogStream is not a constructor`（`src/utils/logger.ts` 没有导出测试引用的符号）。这两个文件本轮未改动，与本轮无关，未修复。
 
 ## 接口实测（本地 platform-service :8081，临时环境与用例测后已删除）

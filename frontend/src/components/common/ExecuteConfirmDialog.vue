@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     title="执行确认"
-    width="720px"
+    width="760px"
     :close-on-click-modal="false"
     @update:model-value="(v: boolean) => emit('update:modelValue', v)"
     @open="onOpen"
@@ -19,15 +19,17 @@
       <!-- 用例 + 执行环境同行；说明文字收进字段名旁的问号 -->
       <div class="ec-row ec-row-case">
         <span class="ec-label">用例</span>
-        <span class="ec-case-name">{{ caseName || caseId }}</span>
-        <span class="ec-inline-label">
-          执行环境
-          <el-tooltip :content="environmentName ? '环境在用例详情页的“执行环境”中修改并保存' : '该用例未设置环境，脚本里的占位符没有取值，执行时将原样输出；可在用例详情页的“执行环境”里选择'" placement="top">
-            <el-icon class="tip-icon"><QuestionFilled /></el-icon>
-          </el-tooltip>
-        </span>
-        <el-tag v-if="environmentName" type="primary" effect="plain" size="small">{{ environmentName }}</el-tag>
-        <span v-else class="ec-muted">未设置</span>
+        <span class="ec-main ec-case-name">{{ caseName || caseId }}</span>
+        <div class="ec-side">
+          <span class="ec-inline-label">
+            执行环境
+            <el-tooltip :content="environmentName ? '环境在用例详情页的“执行环境”中修改并保存' : '该用例未设置环境，脚本里的占位符没有取值，执行时将原样输出；可在用例详情页的“执行环境”里选择'" placement="top">
+              <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </span>
+          <el-tag v-if="environmentName" type="primary" effect="plain" size="small">{{ environmentName }}</el-tag>
+          <span v-else class="ec-muted">未设置</span>
+        </div>
       </div>
       <!-- 登录账户：默认是这条用例当前生效的账户（用例绑定 > 环境默认）；选了别的账户直接写回用例 -->
       <template v-if="showLogin">
@@ -61,7 +63,7 @@
       <section class="ec-section">
       <div class="ec-row">
         <span class="ec-label">执行方式</span>
-        <el-radio-group v-model="modeSelected">
+        <el-radio-group v-model="modeSelected" class="ec-main">
           <el-tooltip v-for="o in modeOptions" :key="o.mode" :content="o.reason" :disabled="o.available" placement="top">
             <el-radio-button :label="o.mode" :disabled="!o.available">{{ o.label }}</el-radio-button>
           </el-tooltip>
@@ -87,21 +89,23 @@
             <el-icon class="tip-icon"><QuestionFilled /></el-icon>
           </el-tooltip>
         </span>
-        <el-radio-group v-model="headlessSelected">
+        <el-radio-group v-model="headlessSelected" class="ec-main">
           <el-radio-button :label="false">有头</el-radio-button>
           <el-radio-button :label="true">无头</el-radio-button>
         </el-radio-group>
-        <span class="ec-inline-label">
-          定位精度
-          <el-tooltip :content="`开启深度定位或增加重规划次数可提高准确率；执行会更慢、模型调用更多。重规划次数留空时用 Midscene 默认值（当前模型为 ${REPLAN_LIMIT_DEFAULT} 次），步骤复杂、经常因反复重规划失败时可适当调大（1–${REPLAN_LIMIT_MAX}）`" placement="top">
-            <el-icon class="tip-icon"><QuestionFilled /></el-icon>
-          </el-tooltip>
-        </span>
-        <el-switch v-model="deepLocate" active-text="深度定位" />
-        <span class="ec-tuning-limit">
-          重规划次数
-          <el-input-number v-model="replanLimit" :min="1" :max="REPLAN_LIMIT_MAX" :step="1" :precision="0" controls-position="right" :placeholder="`默认 ${REPLAN_LIMIT_DEFAULT}`" />
-        </span>
+        <div class="ec-side">
+          <span class="ec-inline-label">
+            定位精度
+            <el-tooltip :content="`开启深度定位或增加重规划次数可提高准确率；执行会更慢、模型调用更多。重规划次数留空时用 Midscene 默认值（当前模型为 ${REPLAN_LIMIT_DEFAULT} 次），步骤复杂、经常因反复重规划失败时可适当调大（1–${REPLAN_LIMIT_MAX}）`" placement="top">
+              <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </span>
+          <el-switch v-model="deepLocate" active-text="深度定位" />
+          <span class="ec-tuning-limit">
+            重规划次数
+            <el-input-number v-model="replanLimit" :min="1" :max="REPLAN_LIMIT_MAX" :step="1" :precision="0" controls-position="right" :placeholder="`默认 ${REPLAN_LIMIT_DEFAULT}`" />
+          </span>
+        </div>
       </div>
       </section>
       <!-- 分区四：参数 -->
@@ -117,20 +121,18 @@
         />
       </transition>
       <div v-if="rows.length" class="ec-params">
-        <div class="ec-sub">
-          参数
-          <el-tooltip content="留空 = 不覆盖，沿用环境取值" placement="top">
-            <el-icon class="tip-icon"><QuestionFilled /></el-icon>
-          </el-tooltip>
-        </div>
+        <!-- 三列等宽：都只给最小宽度，剩余宽度由表格平均分配 -->
         <el-table :data="rows" size="small">
-          <el-table-column label="参数" prop="name" width="160">
+          <el-table-column label="参数" prop="name" min-width="120">
+            <template #header>
+              <span class="ec-th">参数<el-tooltip content="留空 = 不覆盖，沿用环境取值" placement="top"><el-icon class="tip-icon"><QuestionFilled /></el-icon></el-tooltip></span>
+            </template>
             <template #default="{ row }"><code>{{ '${' + row.name + '}' }}</code></template>
           </el-table-column>
-          <el-table-column label="来源" width="110">
+          <el-table-column label="来源" min-width="120">
             <template #default="{ row }"><el-tag size="small" :type="sourceType(row.source)" disable-transitions>{{ sourceLabel(row.source) }}</el-tag></template>
           </el-table-column>
-          <el-table-column label="本次取值（可改）">
+          <el-table-column label="本次取值（可改）" min-width="120">
             <template #default="{ row }">
               <el-input v-model="row.value" size="small" :placeholder="row.resolved ?? '（留空不覆盖）'" />
             </template>
@@ -380,8 +382,22 @@ const confirm = async () => {
   margin-bottom: 12px;
   font-size: 13px;
 }
-.ec-label { width: 70px; flex: none; color: var(--color-text-secondary); }
-.ec-login { flex: 1; }
+// 字段名：加大加粗、字号统一，小于弹窗标题
+.ec-label { width: 80px; flex: none; font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
+// 第二列（主选项）：固定宽度，各行左边缘对齐，并给第三列留出统一起点
+// 第二列（主选项）：宽度取整行的三分之二（扣掉字段名和间距），第三列因此与下方参数表的第三列左对齐
+.ec-main { width: calc(200% / 3 - 100px); flex: none; min-width: 0; }
+.ec-main.el-radio-group { flex-wrap: nowrap; }
+.ec-login { width: calc(200% / 3 - 100px); flex: none; }
+// 第三列：自成一块，放不下时在这一列内换行（换行后仍与这一列的字段名左对齐）
+.ec-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 8px;
+}
 .ec-login-tag { margin-left: 8px; }
 .ec-new-account { align-items: flex-start; margin-bottom: 4px; }
 .ec-new-account-form { flex: 1; min-width: 0; margin-bottom: 8px; }
@@ -389,22 +405,23 @@ const confirm = async () => {
   flex-wrap: wrap;
   .ec-muted { flex-basis: 100%; padding-left: 24px; }
 }
-// 与前一个控件同行的字段名：固定宽度对齐，左侧留出间距
+// 第三列的字段名：固定宽度且不折行，各行左边缘对齐
 .ec-inline-label {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   flex: none;
-  margin-left: 16px;
-  color: var(--color-text-secondary);
+  width: 76px;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
 }
 .ec-row-case, .ec-row-run { flex-wrap: wrap; }
 .ec-case-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 240px;
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 400;
 }
 .ec-tuning-limit { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-primary); }
 .ec-tuning-limit .el-input-number { width: 104px; }
@@ -419,7 +436,7 @@ const confirm = async () => {
 .ec-reason { margin-top: -6px; }
 .ec-muted { color: var(--color-text-secondary); font-size: 12px; }
 .ec-alert { margin-bottom: 12px; }
-.ec-sub { font-size: 12px; color: var(--color-text-regular); margin-bottom: 6px; }
+.ec-th { display: inline-flex; align-items: center; gap: 2px; }
 .ec-noparams { margin-top: 8px; }
 code {
   background: var(--color-bg-page);
