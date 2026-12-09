@@ -62,20 +62,35 @@
     }
 
     /* ─── Export toolbar ─────────────────────────────────── */
+    /* 工具栏分两行：第一行 标题 / 用户 / 登出，第二行 操作按钮 */
     #midscene-toolbar {
       display: flex;
-      align-items: center;
-      padding: 6px 12px;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      padding: 8px 12px;
       background: var(--midscene-toolbar-bg, #fff);
       border-bottom: 1px solid var(--midscene-toolbar-border, var(--stp-border));
-      gap: 8px;
       flex-shrink: 0;
+    }
+    #midscene-toolbar .toolbar-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    #midscene-toolbar .toolbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 1;
+      min-width: 0;
     }
     #midscene-toolbar .toolbar-title {
       font-size: 13px;
       font-weight: 600;
       color: var(--midscene-toolbar-text, var(--stp-text-2));
-      flex: 1;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -86,81 +101,117 @@
       font-weight: normal;
       margin-left: 6px;
     }
-    #midscene-export-btn {
+    #midscene-user-display {
+      display: inline-block;
+      min-width: 0;
+      max-width: 150px;
+      font-size: 12px;
+      color: var(--stp-text-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* 标题旁的说明问号，说明文字放在 title 里 */
+    .stp-help {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 4px 10px;
+      justify-content: center;
+      flex: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--stp-fill);
+      color: var(--stp-text-3);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: help;
+      user-select: none;
+    }
+    /* 工具栏按钮：同一套尺寸，三种外观（白底描边 / 主色描边 / 主色实底） */
+    .tb-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 10px;
       font-size: 12px;
-      background: var(--stp-primary);
-      color: #fff;
-      border: none;
+      font-weight: 500;
+      font-family: inherit;
+      line-height: 1;
       border-radius: var(--stp-radius-sm);
       cursor: pointer;
-      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
       white-space: nowrap;
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
     }
-    #midscene-export-btn:hover {
-      background: var(--stp-primary-hover);
+    .tb-btn svg {
+      flex: none;
     }
-    #midscene-export-btn:disabled {
-      background: var(--stp-text-4);
+    .tb-btn:disabled {
+      opacity: 0.5;
       cursor: not-allowed;
     }
-    #midscene-random-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 10px;
-      font-size: 12px;
-      background: var(--stp-fill);
-      color: var(--stp-primary);
-      border: 1px solid var(--stp-primary);
-      border-radius: var(--stp-radius-sm);
-      cursor: pointer;
-      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
-      white-space: nowrap;
+    .tb-btn-ghost {
+      background: transparent;
+      color: var(--stp-text-2);
+      border: 1px solid var(--stp-border-strong);
     }
-    #midscene-random-btn:hover {
-      background: var(--stp-primary-soft);
+    .tb-btn-ghost:hover {
+      background: var(--stp-fill);
+      color: var(--stp-text-1);
+    }
+    #midscene-clear-btn:hover {
+      background: var(--stp-danger-soft);
+      border-color: var(--stp-danger-border);
+      color: var(--stp-danger);
     }
     #midscene-logout-btn {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 4px 8px;
+      gap: 5px;
+      height: 26px;
+      padding: 0 8px;
       font-size: 12px;
+      font-weight: 500;
+      font-family: inherit;
       background: transparent;
       color: var(--stp-danger);
-      border: 1px solid var(--stp-danger-border);
+      border: 1px solid transparent;
       border-radius: var(--stp-radius-sm);
       cursor: pointer;
       white-space: nowrap;
+      transition: background-color var(--stp-dur-fast) var(--stp-ease);
     }
     #midscene-logout-btn:hover {
       background: var(--stp-danger-soft);
     }
-    #midscene-clear-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 10px;
-      font-size: 12px;
-      background: var(--stp-fill);
-      color: var(--stp-danger);
-      border: 1px solid var(--stp-danger-border);
-      border-radius: var(--stp-radius-sm);
-      cursor: pointer;
-      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
-      white-space: nowrap;
+    .tb-btn-outline {
+      background: var(--stp-primary-soft);
+      color: var(--stp-primary);
+      border: 1px solid color-mix(in srgb, var(--stp-primary) 36%, transparent);
     }
-    #midscene-clear-btn:hover {
-      background: var(--stp-danger-soft);
+    .tb-btn-outline:hover {
+      background: color-mix(in srgb, var(--stp-primary) 14%, #fff);
+      border-color: var(--stp-primary);
+    }
+    .tb-btn-primary {
+      background: var(--stp-primary);
+      color: #fff;
+      border: 1px solid var(--stp-primary);
+    }
+    .tb-btn-primary:hover {
+      background: var(--stp-primary-hover);
+      border-color: var(--stp-primary-hover);
+    }
+    .tb-btn-primary:disabled {
+      background: var(--stp-text-4);
+      border-color: var(--stp-text-4);
+      color: #fff;
     }
 
     /* ─── Export modal ───────────────────────────────────── */
     #midscene-modal-overlay,
-    #midscene-random-overlay,
     #midscene-page-data-overlay {
       display: none;
       position: fixed;
@@ -175,19 +226,18 @@
       padding: 20px;
     }
     #midscene-modal-overlay.active,
-    #midscene-random-overlay.active,
     #midscene-page-data-overlay.active {
       display: flex;
     }
 
-    /* ─── 填写本页数据（录制时收集页面表单数据） ─────────── */
+    /* ─── 批量填写数据（录制时收集页面表单数据） ─────────── */
     #midscene-page-data-card {
       background: #fff;
       border-radius: var(--stp-radius-lg);
       box-shadow: var(--stp-shadow-lg);
-      max-width: 90vw;
+      max-width: 92vw;
       max-height: 85vh;
-      width: 720px;
+      width: 760px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -198,63 +248,218 @@
       border-top: 1px solid var(--stp-border);
     }
     #midscene-page-data-card .stp-dialog-footer button {
-      padding: 6px 14px;
-      font-size: 12px;
-      border-radius: var(--stp-radius-sm);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 32px;
+      padding: 0 16px;
+      font-size: 13px;
+      font-weight: 500;
+      font-family: inherit;
+      border-radius: var(--stp-radius);
       cursor: pointer;
       border: 1px solid var(--stp-border-strong);
       background: #fff;
       color: var(--stp-text-2);
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
     }
-    #midscene-page-data-card .stp-dialog-footer button:hover { background: var(--stp-fill); }
+    #midscene-page-data-card .stp-dialog-footer button:hover { background: var(--stp-fill); color: var(--stp-text-1); }
     #midscene-page-data-card .stp-dialog-footer .copy-btn {
       background: var(--stp-primary);
       color: #fff;
       border-color: var(--stp-primary);
     }
-    .pd-actions { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
-    .pd-actions button {
-      padding: 5px 12px;
-      font-size: 12px;
-      font-weight: 500;
-      border-radius: var(--stp-radius-sm);
-      cursor: pointer;
-      border: 1px solid var(--stp-border-strong);
-      background: #fff;
-      color: var(--stp-text-2);
-      transition: background var(--stp-dur-fast) var(--stp-ease);
+    #midscene-page-data-card .stp-dialog-footer .copy-btn:hover { background: var(--stp-primary-hover); border-color: var(--stp-primary-hover); }
+    #midscene-page-data-card .stp-dialog-header h3 {
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
-    .pd-actions button:hover { background: var(--stp-fill); }
-    .pd-actions .pd-primary { background: var(--stp-primary); color: #fff; border-color: var(--stp-primary); }
-    .pd-actions .pd-primary:hover { background: var(--stp-primary-hover); }
-    .pd-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    .pd-table th, .pd-table td { padding: 4px 6px; text-align: left; vertical-align: middle; }
-    .pd-table th { font-weight: 600; color: var(--stp-text-2); border-bottom: 1px solid var(--stp-border); }
-    .pd-table input, .pd-table select {
-      width: 100%;
-      padding: 5px 8px;
+    /* 重要说明：浅色底 + 左侧主色竖线，比问号提示更醒目 */
+    .pd-callout {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--stp-text-1);
+      background: var(--stp-primary-soft);
+      border: 1px solid color-mix(in srgb, var(--stp-primary) 20%, transparent);
+      border-left: 3px solid var(--stp-primary);
+      border-radius: var(--stp-radius-sm);
+    }
+    .pd-callout svg {
+      flex: none;
+      margin-top: 3px;
+      color: var(--stp-primary);
+    }
+    .pd-callout strong {
+      font-weight: 600;
+    }
+    .pd-label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-bottom: 4px;
       font-size: 12px;
+      font-weight: 600;
+      color: var(--stp-text-2);
+    }
+    .pd-label-sub {
+      font-weight: 400;
+      color: var(--stp-text-3);
+    }
+    /* 数据分组占满剩余宽度，和「读取本页表单」「添加字段」同一行 */
+    .pd-top-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .pd-ns-field {
+      flex: 1 1 220px;
+      min-width: 0;
+    }
+    .pd-ns-field input {
+      width: 100%;
+      height: 32px;
+      padding: 0 10px;
+      font-size: 13px;
+      font-family: inherit;
+      box-sizing: border-box;
       border: 1px solid var(--stp-border-strong);
       border-radius: var(--stp-radius-sm);
       outline: none;
       background: #fff;
       color: var(--stp-text-1);
+      transition: border-color var(--stp-dur-fast) var(--stp-ease), box-shadow var(--stp-dur-fast) var(--stp-ease);
+    }
+    .pd-ns-field input:focus {
+      border-color: var(--stp-primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
+    }
+    .pd-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 14px;
+      font-size: 13px;
+      font-weight: 500;
+      font-family: inherit;
+      line-height: 1;
+      border-radius: var(--stp-radius);
+      cursor: pointer;
+      border: 1px solid var(--stp-border-strong);
+      background: #fff;
+      color: var(--stp-text-1);
+      white-space: nowrap;
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
+    }
+    .pd-btn:hover { background: var(--stp-fill); border-color: var(--stp-text-4); }
+    .pd-btn.pd-btn-primary { background: var(--stp-primary); color: #fff; border-color: var(--stp-primary); }
+    .pd-btn.pd-btn-primary:hover { background: var(--stp-primary-hover); border-color: var(--stp-primary-hover); }
+    .pd-table-wrap {
+      border: 1px solid var(--stp-border);
+      border-radius: var(--stp-radius);
+      overflow: hidden;
+    }
+    .pd-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
+    .pd-table th, .pd-table td { padding: 8px; text-align: left; vertical-align: middle; }
+    .pd-table th:first-child, .pd-table td:first-child { padding-left: 12px; }
+    .pd-table th:last-child, .pd-table td:last-child { padding-right: 12px; }
+    .pd-table th {
+      font-weight: 600;
+      color: var(--stp-text-2);
+      background: var(--stp-fill);
+      border-bottom: 1px solid var(--stp-border);
+      white-space: nowrap;
+    }
+    .pd-table td { border-bottom: 1px solid var(--stp-border); }
+    .pd-table tbody tr:last-child td { border-bottom: none; }
+    .pd-table tbody tr:hover td { background: #fafbfd; }
+    .pd-table input, .pd-table select {
+      width: 100%;
+      height: 30px;
+      padding: 0 8px;
+      font-size: 12px;
+      font-family: inherit;
+      box-sizing: border-box;
+      border: 1px solid var(--stp-border-strong);
+      border-radius: var(--stp-radius-sm);
+      outline: none;
+      background: #fff;
+      color: var(--stp-text-1);
+      transition: border-color var(--stp-dur-fast) var(--stp-ease), box-shadow var(--stp-dur-fast) var(--stp-ease);
     }
     .pd-table input:focus, .pd-table select:focus {
       border-color: var(--stp-primary);
       box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
     }
     .pd-table .pd-del {
-      padding: 3px 8px;
-      font-size: 11px;
+      padding: 4px 8px;
+      font-size: 12px;
+      font-family: inherit;
       border-radius: var(--stp-radius-sm);
       cursor: pointer;
-      border: 1px solid var(--stp-danger-border);
-      background: #fff;
-      color: var(--stp-danger);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--stp-text-3);
+      transition: background-color var(--stp-dur-fast) var(--stp-ease), border-color var(--stp-dur-fast) var(--stp-ease), color var(--stp-dur-fast) var(--stp-ease);
     }
-    .pd-table .pd-del:hover { background: var(--stp-danger-soft); }
-    .pd-empty { padding: 16px; text-align: center; color: var(--stp-text-3); font-size: 12px; }
+    .pd-table .pd-del:hover { background: var(--stp-danger-soft); border-color: var(--stp-danger-border); color: var(--stp-danger); }
+    /* 侧边栏宽度放不下五列：每条字段改成两行卡片（字段名 / 控件类型，取值 / 变量名），列名显示在控件上方 */
+    @media (max-width: 660px) {
+      #midscene-page-data-card .stp-dialog-body { padding: 16px; }
+      #midscene-page-data-card .stp-dialog-footer { padding: 12px 16px; }
+      .pd-callout { padding: 9px 12px; font-size: 12px; gap: 8px; }
+      .pd-ns-field { flex-basis: 140px; }
+      .pd-table thead { display: none; }
+      .pd-table tbody { display: block; }
+      .pd-table tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 120px auto;
+        grid-template-areas:
+          "name type del"
+          "value var del";
+        column-gap: 8px;
+        row-gap: 10px;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--stp-border);
+      }
+      .pd-table tbody tr:last-child { border-bottom: none; }
+      .pd-table tbody tr:hover { background: #fafbfd; }
+      .pd-table tbody tr:hover td { background: transparent; }
+      .pd-table tbody td,
+      .pd-table tbody td:first-child,
+      .pd-table tbody td:last-child {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 0;
+        border-bottom: none;
+      }
+      .pd-table tbody td::before {
+        font-size: 11px;
+        line-height: 1;
+        color: var(--stp-text-3);
+      }
+      .pd-table tbody td:nth-child(1) { grid-area: name; }
+      .pd-table tbody td:nth-child(2) { grid-area: type; }
+      .pd-table tbody td:nth-child(3) { grid-area: value; }
+      .pd-table tbody td:nth-child(4) { grid-area: var; }
+      .pd-table tbody td:nth-child(5) { grid-area: del; justify-content: center; justify-self: end; }
+      .pd-table tbody td:nth-child(1)::before { content: "字段名"; }
+      .pd-table tbody td:nth-child(2)::before { content: "控件类型"; }
+      .pd-table tbody td:nth-child(3)::before { content: "取值"; }
+      .pd-table tbody td:nth-child(4)::before { content: "变量名"; }
+    }
+    .pd-empty { padding: 20px; text-align: center; color: var(--stp-text-3); font-size: 12px; border: 1px dashed var(--stp-border-strong); border-radius: var(--stp-radius); }
+    .pd-json-group { margin-top: 16px; }
     .pd-json {
       width: 100%;
       min-height: 110px;
@@ -267,6 +472,7 @@
       border-radius: var(--stp-radius-sm);
       outline: none;
       resize: vertical;
+      box-sizing: border-box;
       color: var(--stp-text-2);
     }
     .pd-json:focus { border-color: var(--stp-primary); }
@@ -606,75 +812,6 @@
       border-color: var(--stp-primary) !important;
     }
     #midscene-urlconfig-save:hover { background: var(--stp-primary-hover) !important; }
-
-    /* ─── Random number dialog ───────────────────────────── */
-    #midscene-random-card {
-      overflow: hidden;
-      border-radius: var(--stp-radius-lg);
-      box-shadow: var(--stp-shadow-lg);
-      width: 360px;
-      max-width: 90%;
-    }
-    #midscene-random-card .random-form-group {
-      margin-bottom: 12px;
-      text-align: left;
-    }
-    #midscene-random-card .random-form-group label {
-      display: block;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--stp-text-2);
-      margin-bottom: 4px;
-    }
-    #midscene-random-digits {
-      width: 100%;
-      padding: 8px 12px;
-      font-size: 14px;
-      border: 1px solid var(--stp-border-strong);
-      border-radius: var(--stp-radius);
-      outline: none;
-      box-sizing: border-box;
-    }
-    #midscene-random-digits:focus {
-      border-color: var(--stp-primary);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--stp-primary) 15%, transparent);
-    }
-    #midscene-random-result {
-      min-height: 34px;
-      padding: 8px 10px;
-      margin-bottom: 0;
-      font-family: 'SF Mono', Monaco, Consolas, monospace;
-      font-size: 17px;
-      font-weight: 600;
-      letter-spacing: 1px;
-      color: var(--stp-text-1);
-      background: var(--stp-fill);
-      border: 1px dashed var(--stp-border-strong);
-      border-radius: var(--stp-radius);
-      word-break: break-all;
-    }
-    #midscene-random-btns {
-      display: flex;
-      gap: 10px;
-    }
-    #midscene-random-btns button {
-      flex: 1;
-      padding: 8px 0;
-      font-size: 13px;
-      font-weight: 600;
-      border-radius: var(--stp-radius);
-      cursor: pointer;
-      border: 1px solid var(--stp-border-strong);
-      background: #fff;
-      color: var(--stp-text-2);
-    }
-    #midscene-random-btns button:hover { background: var(--stp-fill); }
-    #midscene-random-generate {
-      background: var(--stp-primary) !important;
-      color: #fff !important;
-      border-color: var(--stp-primary) !important;
-    }
-    #midscene-random-generate:hover { background: var(--stp-primary-hover) !important; }
 
     /* ─── Auth overlay (login mask) ─────────────────── */
     #midscene-auth-overlay {
@@ -1035,6 +1172,43 @@
       color: var(--stp-text-4);
     }
 
+    /* ─── 导出弹窗：新建执行环境 / 高级折叠 ─────────── */
+    #midscene-new-environment-group {
+      background: var(--stp-fill);
+      border-radius: var(--stp-radius);
+      padding: 12px 10px 6px;
+    }
+    #midscene-new-environment-group .midscene-login-field-label {
+      flex-basis: 84px;
+    }
+    .midscene-advanced {
+      margin-top: 4px;
+      padding-top: 10px;
+      border-top: 1px solid var(--stp-border);
+    }
+    .midscene-advanced-toggle {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      width: 100%;
+      padding: 4px 0;
+      background: none;
+      border: none;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--stp-text-2);
+      cursor: pointer;
+    }
+    .midscene-advanced-toggle:hover { color: var(--stp-text-1); }
+    .midscene-advanced-toggle svg {
+      margin-left: auto;
+      color: var(--stp-text-3);
+      transition: transform var(--stp-dur-fast) var(--stp-ease);
+    }
+    .midscene-advanced-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+    #midscene-advanced-body { padding-top: 8px; }
+
     /* ─── Select form-group styling ───────────────── */
     .midscene-form-group select {
       width: 100%;
@@ -1057,7 +1231,6 @@
     /* ─── 统一规格：按钮 / 输入框 / 弹窗标题，与平台前端一致（32px 高、8px 圆角、13px 字、500 字重） ─── */
     #midscene-modal-footer button,
     #midscene-urlconfig-btns button,
-    #midscene-random-btns button,
     #midscene-project-dialog-btns button,
     #midscene-confirm-btns button,
     #midscene-auth-login-btn,
@@ -1074,7 +1247,6 @@
     .midscene-form-group select,
     .midscene-new-login-input,
     #midscene-urlconfig-input,
-    #midscene-random-digits,
     #midscene-auth-card .auth-form-group input,
     #midscene-project-dialog-card select,
     #midscene-project-dialog-card .proj-input {
@@ -1086,7 +1258,6 @@
     }
     #midscene-modal-header h3,
     #midscene-urlconfig-card h3,
-    #midscene-random-card h3,
     #midscene-project-dialog-card h3,
     #midscene-auth-card h3,
     #midscene-confirm-card h3 {
@@ -1097,7 +1268,6 @@
       margin-bottom: 0;
     }
     #midscene-urlconfig-card,
-    #midscene-random-card,
     #midscene-auth-card,
     #midscene-project-dialog-card {
       box-shadow: var(--stp-shadow-lg);
@@ -1159,12 +1329,10 @@
       border-top: 1px solid var(--stp-border);
     }
     #midscene-urlconfig-btns,
-    #midscene-random-btns,
     #midscene-project-dialog-btns {
       margin-top: 0;
     }
     #midscene-urlconfig-btns button,
-    #midscene-random-btns button,
     #midscene-project-dialog-btns button {
       flex: 0 0 auto;
       min-width: 72px;
@@ -1225,7 +1393,6 @@
 
     /* ─── 动效：弹层淡入 + 卡片轻微上浮，步骤项插入淡入（display 切换时动画会重新播放） ─── */
     #midscene-modal-overlay.active,
-    #midscene-random-overlay.active,
     #midscene-urlconfig-overlay.active,
     #midscene-auth-overlay.active,
     #midscene-project-dialog-overlay.active,
@@ -1233,7 +1400,6 @@
       animation: stp-fade var(--stp-dur-base) var(--stp-ease-enter);
     }
     #midscene-modal,
-    #midscene-random-card,
     #midscene-urlconfig-card,
     #midscene-auth-card,
     #midscene-project-dialog-card,
@@ -1380,32 +1546,34 @@
         color: #fde68a;
         border-color: #713f12;
       }
-      /* Random dialog dark */
-      #midscene-random-card {
-        background: #1f2937;
-      }
-      #midscene-random-card h3 { color: #f3f4f6; }
-      #midscene-random-card .random-form-group label { color: #e5e7eb; }
-      #midscene-random-digits {
-        background: #374151;
-        border-color: #4b5563;
+      /* 工具栏按钮 dark */
+      .tb-btn-ghost,
+      .tb-btn-outline {
+        background: transparent;
+        border-color: var(--stp-border-strong);
         color: #e5e7eb;
       }
-      #midscene-random-result {
-        background: #111827;
-        border-color: #374151;
-        color: #e5e7eb;
+      .tb-btn-ghost:hover {
+        background: var(--stp-fill);
+        color: #f3f4f6;
       }
-      #midscene-random-btns button {
-        background: #374151;
-        color: #e5e7eb;
-        border-color: #4b5563;
+      .tb-btn-outline {
+        color: var(--stp-primary);
+        border-color: color-mix(in srgb, var(--stp-primary) 40%, transparent);
       }
-      #midscene-random-btns button:hover { background: #4b5563; }
-      /* Auth overlay dark */
+      .tb-btn-outline:hover {
+        background: var(--stp-primary-soft);
+        border-color: var(--stp-primary);
+      }
+      .tb-btn-primary {
+        color: #fff;
+      }
+      .stp-help {
+        color: #9ca3af;
+      }
       #midscene-logout-btn {
         color: #fca5a5;
-        border-color: #7f1d1d;
+        border-color: transparent;
       }
       #midscene-logout-btn:hover {
         background: #3b1818;
@@ -1469,6 +1637,7 @@
     }
   </style>
   <script defer src="/scripts/stp-file-steps.js"></script>
+  <script defer src="/scripts/step-status.js"></script>
 <script defer src="/scripts/auth.js"></script>
   <script defer src="/scripts/export-test-case.js"></script>
   <script defer src="/static/js/lib-polyfill.cd23d531.js"></script>
@@ -1482,14 +1651,27 @@
 </head>
 <body>
   <div id="midscene-toolbar">
-    <span class="toolbar-title">测试用例可视化插件<span class="toolbar-version">v1.92</span></span>
-    <span id="midscene-contact-icon" title="如有疑问请联系平台负责人：唐天野、田少聪、李玮" style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--stp-fill);color:var(--stp-text-3);font-size:11px;font-weight:bold;cursor:help;margin-left:4px;line-height:1;">?</span>
-    <span id="midscene-user-display" style="display:none; font-size:12px; color:var(--stp-text-3); margin-right:6px;">用户: -</span>
-    <button id="midscene-random-btn" title="生成指定位数随机数并填入聊天输入框">随机数</button>
-    <button id="midscene-clear-btn" title="仅清除历史录制的步骤（登录信息、平台地址、项目选择均保留）">清空</button>
-    <button id="midscene-logout-btn" style="display:none;" title="退出登录">登出</button>
-    <button id="midscene-page-data-btn" title="读取当前页面的表单，把本页填写的数据存成可复用的变量">填写本页数据</button>
-    <button id="midscene-export-btn">导出步骤</button>
+    <div class="toolbar-row">
+      <div class="toolbar-brand">
+        <span class="toolbar-title">测试用例可视化插件<span class="toolbar-version">v1.92</span></span>
+        <span id="midscene-contact-icon" class="stp-help" title="如有疑问请联系平台负责人：唐天野、田少聪、李玮">?</span>
+      </div>
+      <span id="midscene-user-display" style="display:none;">用户: -</span>
+      <button type="button" id="midscene-logout-btn" class="tb-btn" style="display:none;" title="退出登录">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4"/><path d="M18 12H9"/></svg>登出
+      </button>
+    </div>
+    <div class="toolbar-row">
+      <button type="button" id="midscene-page-data-btn" class="tb-btn tb-btn-outline" title="读取当前页面已填写的表单数据，保存为一条「批量填写」步骤；执行时一次填完这些字段">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 18h7"/><rect x="13" y="15.5" width="7" height="5" rx="1.2"/><path d="M14.8 18l1.2 1.2 2.2-2.4"/></svg>批量填写数据
+      </button>
+      <button type="button" id="midscene-clear-btn" class="tb-btn tb-btn-ghost" title="仅清除历史录制的步骤（登录信息、平台地址、项目选择均保留）">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5"/><path d="M14 11v5"/></svg>清空
+      </button>
+      <button type="button" id="midscene-export-btn" class="tb-btn tb-btn-primary">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M8 8l4-4 4 4"/><path d="M4 15v4h16v-4"/></svg>导出步骤
+      </button>
+    </div>
   </div>
   <div id="root"></div>
 
@@ -1523,17 +1705,28 @@
           <input type="text" id="midscene-new-directory-input" placeholder="请输入新目录名称">
         </div>
         <div class="midscene-form-group">
+          <label for="midscene-environment-select">执行环境 <span class="stp-help" title="选了执行环境后，测试网址和登录方式由环境决定：网址取环境地址，登录取环境的默认登录账户。录制时「批量填写数据」收集的数据会写入该环境的变量，用例步骤按 ${分组.变量} 引用；带了页面数据时必须选择执行环境。">?</span></label>
+          <select id="midscene-environment-select">
+            <option value="">— 不使用执行环境 —</option>
+          </select>
+        </div>
+        <div class="midscene-form-group" id="midscene-new-environment-group" style="display:none;">
+          <div class="midscene-login-field-row"><span class="midscene-login-field-label">环境名称 <span class="stp-required">*</span></span><input type="text" id="midscene-new-environment-name" placeholder="如 SIT、UAT" maxlength="50" class="midscene-new-login-input"></div>
+          <div class="midscene-login-field-row"><span class="midscene-login-field-label">环境地址 <span class="stp-required">*</span></span><input type="url" id="midscene-new-environment-url" placeholder="如 https://sit.example.com" class="midscene-new-login-input"></div>
+          <div class="midscene-login-field-row"><span class="midscene-login-field-label">默认登录账户</span><select id="midscene-new-environment-login" class="midscene-new-login-input"><option value="">— 不登录 —</option></select></div>
+        </div>
+        <div class="midscene-form-group" id="midscene-test-url-group">
+          <label for="midscene-test-url">测试网址 <span class="stp-required">*</span> <span class="stp-help" title="自动填写当前页面网址，可修改。免登录时是目标页面；CAS / 本地登录时是登录后的业务页面。">?</span></label>
+          <input type="url" id="midscene-test-url" placeholder="请输入测试网址，如 https://example.com（免登录=目标页面；CAS/本地登录=登录后的业务页面）">
+        </div>
+        <div id="midscene-login-section">
+        <div class="midscene-form-group">
           <label>登录方式 <span class="stp-required">*</span></label>
           <div class="midscene-login-type-group">
             <label class="midscene-login-type-item"><input type="radio" name="midscene-login-type" value="none"> 不用输入账号密码</label>
             <label class="midscene-login-type-item"><input type="radio" name="midscene-login-type" value="cas"> CAS 登录</label>
             <label class="midscene-login-type-item"><input type="radio" name="midscene-login-type" value="local"> 本地登录</label>
           </div>
-        </div>
-        <div class="midscene-form-group" id="midscene-test-url-group">
-          <label for="midscene-test-url">测试网址 <span class="stp-required">*</span></label>
-          <input type="url" id="midscene-test-url" placeholder="请输入测试网址，如 https://example.com（免登录=目标页面；CAS/本地登录=登录后的业务页面）">
-          <div class="midscene-test-url-hint">自动填写当前页面网址，可修改</div>
         </div>
         <div class="midscene-form-group" id="midscene-login-role-group" style="display:none;">
           <label for="midscene-login-role-select">登录角色 <span class="stp-required">*</span></label>
@@ -1543,7 +1736,7 @@
           <div id="midscene-login-cache-hint" class="midscene-login-cache-hint" style="display:none;"></div>
         </div>
         <div class="midscene-form-group" id="midscene-new-login-group" style="display:none;">
-          <label>新建登录账号</label>
+          <label>新建登录账号 <span class="stp-help" title="保存后登录角色的名称默认为账号，可到平台的登录方式列表里修改">?</span></label>
           <div class="midscene-login-field-row"><span class="midscene-login-field-label">登录网址</span><input type="text" id="midscene-new-login-url" placeholder="例如：https://sso.example.com/login" class="midscene-new-login-input"></div>
           <div class="midscene-login-field-row"><span class="midscene-login-field-label">账号</span><input type="text" id="midscene-new-login-username" placeholder="登录账号" class="midscene-new-login-input"></div>
           <div class="midscene-login-field-row"><span class="midscene-login-field-label">密码</span><input type="password" id="midscene-new-login-password" placeholder="登录密码" class="midscene-new-login-input"></div>
@@ -1551,34 +1744,16 @@
           <button type="button" id="midscene-add-extra-step" class="midscene-add-extra-step-btn">新增补充步骤</button>
           <div class="midscene-login-save-row">
             <button type="button" id="midscene-save-login-btn" class="midscene-save-login-btn">确认保存</button>
-            <span class="midscene-login-save-hint">角色名默认为账号</span>
           </div>
         </div>
-        <div class="midscene-form-group">
-          <label>定位精度</label>
-          <div class="midscene-login-type-group">
-            <label class="midscene-login-type-item"><input type="checkbox" id="midscene-deep-locate" value="1"> Midscene 深度定位</label>
-            <label class="midscene-login-type-item" for="midscene-replan-limit">重规划次数
-              <input type="number" id="midscene-replan-limit" min="1" max="50" step="1" placeholder="默认 20" style="width:80px;margin-left:6px;">
-            </label>
-          </div>
-          <div class="midscene-test-url-hint">开启深度定位或增加重规划次数可提高准确率；执行会更慢、模型调用更多。不勾选、留空则按默认执行（重规划次数默认 20 次）。</div>
-        </div>
-        <div class="midscene-form-group">
-          <label for="midscene-environment-select">执行环境</label>
-          <select id="midscene-environment-select">
-            <option value="">— 不使用执行环境 —</option>
-          </select>
-          <div class="midscene-test-url-hint">录制时「填写本页数据」收集的数据会写入该环境的变量，用例步骤按 ${分组.变量} 引用；带了页面数据时必须选择。</div>
-        </div>
-        <div class="midscene-form-group" id="midscene-page-data-section" style="display:none;">
-          <label>页面数据</label>
-          <div class="midscene-test-url-hint" style="margin-bottom:6px;">录制时通过「填写本页数据」收集的表单数据，可重新编辑或删除</div>
-          <div class="midscene-pd-list" id="midscene-page-data-list"></div>
         </div>
         <div class="midscene-form-group">
           <label for="midscene-case-name">用例名称 <span class="stp-required">*</span></label>
           <input type="text" id="midscene-case-name" placeholder="请输入用例名称">
+        </div>
+        <div class="midscene-form-group" id="midscene-page-data-section" style="display:none;">
+          <label>页面数据 <span class="stp-help" title="录制时通过「批量填写数据」收集的表单数据，可重新编辑或删除">?</span></label>
+          <div class="midscene-pd-list" id="midscene-page-data-list"></div>
         </div>
         <div class="midscene-step-list">
           <div class="midscene-step-list-title">
@@ -1587,6 +1762,23 @@
           <div id="midscene-steps-container"></div>
         </div>
         <div class="midscene-step-count" id="midscene-step-count">已选择 0 个步骤</div>
+        <div class="midscene-advanced">
+          <button type="button" class="midscene-advanced-toggle" id="midscene-advanced-toggle" aria-expanded="false" aria-controls="midscene-advanced-body">高级
+            <span class="stp-help" title="定位精度：开启深度定位或增加重规划次数可提高准确率，但执行更慢、模型调用更多。不勾选则关闭深度定位；次数留空按默认 20 次执行。">?</span>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div id="midscene-advanced-body" style="display:none;">
+            <div class="midscene-form-group">
+              <label>定位精度</label>
+              <div class="midscene-login-type-group">
+                <label class="midscene-login-type-item"><input type="checkbox" id="midscene-deep-locate" value="1" checked> Midscene 深度定位</label>
+                <label class="midscene-login-type-item" for="midscene-replan-limit">重规划次数
+                  <input type="number" id="midscene-replan-limit" min="1" max="50" step="1" placeholder="默认 20" style="width:80px;margin-left:6px;">
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
       <div id="midscene-modal-footer" class="stp-dialog-footer">
         <button id="midscene-modal-close-btn">取消</button>
@@ -1618,58 +1810,44 @@
     </div>
   </div>
 
-  <!-- ─── Random Number Dialog ────────────────────────── -->
-  <div id="midscene-random-overlay">
-    <div id="midscene-random-card" class="stp-dialog">
-      <div class="stp-dialog-header">
-        <h3>生成随机数</h3>
-        <button type="button" id="midscene-random-close" class="stp-dialog-close" title="关闭">&times;</button>
-      </div>
-      <div class="stp-dialog-body">
-        <div class="random-form-group">
-          <label for="midscene-random-digits">位数</label>
-          <input type="number" id="midscene-random-digits" value="11" min="1" max="32" placeholder="如 11">
-        </div>
-        <div id="midscene-random-result"></div>
-      </div>
-      <div id="midscene-random-btns" class="stp-dialog-footer">
-        <button type="button" id="midscene-random-cancel">取消</button>
-        <button type="button" id="midscene-random-generate">生成并填入</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ─── Confirm Dialog（替代浏览器原生 confirm） ────── -->
+  <!-- ─── 批量填写数据弹窗（录制时收集页面表单数据） ────── -->
   <div id="midscene-page-data-overlay">
     <div id="midscene-page-data-card" class="stp-dialog">
       <div class="stp-dialog-header">
-        <h3>填写本页数据</h3>
+        <h3>批量填写数据 <span class="stp-help" title="读取当前页面已填写的表单字段，保存为一条「批量填写」步骤；执行时一次填完这些字段，取值按 ${分组.变量名} 从执行环境读取">?</span></h3>
         <button type="button" id="midscene-pd-close" class="stp-dialog-close" title="关闭">&times;</button>
       </div>
       <div class="stp-dialog-body">
-        <div class="midscene-form-group">
-          <label for="midscene-pd-namespace">数据分组 <span class="stp-required">*</span></label>
-          <input type="text" id="midscene-pd-namespace" placeholder="如 customer_page" maxlength="100">
-          <div class="midscene-test-url-hint">按页面地址自动生成，可修改；数据写入执行环境后用 ${分组.变量名} 引用，同一个分组再次填写会合并。</div>
+        <div class="pd-callout">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>
+          <div>读取当前页面上<strong>已填写的</strong>输入框、下拉框、勾选项；<strong>不需要的字段可删除</strong>，<strong>取值可修改</strong>。</div>
         </div>
-        <div class="pd-actions">
-          <button type="button" id="midscene-pd-read" class="pd-primary">读取本页表单</button>
-          <button type="button" id="midscene-pd-add">添加字段</button>
-          <span class="midscene-test-url-hint" style="margin:0;">读取当前页面上已填写的输入框、下拉框、勾选项；不需要的字段可删除，取值可修改</span>
-        </div>
-        <table class="pd-table">
-          <thead>
-            <tr><th style="width:26%;">字段名（页面上显示的名称）</th><th style="width:16%;">控件类型</th><th style="width:28%;">取值</th><th style="width:22%;">变量名</th><th style="width:10%;"></th></tr>
-          </thead>
-          <tbody id="midscene-pd-rows"></tbody>
-        </table>
-        <div class="pd-empty" id="midscene-pd-empty">还没有字段，点击「读取本页表单」或「添加字段」</div>
-        <div class="midscene-form-group" style="margin-top:14px;">
-          <label for="midscene-pd-json">JSON 预览（可直接修改，修改后点「应用」）</label>
-          <textarea id="midscene-pd-json" class="pd-json" spellcheck="false"></textarea>
-          <div class="pd-actions" style="margin-top:6px;">
-            <button type="button" id="midscene-pd-apply-json">应用 JSON</button>
+        <div class="pd-top-row">
+          <div class="pd-ns-field">
+            <label class="pd-label" for="midscene-pd-namespace">数据分组 <span class="stp-required">*</span> <span class="stp-help" title="按页面地址自动生成，可修改；数据写入执行环境后用 ${分组.变量名} 引用，同一个分组再次填写会合并">?</span></label>
+            <input type="text" id="midscene-pd-namespace" placeholder="如 customer_page" maxlength="100">
           </div>
+          <button type="button" id="midscene-pd-read" class="pd-btn pd-btn-primary" title="读取当前页面已填写的表单字段">读取本页表单</button>
+          <button type="button" id="midscene-pd-add" class="pd-btn">添加字段</button>
+        </div>
+        <div class="pd-table-wrap">
+          <table class="pd-table">
+            <thead>
+              <tr>
+                <th style="width:27%;">字段名 <span class="stp-help" title="页面上显示的名称（输入框旁的标签文字），执行时按它找到对应控件，如「客户名称」">?</span></th>
+                <th style="width:16%;">控件类型</th>
+                <th style="width:29%;">取值</th>
+                <th style="width:18%;">变量名</th>
+                <th style="width:10%;"></th>
+              </tr>
+            </thead>
+            <tbody id="midscene-pd-rows"></tbody>
+          </table>
+        </div>
+        <div class="pd-empty" id="midscene-pd-empty">还没有字段，点击「读取本页表单」或「添加字段」</div>
+        <div class="pd-json-group">
+          <label class="pd-label" for="midscene-pd-json">JSON 预览 <span class="pd-label-sub">可直接修改，点击「保存为填写步骤」时自动应用</span></label>
+          <textarea id="midscene-pd-json" class="pd-json" spellcheck="false"></textarea>
         </div>
         <div class="pd-error" id="midscene-pd-error"></div>
       </div>

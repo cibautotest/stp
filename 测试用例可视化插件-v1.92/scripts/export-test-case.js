@@ -448,16 +448,20 @@
     jsonEl.value = JSON.stringify(pageDataJsonOf(ns, rows.filter(function (r) { return r.varName; })), null, 2);
   }
 
-  /** 把 JSON 预览框里改过的内容写回字段表；分组名以 JSON 的键为准 */
+  /**
+   * 把 JSON 预览框里改过的内容写回字段表；分组名以 JSON 的键为准。
+   * 返回是否应用成功（JSON 有误时在弹窗里提示并返回 false）；成功后预览框恢复跟随字段表实时更新
+   */
   function applyPageDataJson() {
     var jsonEl = pdEl('midscene-pd-json');
     var parsed;
-    try { parsed = JSON.parse(jsonEl.value); } catch (e) { pdSetError('JSON 格式有误：' + e.message); return; }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { pdSetError('JSON 必须是一个对象，形如 {"customer_page": {"name": "张三"}}'); return; }
+    try { parsed = JSON.parse(jsonEl.value); } catch (e) { pdSetError('JSON 格式有误：' + e.message); return false; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { pdSetError('JSON 必须是一个对象，形如 {"customer_page": {"name": "张三"}}'); return false; }
     var keys = Object.keys(parsed);
-    if (keys.length !== 1) { pdSetError('JSON 里只能有一个分组（最外层只有一个键）'); return; }
+    if (keys.length !== 1) { pdSetError('JSON 里只能有一个分组（最外层只有一个键）'); return false; }
     var group = parsed[keys[0]];
-    if (!group || typeof group !== 'object' || Array.isArray(group)) { pdSetError('分组下的内容必须是对象'); return; }
+    if (!group || typeof group !== 'object' || Array.isArray(group)) { pdSetError('分组下的内容必须是对象'); return false; }
+    jsonEl.dataset.editing = '';
     var existing = {};
     readPageDataRows().forEach(function (r) { existing[r.varName] = r; });
     var tbody = pdEl('midscene-pd-rows');
@@ -470,6 +474,7 @@
     if (nsEl) nsEl.value = keys[0];
     updatePageDataJson();
     pdSetError('');
+    return true;
   }
 
   function closePageDataDialog() {
@@ -527,6 +532,9 @@
   }
 
   function savePageDataEntry() {
+    // JSON 预览框里改过内容时先应用回字段表（JSON 有误则停在弹窗里提示），再按字段表保存
+    var jsonEl = pdEl('midscene-pd-json');
+    if (jsonEl && jsonEl.dataset.editing === '1' && !applyPageDataJson()) return;
     var ns = pdNamespace();
     if (!ns) { pdSetError('请填写数据分组'); return; }
     if (/[.\[\]()"'`\\${}\s]/.test(ns)) { pdSetError('数据分组不能包含 . [ ] ( ) 引号、空格或 $ { }'); return; }
@@ -635,26 +643,113 @@
     });
   }
 
+  var ENV_CREATE_NEW = '__CREATE_NEW_ENV__';
+
   function loadEnvironmentDropdown(projectId) {
     var selectEl = pdEl('midscene-environment-select');
     if (!selectEl) return;
     selectEl.innerHTML = '<option value="">— 不使用执行环境 —</option>';
-    if (!projectId || !_authToken) return;
+    if (!projectId || !_authToken) { syncEnvironmentVisibility(); return; }
+    var newOpt = document.createElement('option');
+    newOpt.value = ENV_CREATE_NEW;
+    newOpt.textContent = '新建执行环境…';
+    selectEl.appendChild(newOpt);
     var remembered = '';
     try {
       var saved = JSON.parse(localStorage.getItem('midscene_export_env') || '{}');
       remembered = saved[projectId] || '';
     } catch (e) {}
     MidsceneAuth.getEnvironments(_authToken, projectId).then(function (res) {
+      if (!selectEl.isConnected) return;
       var envs = res && res.success ? res.environments || [] : [];
       envs.forEach(function (env) {
         var opt = document.createElement('option');
         opt.value = env.id;
         opt.textContent = env.name + (env.baseUrl ? '（' + env.baseUrl + '）' : '');
-        selectEl.appendChild(opt);
+        selectEl.insertBefore(opt, selectEl.lastChild);
       });
       selectEl.value = remembered;
+      syncEnvironmentVisibility();
     });
+    syncEnvironmentVisibility();
+  }
+
+  // 选了执行环境：测试网址与登录方式由环境决定（环境地址 + 默认登录账户），这两块不再显示
+  function selectedEnvironmentId() {
+    var selectEl = pdEl('midscene-environment-select');
+    var value = selectEl ? selectEl.value : '';
+    return value === ENV_CREATE_NEW ? '' : value;
+  }
+
+  function syncEnvironmentVisibility() {
+    var selectEl = pdEl('midscene-environment-select');
+    var value = selectEl ? selectEl.value : '';
+    var usesEnv = !!value;
+    var testUrlGroup = pdEl('midscene-test-url-group');
+    var loginSection = pdEl('midscene-login-section');
+    var newEnvGroup = pdEl('midscene-new-environment-group');
+    if (testUrlGroup) testUrlGroup.style.display = usesEnv ? 'none' : '';
+    if (loginSection) loginSection.style.display = usesEnv ? 'none' : '';
+    if (newEnvGroup) {
+      var creating = value === ENV_CREATE_NEW;
+      var wasHidden = newEnvGroup.style.display === 'none';
+      newEnvGroup.style.display = creating ? 'block' : 'none';
+      // 每次切换都刷新默认登录账户选项：登录方式列表可能晚于弹窗打开才加载完
+      if (creating) resetNewEnvironmentForm(wasHidden);
+    }
+  }
+
+  // 新建环境：地址预填测试网址的站点地址，默认登录账户列出项目的登录方式
+  function resetNewEnvironmentForm(prefillUrl) {
+    var urlEl = pdEl('midscene-new-environment-url');
+    // 只用 http(s) 网址预填；插件页等地址不作为环境地址
+    if (prefillUrl && urlEl && !urlEl.value) {
+      try {
+        var pageUrl = new URL(pdEl('midscene-test-url').value.trim());
+        if (pageUrl.protocol === 'http:' || pageUrl.protocol === 'https:') urlEl.value = pageUrl.origin;
+      } catch (e) {}
+    }
+    var loginEl = pdEl('midscene-new-environment-login');
+    if (loginEl) {
+      var selected = loginEl.value;
+      loginEl.innerHTML = '<option value="">— 不登录 —</option>';
+      _loginMethods.forEach(function (m) {
+        var opt = document.createElement('option');
+        opt.value = m.id;
+        opt.textContent = (m.type === 'cas' ? 'CAS：' : '本地：') + (m.username || m.name);
+        loginEl.appendChild(opt);
+      });
+      loginEl.value = _loginMethods.some(function (m) { return m.id === selected; }) ? selected : '';
+    }
+  }
+
+  // 确保执行环境就绪（新建环境：先在平台创建，点「生成用例」时才同步；已选 → 原 id）
+  async function ensureEnvironmentId(projectId) {
+    var selectEl = pdEl('midscene-environment-select');
+    if (!selectEl || selectEl.value !== ENV_CREATE_NEW) {
+      return { ok: true, environmentId: selectEl ? selectEl.value : '' };
+    }
+    var name = pdEl('midscene-new-environment-name').value.trim();
+    var baseUrl = pdEl('midscene-new-environment-url').value.trim();
+    var loginMethodId = pdEl('midscene-new-environment-login').value;
+    var created = await MidsceneAuth.createEnvironment(_authToken, {
+      projectId: projectId,
+      name: name,
+      baseUrl: baseUrl,
+      defaultLoginMethodId: loginMethodId || null
+    });
+    if (!created.success) return { ok: false, error: created.error || '创建执行环境失败' };
+    // 重新加载下拉并选中新建的环境；新建的值不记入「上次选择」
+    try {
+      var saved = JSON.parse(localStorage.getItem('midscene_export_env') || '{}');
+      saved[projectId] = created.environment.id;
+      localStorage.setItem('midscene_export_env', JSON.stringify(saved));
+    } catch (e) {}
+    await loadEnvironmentDropdown(projectId);
+    var fresh = pdEl('midscene-environment-select');
+    if (fresh) fresh.value = created.environment.id;
+    syncEnvironmentVisibility();
+    return { ok: true, environmentId: created.environment.id };
   }
 
   function rememberEnvironment(projectId) {
@@ -1381,6 +1476,8 @@
     if (!projectId) return;
     var result = await MidsceneAuth.getLoginMethods(_authToken, projectId);
     if (result.success) _loginMethods = result.methods || [];
+    // 登录方式加载完后再刷新一次：新建执行环境的「默认登录账户」下拉依赖这份列表
+    syncEnvironmentVisibility();
   }
 
   function initLoginTypeBlock() {
@@ -1474,6 +1571,15 @@
     hideBanner();
     var caseNameInput = document.getElementById('midscene-case-name');
     if (caseNameInput) caseNameInput.value = '';
+    setAdvancedOpen(false);
+  }
+
+  // 「高级」折叠（定位精度）：每次打开弹窗默认收起
+  function setAdvancedOpen(open) {
+    var toggle = document.getElementById('midscene-advanced-toggle');
+    var body = document.getElementById('midscene-advanced-body');
+    if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (body) body.style.display = open ? 'block' : 'none';
   }
 
   function hideModal() {
@@ -1499,6 +1605,18 @@
     });
   }
 
+  // 对话区里响应含失败标记的用户气泡文本（按用户气泡切分响应区段）
+  function collectFailedBubbleTexts() {
+    var failed = [];
+    var bubbles = document.querySelectorAll('#root .user-message-bubble');
+    Array.prototype.forEach.call(bubbles, function (bubble) {
+      if (MidsceneStepStatus.hasFailedMarker(collectAssistantText(bubble))) {
+        failed.push(MidsceneStepStatus.normalizeStepText(bubble.textContent));
+      }
+    });
+    return failed;
+  }
+
   // 从步骤日志渲染列表（按弹窗选中项目标注已生成指纹）
   function renderStepsFromLog() {
     var currentPid = getCurrentProjectId();
@@ -1506,8 +1624,16 @@
     var selectedPid = selectEl && selectEl.value && selectEl.value !== '__CREATE_NEW__'
         ? selectEl.value : currentPid;
     var log = getStepLog(currentPid);
-    console.log('[STP-DIAG] renderStepsFromLog 当前项目:', currentPid, '弹窗项目:', selectedPid, '日志条数:', log.length);
-    var steps = annotateExported(log.map(function (e) {
+    // 步骤文本或对话区响应里出现 Task failed 的步骤一定是失败的，纠正录制时可能误判的状态并写回日志
+    var corrected = MidsceneStepStatus.correctFailedSteps(log, collectFailedBubbleTexts());
+    var changed = corrected.some(function (e, i) { return e.status !== log[i].status; });
+    if (changed) {
+      var all = readStepLogAll();
+      all[currentPid] = corrected;
+      writeStepLogAll(all);
+    }
+    console.log('[STP-DIAG] renderStepsFromLog 当前项目:', currentPid, '弹窗项目:', selectedPid, '日志条数:', log.length, '纠正为失败:', changed ? corrected.filter(function (e, i) { return e.status !== log[i].status; }).length : 0);
+    var steps = annotateExported(corrected.map(function (e) {
       return { text: e.text, status: e.status, exported: null };
     }), selectedPid);
     renderStepList(steps);
@@ -1614,9 +1740,21 @@
         if (!newDirName) errors.push('请输入新目录名称');
       }
     }
+    // 选了执行环境：测试网址与登录方式由环境决定，不在这里校验
+    var envSelect = document.getElementById('midscene-environment-select');
+    var envValue = envSelect ? envSelect.value : '';
+    var usesEnv = !!envValue;
+    if (envValue === '__CREATE_NEW_ENV__') {
+      var envName = document.getElementById('midscene-new-environment-name').value.trim();
+      var envUrl = document.getElementById('midscene-new-environment-url').value.trim();
+      if (!envName) errors.push('请输入环境名称');
+      if (!envUrl) errors.push('请输入环境地址');
+    }
     // 登录方式必选
     var loginType = getSelectedLoginType();
-    if (!loginType) {
+    if (usesEnv) {
+      // 由环境的默认登录账户决定登录方式
+    } else if (!loginType) {
       errors.push('请选择登录方式');
     } else if (loginType !== 'none') {
       var roleSelect = document.getElementById('midscene-login-role-select');
@@ -1633,10 +1771,9 @@
       }
     }
     if (!caseName) errors.push('请输入用例名称');
-    if (!testUrl) errors.push('请输入测试网址');
+    if (!testUrl && !usesEnv) errors.push('请输入测试网址');
     if (checkedCount === 0) errors.push('请至少选择一个测试步骤');
     // 带了页面数据的步骤必须选执行环境：数据要写进该环境的变量里，步骤里的占位符才有取值
-    var envSelect = document.getElementById('midscene-environment-select');
     var hasPageData = Object.keys(collectCheckedPageData(getCurrentProjectId())).length > 0;
     if (hasPageData && (!envSelect || !envSelect.value)) {
       errors.push('勾选的步骤里有页面数据，请选择执行环境');
@@ -1758,7 +1895,7 @@
 
   /**
    * 导出弹窗里的 Midscene 调优项：
-   * - 深度定位：勾选返回 true，否则 false
+   * - 深度定位：勾选返回 true，否则 false（默认勾选）
    * - 重规划次数：1–50 的整数才返回，留空 / 越界返回 0（调用方不下发）
    */
   function readDeepLocate() {
@@ -1842,16 +1979,25 @@
       }
       var directoryId = dirResult.directoryId;
 
-      // 确保登录方式就绪（新建角色场景：先创建）
-      var loginResult = await ensureLoginMethodId(projectId);
-      if (!loginResult.ok) {
-        throw new Error(loginResult.error);
+      // 确保执行环境就绪（新建环境：先在平台创建）
+      var envResult = await ensureEnvironmentId(projectId);
+      if (!envResult.ok) {
+        throw new Error(envResult.error);
       }
-      var loginMethodId = loginResult.loginMethodId;
+      var environmentId = envResult.environmentId;
+
+      // 确保登录方式就绪（新建角色场景：先创建）。
+      // 选了执行环境时不指定登录方式，由平台取环境的默认登录账户
+      var loginMethodId = '';
+      if (!environmentId) {
+        var loginResult = await ensureLoginMethodId(projectId);
+        if (!loginResult.ok) {
+          throw new Error(loginResult.error);
+        }
+        loginMethodId = loginResult.loginMethodId;
+      }
 
       // 页面数据：勾选步骤里带的页面数据 → midsceneJson，由平台写入所选执行环境
-      var envSelect = document.getElementById('midscene-environment-select');
-      var environmentId = envSelect ? envSelect.value : '';
       var midsceneJson = Object.keys(midsceneJsonByStep).length ? midsceneJsonByStep : undefined;
 
       var resp = await fetch(platformUrl + '/api/platform/execute/create-and-execute', {
@@ -1866,7 +2012,8 @@
           loginMethodId: loginMethodId || undefined,
           name: caseName,
           nlp: nlpText,
-          targetUrl: testUrl || undefined,
+          // 选了执行环境时不传测试网址，由平台按环境地址处理
+          targetUrl: (environmentId ? '' : testUrl) || undefined,
           environmentId: environmentId || undefined,
           midsceneJson: midsceneJson,
           // Midscene 调优：不勾选 / 留空时不下发，平台与执行机按默认处理
@@ -1964,72 +2111,6 @@
         showBanner(result.error, 'error');
       }
     });
-  }
-
-  // ─── 随机数生成 ────────────────────────────────────────────
-  function openRandomDialog() {
-    var overlay = document.getElementById('midscene-random-overlay');
-    if (overlay) overlay.classList.add('active');
-    var digitsEl = document.getElementById('midscene-random-digits');
-    if (digitsEl) digitsEl.focus();
-    generateRandomPreview();
-  }
-
-  function closeRandomDialog() {
-    var overlay = document.getElementById('midscene-random-overlay');
-    if (overlay) overlay.classList.remove('active');
-  }
-
-  function generateRandomPreview() {
-    var digitsEl = document.getElementById('midscene-random-digits');
-    var resultEl = document.getElementById('midscene-random-result');
-    if (!digitsEl || !resultEl) return '';
-    var digits = parseInt(digitsEl.value, 10);
-    if (!digits || digits < 1) digits = 11;
-    if (digits > 32) digits = 32;
-    var num = '';
-    for (var i = 0; i < digits; i++) {
-      num += i === 0 ? String(1 + Math.floor(Math.random() * 9)) : String(Math.floor(Math.random() * 10));
-    }
-    resultEl.textContent = num;
-    return num;
-  }
-
-  // 将文本插入聊天输入框（兼容 React 受控组件）
-  function insertIntoChatInput(text) {
-    var el = document.querySelector('#root textarea') || document.querySelector('textarea');
-    if (el && el.tagName === 'TEXTAREA') {
-      var cur = el.value;
-      var pos = (typeof el.selectionStart === 'number') ? el.selectionStart : cur.length;
-      var newText = cur.slice(0, pos) + text + cur.slice(pos);
-      var setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
-      setter.call(el, newText);
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.focus();
-      return true;
-    }
-    el = document.querySelector('#root [contenteditable="true"]') || document.querySelector('[contenteditable="true"]');
-    if (el && el.isContentEditable) {
-      el.focus();
-      document.execCommand('insertText', false, text);
-      return true;
-    }
-    return false;
-  }
-
-  function handleRandomGenerate() {
-    var num = generateRandomPreview();
-    if (!num) return;
-    var inserted = insertIntoChatInput(num);
-    if (inserted) {
-      closeRandomDialog();
-    } else {
-      try {
-        navigator.clipboard.writeText(num).catch(function () {});
-      } catch (e) {}
-      var resultEl = document.getElementById('midscene-random-result');
-      if (resultEl) resultEl.textContent = num + '（未找到输入框，已复制到剪贴板，请手动粘贴）';
-    }
   }
 
   // ─── Project cache helpers ─────────────────────────────────
@@ -2401,7 +2482,7 @@
     if (pdBtn) {
       pdBtn.disabled = _state !== STATE.READY;
       pdBtn.title = _state === STATE.READY
-        ? '读取当前页面的表单，把本页填写的数据存成可复用的变量'
+        ? '读取当前页面已填写的表单数据，保存为一条「批量填写」步骤；执行时一次填完这些字段'
         : '请先登录并选择项目';
     }
     if (!btn) return;
@@ -2594,8 +2675,6 @@
             if (modalActive) hideModal();
             var pdActive = document.getElementById('midscene-page-data-overlay').classList.contains('active');
             if (pdActive) closePageDataDialog();
-            var randomActive = document.getElementById('midscene-random-overlay').classList.contains('active');
-            if (randomActive) closeRandomDialog();
             var urlActive = document.getElementById('midscene-urlconfig-overlay').classList.contains('active');
             if (urlActive) closeUrlConfigDialog();
           }
@@ -2612,7 +2691,6 @@
 
       // 弹窗右上角关闭 = 取消（登录遮罩是阻断式的，没有关闭按钮）
       bindOnce(document.getElementById('midscene-urlconfig-close'), 'stpUrlClose', 'click', closeUrlConfigDialog);
-      bindOnce(document.getElementById('midscene-random-close'), 'stpRandomClose', 'click', closeRandomDialog);
       bindOnce(document.getElementById('midscene-proj-dialog-close'), 'stpProjClose', 'click', function () {
         hideProjectDialog();
         showAuthOverlay();
@@ -2621,7 +2699,11 @@
       // Logout button
       bindOnce(document.getElementById('midscene-logout-btn'), 'stpLogout', 'click', handleLogout);
 
-      // 填写本页数据：工具栏入口 + 弹窗内各按钮
+      // 批量填写数据：工具栏入口 + 弹窗内各按钮（JSON 在保存时自动应用，不再单独提供「应用 JSON」）
+      bindOnce(document.getElementById('midscene-environment-select'), 'stpEnvSelect', 'change', function () { syncEnvironmentVisibility(); });
+      bindOnce(document.getElementById('midscene-advanced-toggle'), 'stpAdvancedToggle', 'click', function () {
+        setAdvancedOpen(this.getAttribute('aria-expanded') !== 'true');
+      });
       bindOnce(document.getElementById('midscene-page-data-btn'), 'stpPdOpen', 'click', function () { openPageDataDialog(); });
       bindOnce(document.getElementById('midscene-pd-close'), 'stpPdClose', 'click', closePageDataDialog);
       bindOnce(document.getElementById('midscene-pd-cancel'), 'stpPdCancel', 'click', closePageDataDialog);
@@ -2640,24 +2722,10 @@
         });
       });
       bindOnce(document.getElementById('midscene-pd-add'), 'stpPdAdd', 'click', function () { addPageDataRow(); });
-      bindOnce(document.getElementById('midscene-pd-apply-json'), 'stpPdApply', 'click', applyPageDataJson);
       bindOnce(document.getElementById('midscene-pd-json'), 'stpPdJson', 'input', function () { this.dataset.editing = '1'; });
       bindOnce(document.getElementById('midscene-pd-namespace'), 'stpPdNs', 'input', updatePageDataJson);
       bindOnce(document.getElementById('midscene-page-data-overlay'), 'stpPdOverlay', 'click', function (e) {
         if (e.target === this) closePageDataDialog();
-      });
-
-      // Random number button + dialog
-      bindOnce(document.getElementById('midscene-random-btn'), 'stpRandom', 'click', openRandomDialog);
-      bindOnce(document.getElementById('midscene-random-generate'), 'stpRandomGen', 'click', handleRandomGenerate);
-      bindOnce(document.getElementById('midscene-random-cancel'), 'stpRandomCancel', 'click', closeRandomDialog);
-      var randomDigitsEl = document.getElementById('midscene-random-digits');
-      bindOnce(randomDigitsEl, 'stpRandomInput', 'input', generateRandomPreview);
-      bindOnce(randomDigitsEl, 'stpRandomKey', 'keydown', function (e) {
-        if (e.key === 'Enter') handleRandomGenerate();
-      });
-      bindOnce(document.getElementById('midscene-random-overlay'), 'stpRandomOverlay', 'click', function (e) {
-        if (e.target === this) closeRandomDialog();
       });
 
       // 平台地址配置弹窗事件

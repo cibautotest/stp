@@ -265,6 +265,30 @@
     }
   }
 
+  // ─── Create environment ────────────────────────────────────
+  /**
+   * @param {string} token
+   * @param {{projectId: string, name: string, baseUrl: string, defaultLoginMethodId?: string}} payload
+   * @returns {Promise<{success: boolean, environment?: object, error?: string}>}
+   */
+  async function createEnvironment(token, payload) {
+    var platformUrl = getPlatformUrl();
+    try {
+      var resp = await fetch(platformUrl + '/api/platform/environments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify(payload)
+      });
+      if (resp.ok) {
+        return { success: true, environment: await resp.json() };
+      }
+      var errData = await resp.json().catch(function () { return {}; });
+      return { success: false, error: errData.error || '创建执行环境失败' };
+    } catch (e) {
+      return { success: false, error: '网络错误，请检查平台是否已启动' };
+    }
+  }
+
   // ─── Expose to global scope ────────────────────────────────
   window.MidsceneAuth = {
     login: login,
@@ -275,6 +299,7 @@
     getLoginMethods: getLoginMethods,
     createLoginMethod: createLoginMethod,
     getEnvironments: getEnvironments,
+    createEnvironment: createEnvironment,
     getPlatformUrl: getPlatformUrl
   };
 })();
