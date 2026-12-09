@@ -144,3 +144,32 @@ build (tsc)             exit=0
 $ mvn -q -pl platform-service -am compile -DskipTests -Denforcer.skip   (JAVA_HOME=JDK 17)
 MVN_EXITCODE=0
 ```
+
+## START 启动超时与运行中无法登录（2026-12-09）
+
+修复后完整运行 `start-platform.bat`（JDK 11）：约 42 秒全部就绪，三条登录链路（8081 / 8080 / 3000）均返回 200。
+
+修复过程中复现到一次「平台起不来」：给文件日志用普通编码器时，日志格式里的 `%tid` 报 Logback 配置错误；改用 `TraceIdPatternLogbackLayout` 后恢复。
+
+2026-12-09 14:46 复核（服务由 `start-platform.bat` 启动，运行中）：
+
+```
+port 3000 listening=1
+port 3001 listening=1
+port 8080 listening=2
+port 8081 listening=1
+port 8761 listening=2
+8081 health=200 {"status":"UP"}
+3001 health=200 {"status":"ok","uptime":1418.7}
+backend/platform-service/logs/platform-service.log  size=1606865  lastWrite=2026-12-09 14:46:19
+```
+
+日志末行示例（文件输出带 `[TID: N/A]` 字段）：
+
+```
+2026-12-09 14:46:19.772 WARN  [org.springframework.kafka.KafkaListenerEndpointContainer#0-0-C-1] [TID: N/A] platform-service o.apache.kafka.clients.NetworkClient - [Consumer clientId=consumer-platform...
+```
+
+bat 改动按 GBK 写回、无 BOM（`size=10976 bom=False`）。
+
+未复测：长时间空闲后的数据库连接（START-06）、超时分支的日志打印（START-03）。

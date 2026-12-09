@@ -41,6 +41,18 @@
 - `DailyLogStream`：写入时按本地日期选择 `logs/execute-service-YYYY-MM-DD.log`，跨天自动切换；`pruneOldLogs` 在启动时删除超过 `LOG_MAX_AGE_DAYS`（默认 7）的旧文件。
 - 实测发现 pino **只认第二参数** `pino(opts, stream)`：原代码的 `streams: [...]` 与开发模式的 `transport` 之外的文件输出均被静默忽略，非开发模式实际只写 stdout。现改为 `pino(baseOptions, pino.multistream([...]))`。
 
+## 8. 启动超时与运行中无法登录（见 tasks.md 4.x）
+
+- **现象**：`start-platform.bat` 报「Platform Service :8081 超时」；以及服务运行一段时间后无法登录、重启也起不来。
+- **排查结论**：用户那次的输出只在 cmd 窗口里，没有落盘，无法还原当时的具体报错。前一天的平台日志里有 `Communications link failure` 与 `connection disabled`，说明数据库连接在空闲后被断开；本机 MySQL 由 Docker 容器提供，端口转发会回收长时间空闲的连接。
+- **处理**（都是提高可诊断性与连接可靠性的加固，不是已定位到唯一根因的修复）：
+  - bat 在启动前清理占用服务端口的残留进程，避免端口被占导致服务起不来；
+  - platform-service 的日志同时写入文件，之后启动失败可以直接看文件；
+  - 启动超时时把文件日志末 40 行打印到窗口；
+  - Druid 开启 `test-on-borrow`，取连接时先校验可用，坏连接不会被业务请求拿到。本地规模下每次取连接多一次校验的开销可以接受。
+- **日志文件位置**：bat 在 `backend` 目录下执行 `mvn -pl platform-service spring-boot:run`，日志实际落在 `backend/platform-service/logs/platform-service.log`。
+- **Logback 注意**：平台的日志格式里用了 SkyWalking 的 `%tid`，文件输出必须使用 `TraceIdPatternLogbackLayout`，用普通编码器会报 Logback 配置错误，服务起不来。
+
 ## 风险与回滚
 
 - 初始化脚本对"已存在"类错误放行，依赖执行后结构校验兜底；校验清单需随新增迁移同步维护（新增 V 脚本时追加一行）。

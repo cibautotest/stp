@@ -23,3 +23,11 @@
 - [x] 3.1 `HttpRequestLoggingFilter` 请求/响应/Body 日志降为 DEBUG
 - [x] 3.2 `ExecutionStatusSyncService`：核实后无需改动（原本仅在存在 RUNNING 记录时打印）
 - [x] 3.3 后端 `mvn compile` 通过
+
+## 4. 启动超时与运行中无法登录（2026-12-09）
+
+- [x] 4.1 `start-platform.bat` 启动前清理占用 3000 / 执行引擎 / 8080 / 8081 / 8761 端口的残留进程
+- [x] 4.2 platform-service 增加文件日志 `backend/platform-service/logs/platform-service.log`（按大小与时间滚动）
+- [x] 4.3 bat 的 Platform 启动超时分支打印文件日志末 40 行，路径指向实际日志位置
+- [x] 4.4 Druid 开启 `test-on-borrow`，避免拿到已被数据库端断开的空闲连接
+- [x] 4.5 实测：完整运行 bat，各服务就绪；健康检查与文件日志落盘
