@@ -51,6 +51,14 @@ public class TestCase {
     @Schema(description = "Execution environment ID (environments.id). Case-level: only this case uses it; empty = no environment", maxLength = 64)
     private String environmentId;
 
+    @Size(max = 200000, message = "caseVariables length must be at most 200000")
+    @Schema(description = "Case variables as a nested JSON object (same rules as environment variables); referenced as ${case.path}. Missing = unchanged, {} = cleared", maxLength = 200000)
+    private String caseVariables;
+
+    @Size(max = 200000, message = "caseVariableSources length must be at most 200000")
+    @Schema(description = "Case variable source marks as a JSON object (variable path → manual / import); display only", maxLength = 200000)
+    private String caseVariableSources;
+
     @NotBlank(message = "nlp is required")
     @Size(max = 20000, message = "nlp length must be at most 20000")
     @Schema(description = "Natural-language test instruction", requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 20000)

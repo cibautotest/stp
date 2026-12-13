@@ -176,6 +176,19 @@ export function resultToSteps(result: NlpOptimizeResult): BubbleStep[] {
   })
 }
 
+/**
+ * 用户已确认（AI 优化「应用」/ 智能参数化「采纳」）后的步骤：状态归为 optimized、清空 issue。
+ * 采纳即代表用户已逐条看过并接受，详情页不该再挂「需人工检查 / 待确认」标红与报错文案；
+ * 空指令的步骤没有可执行内容，仍保留需人工处理标记。
+ */
+export function confirmSteps(steps: BubbleStep[]): BubbleStep[] {
+  return steps.map(step => ({
+    ...step,
+    status: step.instruction.trim() ? 'optimized' : 'manual_review',
+    issues: [],
+  }))
+}
+
 /** 移动步骤，返回新数组；越界或原位移动时返回等价数组 */
 export function moveStep<T>(steps: T[], from: number, to: number): T[] {
   if (from === to || from < 0 || to < 0 || from >= steps.length || to >= steps.length) return [...steps]

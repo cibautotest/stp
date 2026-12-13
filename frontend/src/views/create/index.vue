@@ -70,7 +70,7 @@
           show-save
           :saving="savingLogin"
           :default-login-url="currentEnv?.baseUrl"
-          :variables="variables"
+          :variables="envVariables"
           :resolution="resolution"
           :environment-name="environmentName"
           @save="saveNewLoginMethod"
@@ -84,6 +84,20 @@
         <PlaceholderInput v-model="noneUrl" placeholder="例如：https://www.example.com（可用 ${baseUrl} 引用环境地址）" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
       </div>
       </el-collapse-transition>
+
+      <!-- 用例变量：只在本用例生效，与环境变量同构（列表 / JSON / 导入 / 导出）；修改留在草稿，随用例一起保存 -->
+      <div class="form-item">
+        <div class="vars-head">
+          <el-button link type="primary" @click="varsVisible = !varsVisible">
+            <el-icon :class="{ 'is-open': varsVisible }"><ArrowRight /></el-icon>
+            用例变量<span v-if="caseVarCount" class="vars-count">{{ caseVarCount }}</span>
+          </el-button>
+          <span class="field-tip">测试指令里用 ${{ '{case.路径}' }} 引用；环境变量写 ${{ '{env.路径}' }}</span>
+        </div>
+        <el-collapse-transition>
+          <CaseVariablesEditor v-if="varsVisible" v-model="caseVariablesDraft" v-model:sources="caseVariableSourcesDraft" />
+        </el-collapse-transition>
+      </div>
 
       <div class="form-item">
         <label class="form-label">测试指令（NLP） <span class="required">*</span></label>
@@ -116,13 +130,16 @@
           <el-button link size="small" @click="undoOptimize">撤销优化</el-button>
         </div>
         <StepBubbles v-model="steps" :picker="pick.picker" />
-        <OptimizeNotes ref="optimizeNotesRef" :result="optimizeMeta" :steps="steps" :guessed="pick.guessedNames.value" @add-parameter="addNewParameter" />
+        <OptimizeNotes ref="optimizeNotesRef" :result="optimizeMeta" :steps="steps" :guessed="pick.guessedNames.value" :env-available="!!caseEnvId" @add-parameter="addNewParameter" />
       </div>
       </el-collapse-transition>
 
       <div class="action-buttons">
         <el-button :disabled="!nlpInstruction.trim()" @click="previewVisible = true">替换预览</el-button>
-        <el-button :loading="optimizing" :disabled="optimizing || !nlpInstruction.trim()" @click="handleOptimize">
+        <el-button :disabled="!nlpInstruction.trim()" @click="openParameterize">
+          <el-icon><Operation /></el-icon>智能参数化
+        </el-button>
+        <el-button :disabled="optimizing || !nlpInstruction.trim()" @click="handleOptimize">
           <el-icon><MagicStick /></el-icon>AI 优化
         </el-button>
         <el-button type="primary" :disabled="optimizing || !currentProjectId" @click="handleCreate">
@@ -147,6 +164,33 @@
       </template>
     </el-dialog>
 
+    <!-- 智能参数化三栏工作台：左栏 AI 解析（手动触发）、中栏候选勾选、右栏替换后预览；采纳后只写回描述草稿 -->
+    <NlpParameterizeWorkbench
+      v-model="parameterizeVisible"
+      :nlp="nlpInstruction"
+      :project-id="currentProjectId"
+      :environment-id="caseEnvId"
+      :environment-name="currentEnv?.name"
+      :case-variables="caseVariablesDraft"
+      source="create"
+      @update:environment-id="caseEnvId = $event"
+      @adopt="onParameterizeAdopt"
+    />
+
+    <!-- AI 优化三栏工作台：左栏思考过程、中栏变量替换候选、右栏优化后步骤；应用后只写回描述草稿 -->
+    <NlpOptimizeWorkbench
+      v-model="optimizeVisible"
+      :nlp="nlpInstruction"
+      :project-id="currentProjectId"
+      :environment-id="caseEnvId"
+      :environment-name="currentEnv?.name"
+      :case-variables="caseVariablesDraft"
+      source="create"
+      @update:environment-id="caseEnvId = $event"
+      @apply="onWorkbenchApply"
+      @discard="onWorkbenchDiscard"
+    />
+
     <!-- 替换预览：按当前环境解析结果展示占位符替换后的内容 -->
     <el-dialog v-model="previewVisible" title="替换预览" width="720px" append-to-body>
       <div class="preview-dialog">
@@ -161,12 +205,17 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MagicStick, Plus, Loading, QuestionFilled } from '@element-plus/icons-vue'
-import { PlaceholderInput, ResolvedPreview, StepBubbles, OptimizeNotes, NewAccountForm } from '@/components/common'
+import { ArrowRight, MagicStick, Operation, Plus, Loading, QuestionFilled } from '@element-plus/icons-vue'
+import { PlaceholderInput, ResolvedPreview, StepBubbles, OptimizeNotes, NewAccountForm, NlpOptimizeWorkbench, NlpParameterizeWorkbench } from '@/components/common'
+import CaseVariablesEditor from '@/components/common/CaseVariablesEditor.vue'
 import { PlaceholderEditor } from '@/components/code'
 import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
 import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
-import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable, replaceLiteralWithPlaceholder } from '@/utils/placeholder'
+import {
+  caseVariablesTree, environmentTree, isTestUrlAcceptable, placeholderNames as placeholderNamesOf,
+  replaceLiteralWithPlaceholder,
+} from '@/utils/placeholder'
+import { countLeaves } from '@/utils/variableTree'
 import { useProjectStore, useCaseStore } from '@/stores'
 import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
 import { updateEnvironment, addEnvironmentVariable } from '@/api'
@@ -176,9 +225,9 @@ import {
   type CaseDirectory, type LoginMethod, type LoginMethodType,
 } from '@/api/cases'
 import { optimizeNlp, reportOptimizeAdoption, type NlpOptimizeMode, type NlpOptimizeNewParameter, type NlpOptimizeResult } from '@/api/nlp'
-import { resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
+import { confirmSteps, resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
-import { saveCaseSteps } from '@/utils/caseStepsStorage'
+import { saveCaseSteps, stepsFromText } from '@/utils/caseStepsStorage'
 import {
   NO_LOGIN_ACCOUNT, NEW_LOGIN_ACCOUNT,
   isNoLoginAccount, isNewLoginAccount,
@@ -337,6 +386,11 @@ const resolveAccountId = async (): Promise<string | null> => {
 const caseName = ref('')
 const caseDescription = ref('')
 const nlpInstruction = ref('')
+/** 用例变量草稿（JSON 字符串）：新用例还没有 ID，变量留在页面，随用例创建一并提交 */
+const caseVariablesDraft = ref<string | null>(null)
+const caseVariableSourcesDraft = ref<string | null>(null)
+const varsVisible = ref(false)
+const caseVarCount = computed(() => countLeaves(caseVariablesTree(caseVariablesDraft.value)))
 
 // ── 占位符解析与补全 ──
 /** 参与占位符扫描的文本：NLP、目标网址、内联新建登录方式的字段 */
@@ -348,8 +402,19 @@ const { resolution, environmentName } = usePlaceholderResolution(
   currentProjectId,
   placeholderTexts,
   computed(() => caseEnvId.value),
+  { caseVariables: caseVariablesDraft },
 )
-const { variables } = usePlaceholderSuggestions(currentProjectId, caseEnvId)
+/** 变量树：用例上下文 → 带来源的虚拟树（用例变量 + 环境变量）；envVariables 是纯环境变量树，给只能引用环境变量的登录方式字段 */
+const { variables, envVariables, environment } = usePlaceholderSuggestions(currentProjectId, caseEnvId, caseVariablesDraft)
+/** 解析用例变量来源表（变量名 → manual / import）；只用于展示 */
+const parseCaseVariableSources = (json: string | null | undefined): Record<string, 'manual' | 'import'> => {
+  try {
+    const parsed = JSON.parse(json || '{}') as Record<string, unknown>
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, 'manual' | 'import'>) : {}
+  } catch {
+    return {}
+  }
+}
 
 // ── AI 优化：统一 NLP 优化服务，结果以步骤气泡展示并可修改 ──
 const steps = ref<BubbleStep[]>([])
@@ -366,27 +431,52 @@ const optimizeNotesRef = ref<InstanceType<typeof OptimizeNotes> | null>(null)
  * AI 建议的新变量：写入所选执行环境，并把步骤里的该取值改成 ${变量名}。
  * 只在已选择执行环境时可用（变量必须有地方存放）。
  */
-const addNewParameter = async (item: NlpOptimizeNewParameter) => {
-  if (!caseEnvId.value) { ElMessage.warning('请先选择执行环境，再加入参数'); optimizeNotesRef.value?.resetParameterAdding(item.text); return }
-  try {
-    await addEnvironmentVariable(caseEnvId.value, item.name, item.text)
-  } catch (e: any) {
-    ElMessage.error(e?.response?.data?.error || e?.message || '加入执行环境失败')
+const addNewParameter = async (item: NlpOptimizeNewParameter, target: 'case' | 'env' = 'case') => {
+  const fail = (message: string) => {
+    ElMessage.warning(message)
     optimizeNotesRef.value?.resetParameterAdding(item.text)
+  }
+  // 新变量会成为某个来源的顶层变量：不能与用例变量、环境变量的顶层名重复，也不能是保留名
+  const taken = new Set<string>([
+    ...Object.keys(caseVariablesTree(caseVariablesDraft.value)),
+    ...Object.keys(environmentTree(environment.value)),
+  ])
+  if (taken.has(item.name) || item.name === 'case' || item.name === 'env') {
+    fail(`变量名「${item.name}」已存在或是保留名，请换一个名字`)
     return
   }
-  try { await projectStore.fetchEnvironments(currentProjectId.value) } catch { /* 环境列表刷新失败不影响已写入的变量 */ }
+  const placeholder = `${target}.${item.name}`
+  if (target === 'case') {
+    // 加到用例变量：只改页面草稿，随用例保存后生效
+    const tree = caseVariablesTree(caseVariablesDraft.value)
+    tree[item.name] = item.text
+    caseVariablesDraft.value = JSON.stringify(tree)
+    const sources = parseCaseVariableSources(caseVariableSourcesDraft.value)
+    sources[item.name] = 'manual'
+    caseVariableSourcesDraft.value = JSON.stringify(sources)
+  } else {
+    if (!caseEnvId.value) { fail('请先选择执行环境，再加入参数'); return }
+    try {
+      await addEnvironmentVariable(caseEnvId.value, item.name, item.text)
+    } catch (e: any) {
+      ElMessage.error(e?.response?.data?.error || e?.message || '加入执行环境失败')
+      optimizeNotesRef.value?.resetParameterAdding(item.text)
+      return
+    }
+    try { await projectStore.fetchEnvironments(currentProjectId.value) } catch { /* 环境列表刷新失败不影响已写入的变量 */ }
+  }
   let replaced = 0
   steps.value = steps.value.map((s) => {
-    const next = replaceLiteralWithPlaceholder(s.instruction, item.text, item.name)
+    const next = replaceLiteralWithPlaceholder(s.instruction, item.text, placeholder)
     if (next === s.instruction) return s
     replaced++
     return { ...s, instruction: next }
   })
   optimizeNotesRef.value?.markParameterAdded(item.text)
+  const where = target === 'case' ? '用例变量' : '执行环境'
   ElMessage.success(replaced
-    ? `已把「${item.name}」加入执行环境，并把 ${replaced} 个步骤里的取值改为 \${${item.name}}`
-    : `已把「${item.name}」加入执行环境；步骤里没有找到可替换的取值`)
+    ? `已把「${item.name}」加入${where}，并把 ${replaced} 个步骤里的取值改为 \${${placeholder}}`
+    : `已把「${item.name}」加入${where}；步骤里没有找到可替换的取值`)
 }
 const nlpBeforeOptimize = ref('')
 const optimizing = ref(false)
@@ -460,9 +550,66 @@ const runOptimize = async (mode: NlpOptimizeMode): Promise<boolean> => {
   }
 }
 
-/** AI 优化入口：步骤优化 + 参数化（full） */
-const handleOptimize = async () => {
-  await runOptimize('full')
+/**
+ * AI 优化入口：打开三栏工作台（流式思考过程 + 变量替换候选 + 优化后步骤）。
+ * 工作台本身不落库，应用后只写回本页草稿；「创建」仍按草稿落库。
+ */
+const optimizeVisible = ref(false)
+const handleOptimize = () => {
+  if (!nlpInstruction.value.trim()) { ElMessage.warning('请输入测试指令（NLP）'); return }
+  nlpBeforeOptimize.value = nlpInstruction.value
+  optimizeVisible.value = true
+}
+
+/** 智能参数化：打开三栏工作台（进入只做本地精确匹配，AI 解析需手动触发） */
+const parameterizeVisible = ref(false)
+const openParameterize = () => {
+  if (!nlpInstruction.value.trim()) { ElMessage.warning('请输入测试指令（NLP）'); return }
+  parameterizeVisible.value = true
+}
+
+/** 采纳参数化结果：写回描述草稿；气泡已显示时按新文本重建，避免创建时用旧步骤 */
+const onParameterizeAdopt = ({ nlp }: { nlp: string }) => {
+  syncingFromSteps = true
+  nlpInstruction.value = nlp
+  if (stepsVisible.value) steps.value = stepsFromText(nlp, steps.value)
+  syncingFromSteps = false
+  ElMessage.success('参数化结果已采纳，可继续修改后创建用例')
+}
+
+/** 放弃优化（未应用就关闭工作台）：只上报采纳统计 */
+const onWorkbenchDiscard = ({ optimizeId }: { optimizeId?: string | null }) => {
+  void reportOptimizeAdoption(optimizeId, { action: 'discard' })
+}
+
+/** 工作台应用：优化后的步骤与替换结果写回描述草稿，气泡与文本同步 */
+const onWorkbenchApply = ({ nlp, steps: appliedSteps, optimizeId, candidates, newParameters }: {
+  nlp: string
+  steps?: BubbleStep[]
+  optimizeId?: string | null
+  candidates?: Parameters<typeof pick.reset>[0]
+  newParameters?: NlpOptimizeNewParameter[]
+}) => {
+  // 上一批气泡还没创建就被新结果替换：按放弃上报
+  void reportOptimizeAdoption(pendingOptimizeId, { action: 'discard' })
+  pendingOptimizeId = optimizeId ?? null
+  if (!stepsVisible.value) nlpBeforeOptimize.value = nlpBeforeOptimize.value || nlpInstruction.value
+  syncingFromSteps = true
+  nlpInstruction.value = nlp
+  syncingFromSteps = false
+  // 应用=用户已确认：清掉「需人工检查 / 待确认」标记，后续详情页不标红
+  steps.value = confirmSteps(appliedSteps || [])
+  pick.reset(candidates ?? null)
+  optimizeMeta.value = {
+    appliedParameters: [],
+    guessedParameters: [],
+    suggestions: [],
+    warnings: [],
+    summary: `共 ${steps.value.length} 步`,
+    newParameters: newParameters || [],
+  }
+  stepsVisible.value = true
+  ElMessage.success('优化结果已应用，可继续修改后创建用例')
 }
 
 const undoOptimize = () => {
@@ -533,6 +680,8 @@ const confirmCreate = async () => {
       url: showEntryUrl(selectedLoginMethodId.value, caseEnvId.value) ? noneUrl.value.trim() : undefined,
       executionMode: 'NLP',
       nlpOptimized: true,
+      caseVariables: caseVariablesDraft.value || undefined,
+      caseVariableSources: caseVariableSourcesDraft.value || undefined,
     })
     if (!created) throw new Error('创建测试用例失败')
     if (created.id) {
@@ -573,6 +722,9 @@ const handleClear = () => {
   caseDescription.value = ''
   nlpInstruction.value = ''
   noneUrl.value = ''
+  caseVariablesDraft.value = null
+  caseVariableSourcesDraft.value = null
+  varsVisible.value = false
   stepsVisible.value = false
   steps.value = []
   optimizeMeta.value = null
@@ -590,6 +742,17 @@ const handleClear = () => {
 .create-card {
   width: 100%;
   max-width: 880px;
+  /* 用例变量：折叠标题行 */
+  .vars-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .vars-count {
+    margin-left: 4px;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: var(--color-bg-hover);
+    font-size: 11px;
+  }
+  .vars-head .el-icon { transition: transform 0.2s; }
+  .vars-head .el-icon.is-open { transform: rotate(90deg); }
   background: var(--color-bg-card);
   border: 1px solid var(--color-border-lighter);
   border-radius: var(--border-radius-large);

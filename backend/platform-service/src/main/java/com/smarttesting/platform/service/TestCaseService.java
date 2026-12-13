@@ -14,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import com.smarttesting.platform.util.CaseVariables;
 import com.smarttesting.platform.util.PlaceholderScanner;
 
 import javax.annotation.Resource;
@@ -82,6 +83,9 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
             for (String path : refs.split("\n")) {
                 String key = path.trim();
                 if (key.isEmpty()) continue;
+                // 环境变量的引用统计只看 env. 前缀与不带前缀的引用；case. 前缀指向用例变量
+                CaseVariables.Qualified q = CaseVariables.split(key);
+                if (q != null && CaseVariables.CASE_PREFIX.equals(q.getSource())) continue;
                 usages.computeIfAbsent(key, k -> new ArrayList<>()).add(item);
             }
         }
@@ -193,6 +197,25 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
     }
 
     /** 清除用例的执行环境：updateById 忽略 null 字段，清除必须显式置空才能落库 */
+    /**
+     * 保存时校验并写入用例变量（openspec/changes/case-variables design D1）。
+     * 不传 = 不修改；{@code {}} = 清空。来源表与变量树对齐后一并保存。
+     *
+     * @throws IllegalArgumentException 变量 JSON 非法 / 超限 / 顶层使用保留名 case、env
+     */
+    public void applyCaseVariables(TestCase target, String caseVariables, String caseVariableSources) {
+        if (target == null || caseVariables == null) return;
+        String normalized = CaseVariables.normalize(caseVariables);
+        if (normalized == null) {
+            target.setCaseVariables(null);
+            target.setCaseVariableSources(null);
+            return;
+        }
+        target.setCaseVariables(normalized);
+        target.setCaseVariableSources(CaseVariables.alignSources(caseVariableSources,
+                CaseVariables.variablesOf(normalized)));
+    }
+
     public void clearEnvironment(String caseId) {
         baseMapper.update(null, new UpdateWrapper<TestCase>().eq("id", caseId).set("environment_id", null));
     }

@@ -72,6 +72,36 @@ class FormFillInstructionTest {
     }
 
     @Test
+    @DisplayName("normalizeLenient：字段名本身含「输入框 / 下拉框」这类界面名词时照样能解析（回归：曾整行回退原文）")
+    void normalizesBareFieldWithUiNoun() {
+        // 真实模型输出：漏了方括号，字段名是「用例名称框 / 用例编号输入框 / 测试指令（NLP）输入框 / 用例描述输入框」
+        List<NlpOptimizeResult.FormFillAction> actions = FormFillInstruction.normalizeLenient(
+                "批量填写：输入用例名称框=00000000003；输入用例编号输入框=TEST-MAIN-002；"
+                        + "输入测试指令（NLP）输入框=跳转到百度；输入用例描述输入框=testtesttest");
+        assertThat(actions).isNotNull();
+        assertThat(actions).extracting("type", "field", "value").containsExactly(
+                tuple("input", "用例名称框", "00000000003"),
+                tuple("input", "用例编号输入框", "TEST-MAIN-002"),
+                tuple("input", "测试指令（NLP）输入框", "跳转到百度"),
+                tuple("input", "用例描述输入框", "testtesttest"));
+        // 规范化后能被严格解析回来（执行引擎用同一套语法）
+        String canonical = FormFillInstruction.format(actions);
+        assertThat(canonical).isEqualTo("批量填写：输入[用例名称框]=00000000003；输入[用例编号输入框]=TEST-MAIN-002；"
+                + "输入[测试指令（NLP）输入框]=跳转到百度；输入[用例描述输入框]=testtesttest");
+        assertThat(FormFillInstruction.parse(canonical)).hasSize(4);
+        // 「下拉框 / 文本框」同理
+        assertThat(FormFillInstruction.normalizeLenient("批量填写：选择用户类型下拉框=企业用户；输入备注文本框=无"))
+                .extracting("field").containsExactly("用户类型下拉框", "备注文本框");
+    }
+
+    @Test
+    @DisplayName("normalizeLenient：分隔符丢了导致取值里塞进下一个动作时不猜（避免把两段内容填进同一个框）")
+    void rejectsCrammedValue() {
+        assertThat(FormFillInstruction.normalizeLenient("批量填写：输入姓名=张三输入年龄=18")).isNull();
+        assertThat(FormFillInstruction.normalizeLenient("批量填写：输入备注=测试选择性别=男")).isNull();
+    }
+
+    @Test
     @DisplayName("严格解析：取值里又出现「动作[字段]」（逗号分隔的多个字段）→ 判为不合规，与引擎、前端一致")
     void strictParseRejectsActionsInsideValue() {
         assertThatThrownBy(() -> FormFillInstruction.parse("批量填写：输入[姓名]=张三,输入[手机号]=138"))

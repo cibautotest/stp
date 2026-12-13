@@ -68,6 +68,10 @@ export const useCaseStore = defineStore('cases', () => {
     executionMode?: 'NLP' | 'YAML' | 'CODE'
     /** nlp 已由统一 NLP 优化服务产出，创建时不再二次标准化 */
     nlpOptimized?: boolean
+    /** 用例变量 JSON 字符串（嵌套对象，规则同环境变量），引用写法 ${case.路径} */
+    caseVariables?: string
+    /** 用例变量来源 JSON 字符串（变量路径 → manual / import） */
+    caseVariableSources?: string
     aiConfig?: any
   }) => {
     try {

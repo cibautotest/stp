@@ -13,6 +13,7 @@ import {
   placeholderReasonOf,
   type PathCandidate,
   SHOW_ALL_LABEL,
+  VARIABLE_SOURCE_LABEL,
 } from '@/utils/placeholder'
 
 /**
@@ -107,7 +108,8 @@ export function placeholderExtension(options: PlaceholderExtensionOptions): Exte
     const status = placeholderStatusFor(token.name, resolution)
     const source = resolution?.sources?.[token.name]
     const envName = resolution?.environmentName ? ` ${resolution.environmentName}` : ''
-    const sourceText = source === 'env' ? `环境变量${envName}` : source === 'override' ? '执行时传入' : ''
+    const sourceText = source === 'case' ? '用例变量'
+      : source === 'env' ? `环境变量${envName}` : source === 'override' ? '执行时传入' : ''
     const value = resolution?.values?.[token.name]
     const dom = document.createElement('div')
     dom.className = 'cm-placeholder-hover'
@@ -157,7 +159,8 @@ export function placeholderCompletion(
     if (!candidates.length && !showAll) return null
     const items: Completion[] = candidates.map((c: PathCandidate) => ({
       label: c.label,
-      type: c.kind === 'leaf' ? '变量' : c.kind === 'array' ? '数组' : '对象',
+      // 候选类型一栏直接显示"用例变量 / 环境变量"（带来源的变量树下），其余沿用变量 / 数组 / 对象
+      type: c.source ? VARIABLE_SOURCE_LABEL[c.source] : c.kind === 'leaf' ? '变量' : c.kind === 'array' ? '数组' : '对象',
       detail: c.kind === 'leaf' ? (c.value && c.value.length > 40 ? `${c.value.slice(0, 40)}…` : c.value ?? '（空值）') : c.path,
       // 与语言自带补全并列时排在前面：光标在 `${` 内时用户要的几乎总是变量路径
       boost: 1,

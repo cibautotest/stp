@@ -55,7 +55,7 @@ class ParameterizationControllerTest {
             when(projectService.getById("p1")).thenReturn(new Project());
             NlpParameterizationService.Proposal p = new NlpParameterizationService.Proposal();
             p.getItems().add(new NlpParameterizationService.Item());
-            when(service.proposeFor("p1", "e1", "输入 张三")).thenReturn(p);
+            when(service.proposeFor("p1", "e1", "输入 张三", null)).thenReturn(p);
             ResponseEntity<?> resp = controller.propose(new ParameterizeProposeRequest("p1", "e1", "  输入 张三 "));
             assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(resp.getBody()).isSameAs(p);
@@ -67,14 +67,14 @@ class ParameterizationControllerTest {
             when(projectService.getById("p9")).thenReturn(null);
             ResponseEntity<?> resp = controller.propose(new ParameterizeProposeRequest("p9", "e1", "x"));
             assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-            verify(service, never()).proposeFor(any(), any(), any());
+            verify(service, never()).proposeFor(any(), any(), any(), any());
         }
 
         @Test
         @DisplayName("400：环境不属于该项目")
         void envNotInProject() {
             when(projectService.getById("p1")).thenReturn(new Project());
-            when(service.proposeFor("p1", "x", "x")).thenThrow(new IllegalArgumentException("环境不存在或不属于该项目: x"));
+            when(service.proposeFor("p1", "x", "x", null)).thenThrow(new IllegalArgumentException("环境不存在或不属于该项目: x"));
             ResponseEntity<?> resp = controller.propose(new ParameterizeProposeRequest("p1", "x", "x"));
             assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         }
@@ -105,7 +105,7 @@ class ParameterizationControllerTest {
             ResponseEntity<SseEmitter> resp = controller.stream(new ParameterizeProposeRequest("p1", "x", "x"));
             assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(resp.getHeaders().getContentType()).isEqualTo(MediaType.TEXT_EVENT_STREAM);
-            verify(service, after(1500).never()).proposeStreaming(anyString(), any(Environment.class), any());
+            verify(service, after(1500).never()).proposeStreaming(anyString(), any(Environment.class), any(), any());
         }
     }
 

@@ -32,7 +32,7 @@ Chrome 插件 ──────────────────────
 
 | 层 | 选型 |
 |---|---|
-| 后端 | Java **11**（enforcer 锁定 `[11,12)`）、Spring Boot 2.7.18、Spring Cloud 2021.0.9（Eureka + Gateway）、MyBatis-Plus 3.5.3.1、Druid、Spring Security + jjwt 0.12.6、Hutool、Knife4j、spring-kafka、SkyWalking toolkit。**未使用** Spring Cloud Alibaba / Flyway / Redis |
+| 后端 | Java **11**（enforcer 锁定 `[11,12)`）、Spring Boot 2.7.18、Spring Cloud 2021.0.9（Eureka + Gateway）、MyBatis-Plus 3.5.3.1、Druid、Spring Security + jjwt 0.12.6、Hutool、Knife4j、spring-kafka、SkyWalking toolkit、**Flyway 8.5.13**（表结构版本管理）。**未使用** Spring Cloud Alibaba / Redis |
 | 执行引擎 | Node 18+、TypeScript 5.7（ESM）、Fastify 5、Playwright 1.56、`@midscene/web` 1.12.2、zod、js-yaml、kafkajs、pino、Vitest |
 | 前端 | Vue 3.4 `<script setup>` + TS、Vite 5、Element Plus 2.5、Pinia 2、vue-router 4（hash 模式）、axios、ECharts 5、CodeMirror 6、Vitest |
 | 插件 | Chrome MV3，原生 JS（ES5 风格），无构建；底层为 Midscene 官方扩展 1.92 构建产物 |
@@ -90,7 +90,7 @@ c:/stp-tty
 │           ├── security/      SecurityConfig / JwtAuthenticationFilter / JwtUtil
 │           ├── config/        请求日志、MyBatis、OpenAPI、校验异常处理
 │           └── util/
-│       └── src/main/resources/{application.yml, sql/, mapper/, logback-spring.xml}
+│       └── src/main/resources/{application.yml, sql/(Flyway 脚本), sql-archive/(历史脚本), mapper/, logback-spring.xml}
 │       └── src/test/           9 个 JUnit5 + Mockito 单测（不连库）
 ├── execute-service/
 │   └── src/
@@ -127,8 +127,37 @@ c:/stp-tty
 **分层约定（以现有代码为准）**：`controller/`（校验 + 响应，禁业务逻辑）→ `service/`（**@Service 具体类 + @Resource 注入，无接口 + impl**）→ `mapper/`（extends `BaseMapper<T>`）→ `entity/`（`@TableName @Data`）；DTO 放 `model/`。
 
 - 入参用 `@Valid` + `@NotBlank/@Size`；所有表带 `deleted` 逻辑删除字段，查询注意过滤；主键 `assign_id`。
-- SQL 迁移：新增 `src/main/resources/sql/V<yyyyMMdd>__<desc>.sql`。**无 Flyway，需手工执行**；文件带 BOM 会让 mysql source 报错，执行前先去 BOM（`start-platform.bat` 用 node 合并 init.sql + V*.sql 并去 BOM 后 source）。
+- SQL 迁移：**由 Flyway 自动执行，禁止手工在数据库执行 DDL**。规则见下一节「3.1.1 数据库表结构变更（Flyway，强制）」。
 - 免鉴权回调路径在 `security/SecurityConfig.java` 白名单里加，现有模式：`/api/platform/callback/**`、`/api/platform/internal/{reports,caches,scripts}/**`、`/api/platform/login-methods/*/cache-status`。
+
+#### 3.1.1 数据库表结构变更（Flyway，强制）
+
+**红线：任何建表 / 加列 / 改列 / 建索引，只能新增迁移脚本，禁止手工连库执行 DDL，禁止改已执行过的脚本。**
+
+- 执行引擎：`spring.flyway`（`application.yml`），服务启动、DataSource 就绪后自动执行 `spring.flyway.locations=classpath:sql` 下未应用的脚本
+- 三个目录，各司其职：
+
+| 路径 | 说明 |
+|---|---|
+| `src/main/resources/sql/V1__init.sql` | 结构**基线**（30 张表快照，由 mysqldump 生成）。只读，勿改 |
+| `src/main/resources/sql/V<yyyyMMdd>__<desc>.sql` | **新增变更唯一入口** |
+| `src/main/resources/sql-archive/` | Flyway 接管前的 30 个历史脚本，仅作追溯，不参与执行（放在 `sql/` 之外，因为 classpath 扫描是递归的） |
+
+- 命名：`V<yyyyMMdd>__<小写下划线描述>.sql`，版本号必须 **> 20261208**（当前最大版本）；同一天多个变更用 `V20261215.1__a.sql` / `V20261215.2__b.sql`——**Flyway 禁止同版本号多文件**，否则启动直接报 `Found more than one migration with version xxx`
+- 接管策略：`baseline-on-migrate: true` + `baseline-version: 20261208`。已有库首次启动建 `flyway_schema_history` 并写入 BASELINE 记录，`<= 20261208` 的脚本全部视为已执行；空库则执行 `V1__init.sql` 一次建全量结构
+- 脚本写法：建表用 `CREATE TABLE IF NOT EXISTS`；**禁止 `USE xxx;`**（换库部署会切错库）；**禁止 `SET @@SESSION.SQL_LOG_BIN` / `SET @@GLOBAL.GTID_PURGED`**（Flyway 在事务内执行，报 `Cannot modify @@session.sql_log_bin inside a transaction`）；UTF-8 **无 BOM**
+- 改已执行脚本会导致 checksum 校验失败、服务启动报错。要修正就**新增**一个脚本
+- 回滚也用前进式：新增反操作脚本（如 `V20261216__drop_xxx.sql`），不改历史
+- 排障与状态核对（不绑定生命周期，手工调用）：
+
+```powershell
+cd backend/platform-service
+mvn flyway:info     -Dflyway.url="jdbc:mysql://localhost:3306/uitest?useSSL=false" -Dflyway.user=root "-Dflyway.password=cib@1234"
+mvn flyway:validate -Dflyway.url="jdbc:mysql://localhost:3306/uitest?useSSL=false" -Dflyway.user=root "-Dflyway.password=cib@1234"
+```
+
+- 部署时不再需要手工去服务器执行 SQL：jar / 镜像更新后启动即自动迁移。
+- 完整说明见 `backend/platform-service/src/main/resources/sql/migration-guide.md`。
 
 **Controller 速查**
 
@@ -283,7 +312,7 @@ POST http://localhost:3001/execute/async
 - **最小影响**：优先 `replace_in_file` 精准编辑，参照同目录同类文件的模式，不为单点需求引入新框架/依赖/目录层级。
 - **Git 红线**：未经用户明确要求不 `commit`；禁止 `amend`、`push --force`、`reset --hard`；不提交 `logs/`、`.env`、`node_modules`、运行态数据。
 - **提交信息**：`<type>(<scope>): <中文摘要>`，scope 取 `platform / frontend / executor / plugin / rules / spec`。
-- **部署清单**：改 `backend/**/*.java` 需重新打包 platform-service jar；改 `sql/V*.sql` 需在服务器 MySQL 执行；改 `frontend/src` 需 build dist；改 `execute-service/src` 需 build dist；改插件需重新加载。本地改动不会自动同步到服务器。
+- **部署清单**：改 `backend/**/*.java` 需重新打包 platform-service jar；改 `sql/V*.sql` 随 jar/镜像发布、**服务启动时 Flyway 自动执行**（无需手工去服务器跑 SQL）；改 `frontend/src` 需 build dist；改 `execute-service/src` 需 build dist；改插件需重新加载。本地改动不会自动同步到服务器。
 
 ## 8. openspec 现状
 
@@ -304,7 +333,7 @@ POST http://localhost:3001/execute/async
 | Redis 队列不可用 | ESM 工程中用 `require('ioredis')` | `queue/redis-queue.ts` |
 | 死代码 / 死路由 | `core/yaml-validator.ts` 无引用；网关 `/api/update-and-execute` 无对应 Controller | — |
 | README 过时 | `docker/` 顶层目录、`restart-backend.bat`、`/reports/{id}` 路由不存在；"Service 必须接口 + 实现"、"禁止返回 Entity" 与现状不符；Redis 后端未用 | `README.md` |
-| 配置文档过时 | `.env.example`（PORT、REPORT_DIR）、`sql/migration-guide.md`（旧库名、不存在的 `DataMigrationRunner`）、`openspec.yaml`（`backend/engine-service` 等路径） | — |
+| 配置文档过时 | `.env.example`（PORT、REPORT_DIR）、`openspec.yaml`（`backend/engine-service` 等路径） | — |
 | 编码问题 | `platform-service` `application.yml` 部分中文注释乱码 | — |
 | 菜单硬编码 | 新增页面要同时改路由表和 `MainLayout.vue` | `frontend/src/components/layout/MainLayout.vue` |
 | 前端循环依赖 | `axios.ts` ↔ `router` ↔ `stores/auth.ts`，靠运行时延迟访问规避 | `frontend/src/` |

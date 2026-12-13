@@ -1,14 +1,20 @@
 <template>
   <div v-if="notes.length || newItems.length" class="optimize-notes">
-    <!-- 建议参数化：环境里还没有的取值，AI 建议做成新变量；由用户决定是否加入执行环境 -->
+    <!-- 建议参数化：现有变量里还没有的取值，AI 建议做成新变量；由用户决定加到用例变量还是执行环境 -->
     <div v-if="newItems.length" class="note-row is-new">
       <span class="note-label">建议参数化</span>
+      <el-radio-group v-model="target" size="small" class="new-target">
+        <el-radio-button label="case">加到用例变量</el-radio-button>
+        <el-radio-button label="env" :disabled="!envAvailable" :title="envAvailable ? '' : '请先选择执行环境'">加到执行环境</el-radio-button>
+      </el-radio-group>
       <div class="new-item" v-for="item in newItems" :key="item.text">
         <el-tag size="small" type="info" effect="plain">{{ item.text }}</el-tag>
         <span class="new-arrow">改为</span>
-        <code class="new-var">${{ '{' + item.name + '}' }}</code>
+        <code class="new-var">${{ '{' + target + '.' + item.name + '}' }}</code>
         <span v-if="item.reason" class="new-reason">{{ item.reason }}</span>
-        <el-button v-if="item.state !== 'done'" link type="primary" size="small" :loading="item.state === 'saving'" @click="addParameter(item)">加入执行环境</el-button>
+        <el-button v-if="item.state !== 'done'" link type="primary" size="small" :loading="item.state === 'saving'" @click="addParameter(item)">
+          {{ target === 'case' ? '加入用例变量' : '加入执行环境' }}
+        </el-button>
         <span v-else class="new-done">已加入</span>
       </div>
     </div>
@@ -30,19 +36,25 @@ import type { BubbleStep } from '@/utils/stepBubbles'
 /**
  * AI 优化结果的说明：建议参数化（环境里还没有的取值）/ 已参数化 / 建议确认 / 提示 / 待确认。
  * 只负责展示；哪一步待确认由 steps 的状态决定，文案规则与创建页、详情页共用。
- * "加入执行环境"由调用方执行（写环境变量 + 改写步骤），成功后回调 markParameterAdded。
+ * "加入"由调用方执行：加到用例变量只改页面草稿（随用例保存），加到执行环境写环境变量；两者都会改写步骤，
+ * 成功后回调 markParameterAdded。新变量默认加到用例变量（这类取值通常是本用例特有的数据）。
  */
 const props = defineProps<{
   result?: Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'newParameters'> | null
   steps?: BubbleStep[]
   /** 尚未确认的推测参数（由候选状态实时给出；不传时退回优化结果里的原始列表） */
   guessed?: string[]
+  /** 是否可选"加到执行环境"（未选择环境时不可选） */
+  envAvailable?: boolean
 }>()
 
 const emit = defineEmits<{
-  /** 用户点击"加入执行环境"：调用方写入环境变量并把步骤里的取值改成 ${name} */
-  (e: 'add-parameter', item: NlpOptimizeNewParameter): void
+  /** 用户点击"加入"：target 为 case（用例变量，页面草稿）或 env（执行环境） */
+  (e: 'add-parameter', item: NlpOptimizeNewParameter, target: 'case' | 'env'): void
 }>()
+
+/** 新变量加到哪一边：默认用例变量 */
+const target = ref<'case' | 'env'>('case')
 
 interface NewView extends NlpOptimizeNewParameter { state: 'idle' | 'saving' | 'done' }
 const newStates = ref(new Map<string, 'saving' | 'done'>())
@@ -52,7 +64,7 @@ const newItems = computed<NewView[]>(() => (props.result?.newParameters ?? [])
 
 const addParameter = (item: NewView) => {
   newStates.value.set(item.text, 'saving')
-  emit('add-parameter', item)
+  emit('add-parameter', item, target.value)
 }
 
 /** 调用方写入成功后回调：该项显示为"已加入" */

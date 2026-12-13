@@ -27,7 +27,17 @@
           <h2>测试描述</h2>
           <span class="hint">原始输入 · AI 据此解析或生成脚本</span>
         </div>
-        <div class="desc-body">
+        <!-- 页签：测试描述 / 用例变量（用例变量随用例一起保存） -->
+        <el-tabs v-model="descTab" class="desc-tabs">
+          <el-tab-pane label="测试描述" name="desc" />
+          <el-tab-pane name="vars">
+            <template #label>
+              用例变量<span v-if="caseVarCount" class="desc-tab-count">{{ caseVarCount }}</span>
+              <span v-if="caseVarsDirty" class="desc-tab-dirty" title="用例变量有未保存的修改">●</span>
+            </template>
+          </el-tab-pane>
+        </el-tabs>
+        <div v-show="descTab === 'desc'" class="desc-body">
           <div class="url-row">
             <label class="url-label">测试地址</label>
             <PlaceholderInput
@@ -60,7 +70,7 @@
               :project-id="detail.projectId"
               placeholder="不使用环境"
             />
-            <span class="env-tip">仅对本用例生效；脚本中的 ${xxx} 从所选环境取值</span>
+            <span class="env-tip">仅对本用例生效；${env.路径} 从所选环境取值，${case.路径} 取用例变量</span>
           </div>
 
 
@@ -85,6 +95,9 @@
                 <el-icon><Switch /></el-icon>
                 {{ stepsVisible ? '切换为文本编辑' : '切换为步骤气泡' }}
               </el-button>
+              <el-button link type="primary" :disabled="!nlpText.trim()" @click="parameterizeVisible = true">
+                <el-icon><Operation /></el-icon>智能参数化
+              </el-button>
               <el-button link type="primary" :disabled="!nlpText.trim()" @click="openOptimize">
                 <el-icon><MagicStick /></el-icon>AI 优化
               </el-button>
@@ -98,6 +111,13 @@
               </el-button>
             </div>
           </div>
+        </div>
+        <div v-show="descTab === 'vars'" class="desc-body desc-vars">
+          <CaseVariablesEditor
+            v-model="caseVariablesDraft"
+            v-model:sources="caseVariableSourcesDraft"
+            :reference-count="caseRefCount"
+          />
         </div>
       </section>
 
@@ -123,6 +143,7 @@
       :case-name="detail.name"
       :project-id="detail.projectId"
       :environment-id="caseEnvId"
+      :case-variables="caseVariablesDraft"
       :texts="confirmTexts"
       :login-methods="confirmLoginCandidates"
       :case-login-method-id="detail.loginMethodId"
@@ -148,14 +169,31 @@
       </div>
     </el-dialog>
 
-    <!-- AI 优化：统一优化服务 full 模式（步骤优化 + 参数化），结果以可编辑的步骤气泡展示，应用后写回描述草稿 -->
-    <NlpOptimizeDialog
+    <!-- 智能参数化三栏工作台：左栏 AI 解析（手动触发）、中栏候选勾选、右栏替换后预览；采纳后只写回描述草稿 -->
+    <NlpParameterizeWorkbench
+      v-model="parameterizeVisible"
+      :nlp="nlpText"
+      :project-id="detail.projectId"
+      :environment-id="caseEnvId"
+      :environment-name="caseEnvName"
+      :case-variables="caseVariablesDraft"
+      source="detail"
+      @update:environment-id="caseEnvId = $event"
+      @adopt="onParameterizeAdopt"
+    />
+
+    <!-- AI 优化三栏工作台：左栏思考过程、中栏变量替换候选、右栏优化后步骤；应用后只写回描述草稿 -->
+    <NlpOptimizeWorkbench
       v-model="optimizeVisible"
       :nlp="nlpText"
       :project-id="detail.projectId"
       :environment-id="caseEnvId"
       :environment-name="caseEnvName"
+      :case-variables="caseVariablesDraft"
+      source="detail"
+      @update:environment-id="caseEnvId = $event"
       @apply="onOptimizeApply"
+      @discard="onOptimizeDiscard"
     />
     </div>
 
@@ -210,15 +248,15 @@
           </div>
           <div class="login-field-row">
             <span class="login-field-label">登录网址</span>
-            <PlaceholderInput v-model="loginForm.loginUrl" class="login-field-input" placeholder="例如：https://sso.example.com/login" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
+            <PlaceholderInput v-model="loginForm.loginUrl" class="login-field-input" placeholder="例如：https://sso.example.com/login" :variables="envVariables" env-only :resolution="resolution" :environment-name="environmentName" />
           </div>
           <div class="login-field-row">
             <span class="login-field-label">账号</span>
-            <PlaceholderInput v-model="loginForm.username" class="login-field-input" placeholder="登录账号（可用 ${name} 引用参数）" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
+            <PlaceholderInput v-model="loginForm.username" class="login-field-input" placeholder="登录账号（可用 ${name} 引用参数）" :variables="envVariables" env-only :resolution="resolution" :environment-name="environmentName" />
           </div>
           <div class="login-field-row">
             <span class="login-field-label">密码</span>
-            <PlaceholderInput v-model="loginForm.password" class="login-field-input" show-password placeholder="登录密码" :resolution="resolution" :environment-name="environmentName" />
+            <PlaceholderInput v-model="loginForm.password" class="login-field-input" show-password placeholder="登录密码" env-only :resolution="resolution" :environment-name="environmentName" />
           </div>
           <div class="login-field-row">
             <span class="login-field-label">统一登录</span>
@@ -249,7 +287,7 @@
             </div>
             <div class="login-field-row">
               <span class="login-field-label">补充步骤</span>
-              <PlaceholderInput v-model="s.desc" class="login-field-input" placeholder="该动态值的处理步骤，如：识别图形验证码并填入" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
+              <PlaceholderInput v-model="s.desc" class="login-field-input" placeholder="该动态值的处理步骤，如：识别图形验证码并填入" :variables="envVariables" env-only :resolution="resolution" :environment-name="environmentName" />
               <el-button type="danger" link @click="loginForm.extraSteps.splice(i, 1)">删除</el-button>
             </div>
           </div>
@@ -298,16 +336,21 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MagicStick, Plus, Refresh, Switch } from '@element-plus/icons-vue'
 import { CaseMetaBar, ScriptPanel, CacheDialog } from '@/components/detail'
-import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, ResolvedPreview, NlpOptimizeDialog, ExecutionTerminal, StepBubbles } from '@/components/common'
+import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, ResolvedPreview, NlpOptimizeWorkbench, NlpParameterizeWorkbench, ExecutionTerminal, StepBubbles } from '@/components/common'
 import { PlaceholderEditor } from '@/components/code'
 import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
 import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
 import { useExecutionPoller } from '@/composables/useExecutionPoller'
 import { useExecutionRunLog } from '@/composables/useExecutionRunLog'
-import { placeholderNames as placeholderNamesOf, isTestUrlAcceptable, stripLineComments } from '@/utils/placeholder'
+import {
+  caseVariablesTree, isTestUrlAcceptable, placeholderNames as placeholderNamesOf,
+  scanPlaceholders, stripLineComments, variableSourceOf,
+} from '@/utils/placeholder'
+import { countLeaves } from '@/utils/variableTree'
+import CaseVariablesEditor from '@/components/common/CaseVariablesEditor.vue'
 import { candidateAccounts, loginDecision } from '@/utils/loginAccount'
 import type { ExecuteConfirmPayload } from '@/components/common/ExecuteConfirmDialog.vue'
-import { stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
+import { confirmSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
 import { loadCaseSteps, saveCaseSteps, stepsFromText } from '@/utils/caseStepsStorage'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
 import { reportOptimizeAdoption } from '@/api/nlp'
@@ -345,6 +388,27 @@ const generatingScript = ref(false)
 /** 用例自己的执行环境（草稿，保存后写入 test_cases.environment_id）；null = 不使用环境 */
 const caseEnvId = ref<string | null>(null)
 const savedEnvId = computed(() => detail.value.environmentId || null)
+/** 用例变量草稿（JSON 字符串）：修改先留在页面，随用例保存一并提交；null = 没有用例变量 */
+const caseVariablesDraft = ref<string | null>(null)
+const caseVariableSourcesDraft = ref<string | null>(null)
+/** 描述区页签：desc 测试描述 / vars 用例变量 */
+const descTab = ref<'desc' | 'vars'>('desc')
+const savedCaseVariables = computed(() => detail.value.caseVariables || null)
+/** 本用例对各用例变量的引用数：统计草稿文本里 `${case.路径}` 的出现次数（录制脚本只看代码） */
+const caseRefCounts = computed(() => {
+  const out: Record<string, number> = {}
+  for (const text of confirmTexts.value) {
+    for (const token of scanPlaceholders(text)) {
+      if (token.type === 'placeholder' && token.name && variableSourceOf(token.name) === 'case') {
+        out[token.name] = (out[token.name] || 0) + 1
+      }
+    }
+  }
+  return out
+})
+const caseRefCount = (path: string) => caseRefCounts.value[`case.${path}`] || 0
+const caseVarsDirty = computed(() => (caseVariablesDraft.value || null) !== (savedCaseVariables.value || null))
+const caseVarCount = computed(() => countLeaves(caseVariablesTree(caseVariablesDraft.value)))
 /** 执行确认弹窗参与解析的文本（以界面当前内容为准，与执行时自动保存的内容一致） */
 // 录制脚本只扫描代码：整行注释里的示例占位符（如头部说明里的 ${name}）不是用例引用的参数
 const confirmTexts = computed(() => [nlpText.value, yamlContent.value, stripLineComments(scriptDraft.value), testUrl.value])
@@ -356,6 +420,25 @@ const previewHasPlaceholder = computed(() => placeholderNamesOf([testUrl.value, 
 const optimizeVisible = ref(false)
 // 待优化的是当前气泡合成的文本：用户在气泡上改过的内容会作为这一次优化的输入
 const openOptimize = () => { if (nlpText.value.trim()) optimizeVisible.value = true }
+/** 智能参数化工作台（描述区底部按钮打开）：进入只做本地精确匹配，AI 解析需手动触发 */
+const parameterizeVisible = ref(false)
+
+/** 采纳参数化结果：写回描述草稿；气泡显示中时按新文本重建，并清掉历史警告（采纳=用户已确认） */
+const onParameterizeAdopt = ({ nlp }: { nlp: string }) => {
+  if (stepsVisible.value) {
+    syncing = true
+    steps.value = confirmSteps(stepsFromText(nlp, steps.value))
+    saveCaseSteps(route.params.id as string, steps.value)
+    void nextTick(() => { syncing = false })
+  }
+  nlpText.value = nlp
+  ElMessage.success(yamlContent.value.trim() ? '参数化结果已采纳；YAML 脚本需根据新描述重新生成' : '参数化结果已采纳，保存后生效')
+}
+
+/** 放弃优化（未应用就关闭工作台）：只上报采纳统计，不改动页面草稿 */
+const onOptimizeDiscard = ({ optimizeId }: { optimizeId?: string | null }) => {
+  void reportOptimizeAdoption(optimizeId, { action: 'discard', caseId: detail.value.id })
+}
 const onOptimizeApply = ({ nlp, steps: appliedSteps, optimizeId, candidates }: {
   nlp: string
   steps?: BubbleStep[]
@@ -363,12 +446,14 @@ const onOptimizeApply = ({ nlp, steps: appliedSteps, optimizeId, candidates }: {
   candidates?: Parameters<typeof pick.reset>[0]
 }) => {
   if (appliedSteps?.length) {
-    // 应用后直接以气泡展示优化结果（带操作类型、可继续修改）
+    // 应用后直接以气泡展示优化结果（带操作类型、可继续修改）；
+    // 应用=用户已确认，清掉「需人工检查 / 待确认」标记，详情页不再标红
+    const accepted = confirmSteps(appliedSteps)
     syncing = true
-    steps.value = appliedSteps
+    steps.value = accepted
     stepsVisible.value = true
     // 记住这批气泡的操作类型：刷新或从列表回到本页后仍带操作类型
-    saveCaseSteps(route.params.id as string, appliedSteps)
+    saveCaseSteps(route.params.id as string, accepted)
     void nextTick(() => { syncing = false })
   }
   nlpText.value = nlp
@@ -449,7 +534,8 @@ const dirty = computed(() =>
   || yamlContent.value !== (detail.value.yamlFlow || '')
   || testUrl.value.trim() !== (detail.value.url || '').trim()
   || executionMode.value !== (detail.value.executionMode || 'NLP')
-  || caseEnvId.value !== savedEnvId.value,
+  || caseEnvId.value !== savedEnvId.value
+  || caseVarsDirty.value,
 )
 
 
@@ -504,6 +590,8 @@ const fetchCaseDetail = async () => {
     scriptDraft.value = res?.script || ''
     testUrl.value = res?.url || ''
     caseEnvId.value = res?.environmentId || null
+    caseVariablesDraft.value = res?.caseVariables || null
+    caseVariableSourcesDraft.value = res?.caseVariableSources || null
     const savedMode = res?.executionMode
     executionMode.value = savedMode === 'YAML'
       ? 'YAML'
@@ -673,6 +761,7 @@ const handleSave = async (silent = false): Promise<boolean> => {
   if (!requireUrl()) return false
   // 环境有改动才提交（清空 = ''，后端归一为 null）
   const envChanged = caseEnvId.value !== savedEnvId.value
+  const varsChanged = caseVarsDirty.value
   saving.value = true
   try {
     const updated = await updateCase(String(id), {
@@ -681,6 +770,9 @@ const handleSave = async (silent = false): Promise<boolean> => {
       url: testUrl.value.trim(),
       executionMode: executionMode.value,
       environmentId: envChanged ? (caseEnvId.value || '') : undefined,
+      // 用例变量：有改动才提交；清空时提交 {}（后端保存为空表）
+      caseVariables: varsChanged ? (caseVariablesDraft.value || '{}') : undefined,
+      caseVariableSources: varsChanged ? (caseVariableSourcesDraft.value || undefined) : undefined,
     }) as unknown as TestCase
     detail.value = {
       ...detail.value,
@@ -690,6 +782,10 @@ const handleSave = async (silent = false): Promise<boolean> => {
       url: testUrl.value.trim(),
       executionMode: executionMode.value,
       environmentId: envChanged ? (updated?.environmentId ?? caseEnvId.value) : detail.value.environmentId,
+    }
+    if (varsChanged) {
+      caseVariablesDraft.value = updated?.caseVariables ?? null
+      caseVariableSourcesDraft.value = updated?.caseVariableSources ?? null
     }
     if (!silent) ElMessage.success('保存成功')
     return true
@@ -912,8 +1008,8 @@ const { resolution, environmentName } = usePlaceholderResolution(
   placeholderTexts,
   computed(() => caseEnvId.value),
 )
-/** 变量树：提前加载用例所属项目的环境，按草稿里的执行环境算出（供补全与状态判定） */
-const { variables } = usePlaceholderSuggestions(caseProjectId, caseEnvId)
+/** 变量树：用例上下文 → 带来源的虚拟树（用例变量 + 环境变量），联想同时列出两套并带 case. / env. 前缀 */
+const { variables, envVariables } = usePlaceholderSuggestions(caseProjectId, caseEnvId, caseVariablesDraft)
 
 const stepsNlpToExtra = (stepsNlp?: string): ExtraStep[] =>
   (stepsNlp || '').split('\n').map(l => l.trim()).filter(Boolean)
@@ -1113,6 +1209,24 @@ onMounted(async () => {
   padding: 12px 14px 10px;
   min-height: 0;
 }
+
+/* 描述区页签：测试描述 / 用例变量 */
+.desc-tabs {
+  flex: 0 0 auto;
+  padding: 0 14px;
+  :deep(.el-tabs__header) { margin: 0; }
+  :deep(.el-tabs__content) { display: none; }
+}
+.desc-tab-count {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--color-bg-hover);
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+.desc-tab-dirty { margin-left: 4px; color: var(--color-primary); font-size: 10px; }
+.desc-vars { overflow: auto; }
 
 /* 测试地址：用例级权威地址，登录缓存就绪时锁定为登录地址 */
 .url-row {

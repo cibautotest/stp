@@ -5,6 +5,7 @@ import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.smarttesting.platform.entity.Environment;
 import com.smarttesting.platform.model.ParameterizeSelection;
+import com.smarttesting.platform.util.CaseVariables;
 import com.smarttesting.platform.util.PlaceholderScanner;
 import com.smarttesting.platform.util.VariablePath;
 import lombok.Data;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -43,6 +45,8 @@ public class NlpParameterizationService {
     static final String SYSTEM_PROMPT = "你是一个测试用例参数化助手。用户会给出一段用自然语言描述的测试步骤文本，以及一组环境变量。" +
             "环境变量以\"路径\"命名，路径本身就是数据的业务结构：用 . 表示下一级字段，用 [n] 表示数组的第 n+1 个元素（从 0 开始）。" +
             "例如 贷款[0].主贷人.姓名 表示\"第 1 笔贷款的贷款人姓名\"。部分变量带当前值。\n" +
+            "变量路径的第一段是来源：以 env. 开头表示环境变量（如 env.贷款[0].主贷人.姓名、env.baseUrl），以 case. 开头表示用例变量（如 case.订单.编号）。" +
+            "输出变量路径时必须原样保留来源前缀，不要省略。\n" +
             "你的任务是把文本中\"写死的数据\"对应到变量路径，输出路径与原文片段的映射。\n" +
             "规则：\n" +
             "1. 只输出 JSON，不要任何解释。格式：{\"mappings\":[{\"variable\":\"变量路径\",\"text\":\"原文片段\",\"also\":[\"其它可能的变量\"]}],\"disambiguate\":[{\"text\":\"原文片段\",\"variable\":\"变量路径\",\"also\":[\"其它可能的变量\"]}],\"newVariables\":[{\"text\":\"原文片段\",\"name\":\"新变量名\",\"reason\":\"建议原因\"}]}\n" +
@@ -91,6 +95,11 @@ public class NlpParameterizationService {
         private List<String> alternatives;
         /** 当前变量是否由模型选出（false = 规则兜底） */
         private boolean aiDecided;
+        /**
+         * 同一路径在用例变量与环境变量里都有：必须由用户选择来源，variable 为空、不预选；
+         * 未选择时 apply 不替换（openspec/changes/case-variables design D5）
+         */
+        private boolean requireChoice;
         private List<Occurrence> occurrences = new ArrayList<>();
     }
 
@@ -110,7 +119,15 @@ public class NlpParameterizationService {
      */
     public static List<RankedOption> rankOptions(Item item, Map<String, String> vars) {
         List<RankedOption> out = new ArrayList<>();
-        if (item == null || item.getVariable() == null) return out;
+        if (item == null) return out;
+        // 两边都有、等待用户选择：候选按原顺序全部列出
+        if (item.isRequireChoice() && item.getCandidates() != null) {
+            for (String c : item.getCandidates()) {
+                if (c != null) out.add(option(c.trim(), vars, "rule"));
+            }
+            return out;
+        }
+        if (item.getVariable() == null) return out;
         String top = item.getVariable().trim();
         boolean exact = KIND_EXACT.equals(item.getKind());
         out.add(option(top, vars, exact ? "exact" : item.isAiDecided() ? "ai" : "rule"));
@@ -188,10 +205,35 @@ public class NlpParameterizationService {
 
     // ── 入口 ──
 
+    /**
+     * 带来源前缀的变量表（design D5）：用例变量加 {@code case.}，环境变量（含 baseUrl）加 {@code env.}。
+     * 用例变量在前，环境变量在后；候选、AI 输出与应用结果里的变量名都带前缀。
+     */
+    public static Map<String, String> qualifiedVars(Environment env, String caseVariables) {
+        Map<String, String> out = new LinkedHashMap<>();
+        CaseVariables.variablesOf(caseVariables)
+                .forEach((path, value) -> out.put(CaseVariables.qualify(CaseVariables.CASE_PREFIX, path), value));
+        EnvironmentService.variablesOf(env)
+                .forEach((path, value) -> out.put(CaseVariables.qualify(CaseVariables.ENV_PREFIX, path), value));
+        return out;
+    }
+
+    /** 变量名所属的来源标签（用例变量 / 环境变量） */
+    public static String sourceLabelOf(String variable) {
+        CaseVariables.Qualified q = CaseVariables.split(variable);
+        if (q == null) return "环境变量";
+        return CaseVariables.CASE_PREFIX.equals(q.getSource()) ? "用例变量" : "环境变量";
+    }
+
     /** 按项目 + 环境提案：环境必须属于该项目（否则 IllegalArgumentException → 400） */
     public Proposal proposeFor(String projectId, String environmentId, String nlp) {
+        return proposeFor(projectId, environmentId, nlp, null);
+    }
+
+    /** 同上，并带上用例变量（页面草稿或已保存的 JSON） */
+    public Proposal proposeFor(String projectId, String environmentId, String nlp, String caseVariables) {
         Environment env = environmentService.resolveEffective(projectId, environmentId);
-        Proposal p = propose(nlp, env);
+        Proposal p = propose(nlp, qualifiedVars(env, caseVariables));
         if (env != null) {
             p.setEnvironmentId(env.getId());
             p.setEnvironmentName(env.getName());
@@ -200,13 +242,33 @@ public class NlpParameterizationService {
     }
 
     public Proposal propose(String nlp, Environment env) {
-        if (env == null) return propose(nlp, Map.of());
-        return propose(nlp, EnvironmentService.variablesOf(env));
+        return propose(nlp, qualifiedVars(env, null));
     }
 
-    /** 流式（按环境） */
-    public Proposal proposeStreaming(String nlp, Environment env, Sink sink) {
-        Proposal p = proposeStreaming(nlp, env == null ? Map.of() : EnvironmentService.variablesOf(env), sink);
+    /**
+     * 仅本地精确匹配（不调模型）：给「AI 优化三栏工作台」做毫秒级候选。
+     * 优化后的步骤文本要用同一份实现重新扫描，保证中栏候选与右栏文本对得上。
+     */
+    public Proposal localPropose(String nlp, Map<String, String> vars) {
+        Proposal p = new Proposal();
+        if (nlp == null || nlp.isEmpty() || vars == null || vars.isEmpty()) return p;
+        p.setItems(new ArrayList<>(localItems(nlp, exactSpans(nlp, vars))));
+        return p;
+    }
+
+    /** 仅本地精确匹配（环境变量 + 用例变量，变量名带来源前缀） */
+    public Proposal localPropose(String nlp, Environment env, String caseVariables) {
+        Proposal p = localPropose(nlp, qualifiedVars(env, caseVariables));
+        if (env != null) {
+            p.setEnvironmentId(env.getId());
+            p.setEnvironmentName(env.getName());
+        }
+        return p;
+    }
+
+    /** 流式（环境变量 + 用例变量） */
+    public Proposal proposeStreaming(String nlp, Environment env, String caseVariables, Sink sink) {
+        Proposal p = proposeStreaming(nlp, qualifiedVars(env, caseVariables), sink);
         if (env != null) {
             p.setEnvironmentId(env.getId());
             p.setEnvironmentName(env.getName());
@@ -332,13 +394,22 @@ public class NlpParameterizationService {
                 item.setId(s.variables.size() > 1 ? s.variables.get(0) + "|" + s.text : s.variables.get(0));
                 item.setText(s.text);
                 item.setValue(s.text);
-                item.setKind(s.variables.size() > 1 ? KIND_DISAMBIGUATE : KIND_EXACT);
+                // 同一路径在用例变量与环境变量里都有：不替用户选，variable 留空、候选都列出
+                boolean both = hasCrossSourceDuplicate(s.variables);
+                item.setKind(both || s.variables.size() > 1 ? KIND_DISAMBIGUATE : KIND_EXACT);
                 item.setCandidates(s.variables.size() > 1 ? new ArrayList<>(s.variables) : null);
-                String chosen = chooseFallback(s.variables);
-                item.setVariable(chosen);
+                if (both) {
+                    item.setRequireChoice(true);
+                    item.setVariable(null);
+                    item.setId("choice|" + s.text);
+                } else {
+                    item.setVariable(chooseFallback(s.variables));
+                    item.setId(s.variables.size() > 1 ? s.variables.get(0) + "|" + s.text : s.variables.get(0));
+                }
                 items.put(s.text, item);
             }
-            item.getOccurrences().add(occurrence(nlp, s.start, s.end, indexOf(nlp, s.text, true, s.start), item.getVariable()));
+            String previewVar = item.getVariable() != null ? item.getVariable() : s.variables.get(0);
+            item.getOccurrences().add(occurrence(nlp, s.start, s.end, indexOf(nlp, s.text, true, s.start), previewVar));
         }
         return new ArrayList<>(items.values());
     }
@@ -552,6 +623,7 @@ public class NlpParameterizationService {
                 }
                 if (accepted.isEmpty()) { verdict.setReason("与精确匹配重叠"); continue; }
                 Item item = new Item();
+                variable = qualifyIfUnambiguous(variable, vars);
                 item.setId(variable + "|" + text);
                 item.setVariable(variable);
                 item.setKind(KIND_SEMANTIC);
@@ -585,6 +657,16 @@ public class NlpParameterizationService {
                 for (Item item : p.getItems()) {
                     if (KIND_DISAMBIGUATE.equals(item.getKind()) && text.equals(item.getText())
                             && item.getCandidates() != null && item.getCandidates().contains(variable)) {
+                        // 两边都有的条目只把模型倾向的候选排到前面，不替用户选择来源
+                        if (item.isRequireChoice()) {
+                            List<String> ordered = new ArrayList<>();
+                            ordered.add(variable);
+                            for (String c : item.getCandidates()) if (!c.equals(variable)) ordered.add(c);
+                            item.setCandidates(ordered);
+                            item.setAiDecided(true);
+                            applied = true;
+                            continue;
+                        }
                         item.setVariable(variable);
                         item.setId(variable + "|" + text);
                         item.setAiDecided(true);
@@ -623,7 +705,9 @@ public class NlpParameterizationService {
             if (text == null || name == null) { verdict.setReason("格式不合法"); continue; }
             if (text.length() < minLengthFor(text) || text.length() > MAX_SEMANTIC_LENGTH) { verdict.setReason("片段长度不合法"); continue; }
             if (VariablePath.invalidReason(name) != null) { verdict.setReason("变量名非法"); continue; }
-            if (VariablePath.matchesPattern(name, patterns)) { verdict.setReason("变量已存在"); continue; }
+            // 新变量会成为某个来源的顶层变量：不能与用例变量 / 环境变量的任一顶层名重复，也不能是保留名
+            if (VariablePath.matchesPattern(name, patterns) || isTopLevelName(name, vars)
+                    || CaseVariables.isReserved(name)) { verdict.setReason("变量已存在"); continue; }
             if (isVariableValue(text, vars)) { verdict.setReason("片段等于变量值"); continue; }
             if (!seenText.add(text) || !seenName.add(name)) { verdict.setReason("重复条目"); continue; }
             List<int[]> occ = findOccurrences(nlp, text, true);
@@ -728,6 +812,51 @@ public class NlpParameterizationService {
             if (occ.get(i)[0] == start) return i;
         }
         return 0;
+    }
+
+    /**
+     * 候选里是否同时存在 {@code case.P} 与 {@code env.P}（同一路径两边都有）。
+     * 路径不同、仅值相同的候选不算。
+     */
+    static boolean hasCrossSourceDuplicate(List<String> candidates) {
+        if (candidates == null || candidates.size() < 2) return false;
+        Set<String> casePaths = new HashSet<>();
+        Set<String> envPaths = new HashSet<>();
+        for (String c : candidates) {
+            CaseVariables.Qualified q = CaseVariables.split(c);
+            if (q == null) continue;
+            (CaseVariables.CASE_PREFIX.equals(q.getSource()) ? casePaths : envPaths).add(q.getPath());
+        }
+        for (String p : casePaths) if (envPaths.contains(p)) return true;
+        return false;
+    }
+
+    /** 名字是否已是用例变量或环境变量（任一来源）的顶层变量名 */
+    static boolean isTopLevelName(String name, Map<String, String> qualifiedVars) {
+        if (name == null) return false;
+        for (String key : qualifiedVars.keySet()) {
+            CaseVariables.Qualified q = CaseVariables.split(key);
+            String path = q == null ? key : q.getPath();
+            int dot = path.indexOf('.');
+            int bracket = path.indexOf('[');
+            int cut = bracket < 0 ? dot : (dot < 0 ? bracket : Math.min(dot, bracket));
+            String top = cut < 0 ? path : path.substring(0, cut);
+            if (top.equals(name)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 模型输出省略了来源前缀时补全：路径只在一边存在 → 补成带前缀的名字；两边都有或都不存在 → 原样返回
+     * （两边都有的由本地精确匹配标记为待选择，语义映射阶段不越权）。
+     */
+    static String qualifyIfUnambiguous(String variable, Map<String, String> vars) {
+        if (variable == null || CaseVariables.split(variable) != null) return variable;
+        boolean inCase = vars.containsKey(CaseVariables.qualify(CaseVariables.CASE_PREFIX, variable));
+        boolean inEnv = vars.containsKey(CaseVariables.qualify(CaseVariables.ENV_PREFIX, variable));
+        if (inCase && !inEnv) return CaseVariables.qualify(CaseVariables.CASE_PREFIX, variable);
+        if (inEnv && !inCase) return CaseVariables.qualify(CaseVariables.ENV_PREFIX, variable);
+        return variable;
     }
 
     private static Occurrence occurrence(String nlp, int start, int end, int index, String variable) {

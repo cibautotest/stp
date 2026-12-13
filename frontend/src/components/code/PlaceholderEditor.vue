@@ -8,7 +8,7 @@
         class="pe-popover"
         :style="{ left: popover.left + 'px', top: popover.top + 'px' }"
       >
-        <PlaceholderPopover v-if="popoverName !== null" :names="[popoverName]" :resolution="resolution" :environment-name="environmentName" />
+        <PlaceholderPopover v-if="popoverName !== null" :names="[popoverName]" :resolution="resolution" :environment-name="environmentName" @rewrite="onRewrite" />
       </div>
     </Teleport>
     <!-- 联想列表里"展示全部变量…"打开的全景选择器 -->
@@ -33,6 +33,7 @@ import VariablePickerDialog from '@/components/common/VariablePickerDialog.vue'
 import { placeholderExtension, refreshPlaceholderResolution, placeholderCompletion, placeholderAcceptKeymap } from './placeholder-extension'
 import { useAnchoredPopover } from '@/composables/useAnchoredPopover'
 import type { PlaceholderResolution } from '@/types'
+import { rewritePlaceholder } from '@/utils/placeholder'
 import type { JsonValue } from '@/utils/variableTree'
 
 /**
@@ -111,6 +112,16 @@ const openPicker = (target: EditorView, range: { from: number; to: number }) => 
 }
 
 /** 选中叶子：用完整路径替换占位符内容（含已输入的片段），并补右括号 */
+/** 解析链卡片的"改写"：把全文里的 `${name}` 换成 `${target}`（如补上 case. 前缀）；只读 / 禁用时忽略 */
+const onRewrite = (name: string, target: string) => {
+  if (!view || props.readonly || props.disabled) return
+  const text = view.state.doc.toString()
+  const next = rewritePlaceholder(text, name, target)
+  if (next === text) return
+  view.dispatch({ changes: { from: 0, to: text.length, insert: next } })
+  closePopover()
+}
+
 const onPickPath = (path: string) => {
   const pending = pickerRange
   pickerRange = null

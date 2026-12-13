@@ -7,8 +7,8 @@ import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Size;
 
 /**
- * NLP 优化请求。三个入口共用一个接口，只用 mode 区分：
- * full = 步骤优化 + 参数化（创建页「AI 优化」、详情页「AI 优化」）；rewrite = 仅步骤优化（创建页「创建」）。
+ * NLP 优化请求。同步接口用 mode 区分 full（步骤优化 + 自动参数化）/ rewrite（仅步骤优化）。
+ * 三栏工作台走 /nlp/optimize/stream：只做步骤改写，参数候选单独返回，不自动替换取值。
  */
 @Data
 @Schema(description = "NLP optimization request")
@@ -30,6 +30,10 @@ public class NlpOptimizeRequest {
     @Size(max = 16, message = "mode length must be at most 16")
     @Schema(description = "full (steps + parameterization, default) / rewrite (steps only)", allowableValues = {"full", "rewrite"}, maxLength = 16)
     private String mode;
+
+    @Size(max = 200000, message = "caseVariables length must be at most 200000")
+    @Schema(description = "Case variables as a nested JSON object (page draft), referenced as ${case.path}", maxLength = 200000)
+    private String caseVariables;
 
     @Size(max = 16, message = "source length must be at most 16")
     @Schema(description = "Entry point: create (创建页) / detail (用例详情)，仅用于统计", allowableValues = {"create", "detail"}, maxLength = 16)

@@ -1,6 +1,7 @@
 package com.smarttesting.platform.service;
 
 import com.smarttesting.platform.entity.Environment;
+import com.smarttesting.platform.util.CaseVariables;
 import com.smarttesting.platform.util.PlaceholderScanner;
 import com.smarttesting.platform.util.VariablePath;
 import org.springframework.stereotype.Service;
@@ -15,31 +16,40 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 参数解析：按 执行传入 > 环境变量 为每个占位符路径取值，产出下发给执行引擎的扁平 params 表与来源信息。
- * 平台只负责"解析"，"渲染"在执行引擎入口完成（见 nested-variable-paths design D4）。
- * 用例参数（default 层）已移除，变量定义全部收敛到环境变量。
+ * 参数解析：按下发文本里的占位符写法取值，产出下发给执行引擎的参数表与来源信息。
+ * 平台只负责"解析"，"渲染"在执行引擎入口完成（见 nested-variable-paths design D4、case-variables design D3）。
+ * 参数表以占位符原文为键：
+ * - {@code ${case.P}} → 执行传入（键 case.P）> 用例变量 P；
+ * - {@code ${env.P}}   → 执行传入（键 env.P）> 环境变量 P；
+ * - {@code ${P}}（不带前缀，存量写法）→ 执行传入（键 P）> 环境变量 P，不回退到用例变量。
  */
 @Service
 public class ParameterService {
 
     public static final String SOURCE_OVERRIDE = "override";
     public static final String SOURCE_ENV = "env";
+    public static final String SOURCE_CASE = "case";
 
     @Resource
     private EnvironmentService environmentService;
 
     /** 解析结果 */
     public static class Resolution {
-        /** 占位符路径 → 最终值（仅含有值的） */
+        /** 占位符原文 → 最终值（仅含有值的） */
         private final Map<String, String> values = new LinkedHashMap<>();
-        /** 占位符路径 → override / env */
+        /** 占位符原文 → override / env / case */
         private final Map<String, String> sources = new LinkedHashMap<>();
-        /** 无任何来源的占位符路径 */
+        /** 无任何来源的占位符原文 */
         private final List<String> unresolved = new ArrayList<>();
-        /** 未解析原因（路径 → 说明），供前端展示 */
+        /** 未解析原因（占位符原文 → 说明），供前端展示 */
         private final Map<String, String> unresolvedReasons = new LinkedHashMap<>();
-        /** 占位符路径 → {override: v|null, env: v|null}，供前端展示解析链 */
+        /** 占位符原文 → {override: v|null, env: v|null, case: v|null}，供前端展示解析链 */
         private final Map<String, Map<String, String>> levels = new LinkedHashMap<>();
+        /**
+         * 不带前缀的占位符在环境里没有、用例变量里有同路径时给出的改写建议：
+         * 占位符原文 → 建议改写成的带前缀名字（如 nope → case.nope）
+         */
+        private final Map<String, String> suggestions = new LinkedHashMap<>();
         private String environmentId;
         private String environmentName;
 
@@ -48,22 +58,31 @@ public class ParameterService {
         public List<String> getUnresolved() { return unresolved; }
         public Map<String, String> getUnresolvedReasons() { return unresolvedReasons; }
         public Map<String, Map<String, String>> getLevels() { return levels; }
+        public Map<String, String> getSuggestions() { return suggestions; }
         public String getEnvironmentId() { return environmentId; }
         public String getEnvironmentName() { return environmentName; }
+    }
+
+    /** 无用例变量时的解析（存量行为） */
+    public static Resolution resolve(Map<String, String> overrides, Map<String, String> envVars,
+                                     Collection<String> texts) {
+        return resolve(overrides, envVars, Map.of(), texts);
     }
 
     /**
      * 纯函数：对 texts 中出现的占位符 + 传入覆盖键 求值。
      *
-     * @param overrides 执行请求传入的值；null / 空串视为未传入
+     * @param overrides 执行请求传入的值（键为占位符原文）；null / 空串视为未传入
      * @param envVars   环境变量（已扁平化，含 baseUrl）
+     * @param caseVars  用例变量（已扁平化）
      * @param texts     参与扫描的文本（nlp / yaml / script / url / 登录方式字段）
      */
     public static Resolution resolve(Map<String, String> overrides, Map<String, String> envVars,
-                                    Collection<String> texts) {
+                                     Map<String, String> caseVars, Collection<String> texts) {
         Resolution r = new Resolution();
         Map<String, String> ov = sanitizeOverrides(overrides);
         Map<String, String> env = envVars == null ? Map.of() : envVars;
+        Map<String, String> cs = caseVars == null ? Map.of() : caseVars;
 
         // 候选：文本中的占位符（决定 unresolved）∪ 覆盖键
         Set<String> referenced = new LinkedHashSet<>();
@@ -74,21 +93,33 @@ public class ParameterService {
         candidates.addAll(ov.keySet());
 
         for (String name : candidates) {
-            Map<String, String> level = new LinkedHashMap<>();
+            CaseVariables.Qualified q = CaseVariables.split(name);
+            String source = q == null ? SOURCE_ENV : q.getSource();
+            // 查表用的变量路径：不带前缀与 env. 都查环境变量，case. 查用例变量
+            String path = q == null ? name : q.getPath();
             String o = ov.get(name);
-            String e = env.get(name);
+            String e = SOURCE_CASE.equals(source) ? null : env.get(path);
+            String c = SOURCE_CASE.equals(source) ? cs.get(path) : null;
+
+            Map<String, String> level = new LinkedHashMap<>();
             level.put(SOURCE_OVERRIDE, o);
             level.put(SOURCE_ENV, e);
+            level.put(SOURCE_CASE, c);
             r.levels.put(name, level);
+
             if (o != null) {
                 r.values.put(name, o);
                 r.sources.put(name, SOURCE_OVERRIDE);
-            } else if (e != null) {
-                r.values.put(name, e);
-                r.sources.put(name, SOURCE_ENV);
+            } else if (SOURCE_CASE.equals(source) ? c != null : e != null) {
+                r.values.put(name, SOURCE_CASE.equals(source) ? c : e);
+                r.sources.put(name, source);
             } else if (referenced.contains(name)) {
                 r.unresolved.add(name);
-                r.unresolvedReasons.put(name, reasonOf(name));
+                r.unresolvedReasons.put(name, reasonOf(path));
+                // 不带前缀的引用只查环境变量；用例变量里有同路径时提示改写，不自动回退
+                if (q == null && cs.containsKey(path)) {
+                    r.suggestions.put(name, CaseVariables.qualify(SOURCE_CASE, path));
+                }
             }
         }
         return r;
@@ -118,13 +149,25 @@ public class ParameterService {
      */
     public Resolution resolveForProject(String projectId, String environmentId,
                                         Map<String, String> overrides, Collection<String> texts) {
+        return resolveForProject(projectId, environmentId, overrides, null, texts);
+    }
+
+    /** 同上，并带上用例变量（页面草稿或已保存的 JSON） */
+    public Resolution resolveForProject(String projectId, String environmentId, Map<String, String> overrides,
+                                        String caseVariables, Collection<String> texts) {
         Environment env = projectId == null ? null : environmentService.resolveEffective(projectId, environmentId);
-        return resolveForEnvironment(env, overrides, texts);
+        return resolveForEnvironment(env, overrides, caseVariables, texts);
     }
 
     public Resolution resolveForEnvironment(Environment env, Map<String, String> overrides,
                                             Collection<String> texts) {
-        Resolution r = resolve(overrides, EnvironmentService.variablesOf(env), texts);
+        return resolveForEnvironment(env, overrides, null, texts);
+    }
+
+    public Resolution resolveForEnvironment(Environment env, Map<String, String> overrides, String caseVariables,
+                                            Collection<String> texts) {
+        Resolution r = resolve(overrides, EnvironmentService.variablesOf(env),
+                CaseVariables.variablesOf(caseVariables), texts);
         if (env != null) {
             r.environmentId = env.getId();
             r.environmentName = env.getName();

@@ -141,7 +141,12 @@ public class TestCaseController {
     @Operation(summary = "Create test case")
     @PostMapping
     public ResponseEntity<?> create(@Parameter(description = "Case payload") @Valid @RequestBody TestCase testCase) {
-        // 用例参数（params）已移除：变量定义统一收敛到环境变量，请求体中的该字段被忽略
+        // 用例变量（caseVariables，嵌套 JSON；不传 = 没有）：保留名 / 结构非法 → 400
+        try {
+            testCaseService.applyCaseVariables(testCase, testCase.getCaseVariables(), testCase.getCaseVariableSources());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
         // 用例执行环境（用例级字段，仅对该用例生效）：空 = 不使用环境；必须属于用例所在项目
         try {
             testCase.setEnvironmentId(environmentService.normalizeCaseEnvironment(testCase.getProjectId(), testCase.getEnvironmentId()));
@@ -201,6 +206,14 @@ public class TestCaseController {
                 String normalized = environmentService.normalizeCaseEnvironment(existing.getProjectId(), testCase.getEnvironmentId());
                 clearEnvironment = normalized == null;
                 existing.setEnvironmentId(normalized);
+            } catch (IllegalArgumentException e) {
+                return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+            }
+        }
+        // 用例变量：不传 = 不修改；传 {} = 清空；保留名 / 结构非法 → 400
+        if (testCase.getCaseVariables() != null) {
+            try {
+                testCaseService.applyCaseVariables(existing, testCase.getCaseVariables(), testCase.getCaseVariableSources());
             } catch (IllegalArgumentException e) {
                 return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
             }

@@ -52,7 +52,7 @@ class CaseExecutionServiceTest {
         // 本类只关心登录负载的组装：用例直绑账户原样透传（环境默认账户的回退见 CaseExecutionDefaultLoginTest）
         lenient().when(environmentService.resolveCaseLoginMethodId(any(), any())).thenAnswer(inv -> inv.getArgument(0));
         // targetUrl 含 ${baseUrl} 时会进入参数解析：空解析结果即可
-        lenient().when(parameterService.resolveForEnvironment(any(), any(), any())).thenReturn(new ParameterService.Resolution());
+        lenient().when(parameterService.resolveForEnvironment(any(), any(), any(), any())).thenReturn(new ParameterService.Resolution());
     }
 
     /** 反射调用 private 方法 */

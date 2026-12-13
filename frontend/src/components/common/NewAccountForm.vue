@@ -16,6 +16,7 @@
         :variables="variables"
         :resolution="resolution"
         :environment-name="environmentName"
+        env-only
         @update:model-value="patch({ loginUrl: $event })"
       />
     </div>
@@ -28,6 +29,7 @@
         :variables="variables"
         :resolution="resolution"
         :environment-name="environmentName"
+        env-only
         @update:model-value="patch({ username: $event })"
       />
     </div>
@@ -40,6 +42,7 @@
         class="login-field-input"
         :resolution="resolution"
         :environment-name="environmentName"
+        env-only
         @update:model-value="patch({ password: $event })"
       />
     </div>

@@ -5,13 +5,15 @@ import type { PlaceholderResolution } from '@/types'
 /**
  * 占位符来源分析（供编辑器悬停/点击、输入框状态点、执行弹窗使用）。
  * 依赖变化时防抖 300ms 重新解析；解析失败保持上次结果（不影响编辑）。
- * 用例参数已移除：取值来源只剩「执行传入 > 环境变量」。
+ * 取值来源：执行传入 > 环境变量 / 用例变量（按占位符前缀 case. / env. 区分；不带前缀只查环境变量）。
  */
 export interface UsePlaceholderResolutionOptions {
   /** 防抖毫秒，默认 300 */
   debounce?: number
   /** 不解析（如项目未选择） */
   disabled?: Ref<boolean>
+  /** 用例变量 JSON 字符串（页面草稿）；传入后解析接口按 ${case.路径} 取值 */
+  caseVariables?: Ref<string | null | undefined>
   /** 立即解析一次（默认 true） */
   immediate?: boolean
 }
@@ -35,7 +37,12 @@ export function usePlaceholderResolution(
     const current = ++seq
     loading.value = true
     try {
-      const res = await resolvePlaceholders({ projectId: pid, environmentId: environmentId?.value || undefined, texts: arr }) as unknown as PlaceholderResolution
+      const res = await resolvePlaceholders({
+        projectId: pid,
+        environmentId: environmentId?.value || undefined,
+        caseVariables: options.caseVariables?.value || undefined,
+        texts: arr,
+      }) as unknown as PlaceholderResolution
       if (current === seq) resolution.value = res
     } catch (error) {
       console.warn('占位符解析失败:', error)
@@ -50,7 +57,7 @@ export function usePlaceholderResolution(
   }
 
   const envRef = environmentId ?? ref(null)
-  watch([projectId, texts, envRef, () => !!options.disabled?.value], schedule, { deep: true, immediate: options.immediate ?? true })
+  watch([projectId, texts, envRef, () => options.caseVariables?.value, () => !!options.disabled?.value], schedule, { deep: true, immediate: options.immediate ?? true })
 
   const environmentName = ref<string | null>(null)
   watch(resolution, (r) => { environmentName.value = r?.environmentName ?? null })

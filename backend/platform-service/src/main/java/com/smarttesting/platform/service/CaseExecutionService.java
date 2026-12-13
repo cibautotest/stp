@@ -260,6 +260,7 @@ public class CaseExecutionService {
         // 登录方式：非免登录且未被禁用时注入登录负载（执行已有用例同样需要登录阶段，否则 NLP 模式浏览器停在空白页）
         // 账户解析：本次执行临时指定 > 用例直绑 > 所属环境默认账户 > 无
         LoginMethod loginMethod = null;
+        List<String> loginCaseRefs = new ArrayList<>();
         String overrideLoginId = options == null ? null : options.getLoginMethodId();
         String loginMethodId = overrideLoginId != null ? overrideLoginId
                 : environmentService.resolveCaseLoginMethodId(testCase.getLoginMethodId(), testCase.getEnvironmentId());
@@ -288,6 +289,14 @@ public class CaseExecutionService {
                 payload.setPassword(loginMethod.getPassword());
                 payload.setStepsNlp(loginMethod.getStepsNlp());
                 payload.setYamlScript(loginMethod.getYamlScript());
+                // 登录方式是项目级共享资产（登录缓存也按"登录方式 + 环境"共用），不能引用某个用例的变量：
+                // 把 ${case.…} 改成转义形式，引擎按字面量输出（等同于未解析）；引用清单随请求带出，供告警使用
+                neutralizeCaseRefs(payload);
+                loginCaseRefs.addAll(caseRefsInLogin(payload));
+                if (!loginCaseRefs.isEmpty()) {
+                    log.warn("[CaseExecution] 登录方式引用了用例变量，执行时将原样输出: loginMethodId={}, names={}",
+                            loginMethod.getId(), loginCaseRefs);
+                }
                 request.setLoginMethod(payload);
                 log.info("[CaseExecution] Login method injected: id={}, type={}", loginMethod.getId(), loginMethod.getType());
                 // 存量用例兼容：nlp 中若残留旧的登录前缀（"打开 xxx，输入登录名 xxx，密码 xxx…"），剥离后再下发
@@ -334,7 +343,7 @@ public class CaseExecutionService {
         }
 
         // 参数与环境：仅含占位符时介入（在登录前缀剥离 / 登录 task 剔除之后，扫描的是最终下发文本）
-        ParameterContext parameterContext = applyParameters(testCase, request, options, warnings, resolvedEnv);
+        ParameterContext parameterContext = applyParameters(testCase, request, options, warnings, resolvedEnv, loginCaseRefs);
         if (onResolved != null) onResolved.accept(parameterContext);
 
         return request;
@@ -497,6 +506,12 @@ public class CaseExecutionService {
     /** @param resolvedEnv 入口地址解析阶段已解析出的执行环境（可为 null；null 时在此按需解析） */
     private ParameterContext applyParameters(TestCase testCase, ExecuteRequest request, ExecutionOptions options, List<String> warnings,
                                              Environment resolvedEnv) {
+        return applyParameters(testCase, request, options, warnings, resolvedEnv, new ArrayList<>());
+    }
+
+    /** @param loginCaseRefs 组装阶段从登录方式字段里转义的用例变量引用（已不可解析，计入未解析） */
+    private ParameterContext applyParameters(TestCase testCase, ExecuteRequest request, ExecutionOptions options, List<String> warnings,
+                                             Environment resolvedEnv, List<String> loginCaseRefs) {
         ParameterContext ctx = new ParameterContext();
         if (!hasPlaceholder(request)) return ctx;
 
@@ -505,13 +520,15 @@ public class CaseExecutionService {
         Environment env = resolvedEnv != null ? resolvedEnv : environmentService.resolveForCase(
                 testCase.getProjectId(), requestedEnvironmentId, testCase.getEnvironmentId());
         Map<String, String> overrides = options != null ? options.getParamOverrides() : null;
+        // 用例变量取用例已保存的内容（test_cases.case_variables）
         ParameterService.Resolution resolution = parameterService.resolveForEnvironment(
-                env, overrides, parameterTexts(request));
+                env, overrides, testCase.getCaseVariables(), parameterTexts(request));
 
         ctx.environmentId = env != null ? env.getId() : null;
         ctx.cacheKey = env != null ? "env_" + env.getId() : "base";
         ctx.values = resolution.getValues();
-        ctx.unresolved = resolution.getUnresolved();
+        ctx.unresolved = new ArrayList<>(resolution.getUnresolved());
+        ctx.unresolved.addAll(loginCaseRefs);
 
         request.setParams(resolution.getValues().isEmpty() ? null : resolution.getValues());
         request.setCacheKey(ctx.cacheKey);
@@ -520,10 +537,46 @@ public class CaseExecutionService {
         if (warnings != null && !resolution.getUnresolved().isEmpty()) {
             warnings.add("未解析占位符：" + String.join(", ", resolution.getUnresolved()) + "（执行时将原样输出）");
         }
-        if (!resolution.getUnresolved().isEmpty()) {
-            log.warn("[CaseExecution] Unresolved placeholders: caseId={}, names={}", testCase.getId(), resolution.getUnresolved());
+        if (warnings != null && !loginCaseRefs.isEmpty()) {
+            warnings.add("登录方式引用了用例变量：" + String.join(", ", loginCaseRefs)
+                    + "（登录方式只能引用环境变量，执行时将原样输出）");
+        }
+        if (!ctx.unresolved.isEmpty()) {
+            log.warn("[CaseExecution] Unresolved placeholders: caseId={}, names={}", testCase.getId(), ctx.unresolved);
         }
         return ctx;
+    }
+
+    /** 未转义的 `${case.…}`：登录方式字段里出现即为用例变量引用 */
+    private static final java.util.regex.Pattern LOGIN_CASE_REF =
+            java.util.regex.Pattern.compile("(?<!\\$)\\$\\{(case\\.[^}\\n]{1,200})\\}");
+    /** 转义后的 `$${case.…}` */
+    private static final java.util.regex.Pattern ESCAPED_CASE_REF =
+            java.util.regex.Pattern.compile("\\$\\$\\{(case\\.[^}\\n]{1,200})\\}");
+
+    /** 登录方式五个字段里被转义的用例变量引用（如 case.订单.编号），在 {@link #neutralizeCaseRefs} 之后调用 */
+    static List<String> caseRefsInLogin(ExecuteRequest.LoginMethodPayload lm) {
+        List<String> out = new ArrayList<>();
+        for (String text : new String[]{lm.getLoginUrl(), lm.getUsername(), lm.getPassword(),
+                lm.getStepsNlp(), lm.getYamlScript()}) {
+            if (text == null || text.isEmpty()) continue;
+            java.util.regex.Matcher m = ESCAPED_CASE_REF.matcher(text);
+            while (m.find() && !out.contains(m.group(1))) out.add(m.group(1));
+        }
+        return out;
+    }
+
+    /** 把登录方式字段里的 `${case.…}` 改成 `$${case.…}`（转义：引擎输出字面量，不解析） */
+    private static void neutralizeCaseRefs(ExecuteRequest.LoginMethodPayload lm) {
+        lm.setLoginUrl(escapeCaseRefs(lm.getLoginUrl()));
+        lm.setUsername(escapeCaseRefs(lm.getUsername()));
+        lm.setPassword(escapeCaseRefs(lm.getPassword()));
+        lm.setStepsNlp(escapeCaseRefs(lm.getStepsNlp()));
+        lm.setYamlScript(escapeCaseRefs(lm.getYamlScript()));
+    }
+
+    private static String escapeCaseRefs(String text) {
+        return text == null || text.isEmpty() ? text : LOGIN_CASE_REF.matcher(text).replaceAll("\\$\\$\\{$1\\}");
     }
 
     /** 用例四字段（已含自定义 YAML、登录前缀剥离后的 nlp）或启用的登录方式五字段任一含有效占位符 */

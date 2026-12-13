@@ -147,6 +147,37 @@ class CaseExecutionParameterTest {
     }
 
     @Test
+    @DisplayName("用例变量：${case.路径} 按用例变量解析，不带前缀的同名引用不回退")
+    void caseVariablesResolved() {
+        TestCase t = tc("c1", "输入 ${case.订单.编号} ${订单.编号} ${env.baseUrl}");
+        t.setCaseVariables("{\"订单\":{\"编号\":\"1001\"}}");
+        when(environmentService.resolveForCase("p1", null, null))
+                .thenReturn(env("e1", "{\"baseUrl\":\"http://uat\"}"));
+        List<String> warnings = new ArrayList<>();
+        ExecuteRequest req = service.buildExecuteRequest(t, null, null, warnings);
+        assertThat(req.getParams()).containsEntry("case.订单.编号", "1001").containsEntry("env.baseUrl", "http://uat");
+        assertThat(req.getParams()).doesNotContainKey("订单.编号");
+        assertThat(warnings).anyMatch(w -> w.contains("未解析占位符") && w.contains("订单.编号"));
+    }
+
+    @Test
+    @DisplayName("登录方式引用用例变量：下发前改为转义形式，执行时原样输出")
+    void loginCaseRefNeutralized() {
+        TestCase t = tc("c1", "输入 ${case.订单.编号}");
+        t.setCaseVariables("{\"订单\":{\"编号\":\"1001\"}}");
+        t.setLoginMethodId("lm-1");
+        LoginMethod lm = loginWithPlaceholder();
+        lm.setUsername("${adminUser}/${case.订单.编号} $${case.原样}");
+        when(loginMethodService.getById("lm-1")).thenReturn(lm);
+        when(environmentService.resolveForCase("p1", null, null)).thenReturn(env("e1", "{\"adminUser\":\"lisi\"}"));
+        List<String> warnings = new ArrayList<>();
+        ExecuteRequest req = service.buildExecuteRequest(t, null, null, warnings);
+        assertThat(req.getLoginMethod().getUsername()).isEqualTo("${adminUser}/$${case.订单.编号} $${case.原样}");
+        assertThat(req.getParams()).containsEntry("adminUser", "lisi").containsEntry("case.订单.编号", "1001");
+        assertThat(warnings).anyMatch(w -> w.contains("登录方式引用了用例变量") && w.contains("case.订单.编号"));
+    }
+
+    @Test
     @DisplayName("请求指定环境优先于用例字段；不属于用例项目 → IllegalArgumentException（400）")
     void explicitEnvironment() {
         TestCase t = tc("c1", "输入 ${a}");

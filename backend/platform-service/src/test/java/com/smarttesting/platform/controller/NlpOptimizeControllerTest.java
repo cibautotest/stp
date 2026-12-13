@@ -56,7 +56,7 @@ class NlpOptimizeControllerTest {
     void ok() {
         NlpOptimizeResult result = new NlpOptimizeResult();
         result.setMode("full");
-        when(nlpOptimizeService.optimize("打开首页，点击登录", "p1", "e1", "full")).thenReturn(result);
+        when(nlpOptimizeService.optimize("打开首页，点击登录", "p1", "e1", "full", null)).thenReturn(result);
 
         ResponseEntity<?> resp = controller.optimize(null, request("full"));
 
@@ -67,14 +67,14 @@ class NlpOptimizeControllerTest {
     @Test
     @DisplayName("模式缺省 → 原样传 null，由服务按 full 处理")
     void defaultModePassedThrough() {
-        when(nlpOptimizeService.optimize(eq("打开首页，点击登录"), eq("p1"), isNull(), isNull())).thenReturn(new NlpOptimizeResult());
+        when(nlpOptimizeService.optimize(eq("打开首页，点击登录"), eq("p1"), isNull(), isNull(), isNull())).thenReturn(new NlpOptimizeResult());
         NlpOptimizeRequest req = request(null);
         req.setEnvironmentId(null);
 
         ResponseEntity<?> resp = controller.optimize(null, req);
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(nlpOptimizeService).optimize("打开首页，点击登录", "p1", null, null);
+        verify(nlpOptimizeService).optimize("打开首页，点击登录", "p1", null, null, null);
     }
 
     @Test
@@ -90,7 +90,7 @@ class NlpOptimizeControllerTest {
         action.setValue("张三");
         step.getActions().add(action);
         result.getSteps().add(step);
-        when(nlpOptimizeService.optimize("打开首页，点击登录", "p1", "e1", "full")).thenReturn(result);
+        when(nlpOptimizeService.optimize("打开首页，点击登录", "p1", "e1", "full", null)).thenReturn(result);
 
         String json = new ObjectMapper().writeValueAsString(controller.optimize(null, request("full")).getBody());
 
@@ -103,7 +103,7 @@ class NlpOptimizeControllerTest {
     @DisplayName("200：优化成功后登记记录并把 optimizeId 返回给前端")
     void recordsShownOptimization() {
         NlpOptimizeResult result = new NlpOptimizeResult();
-        when(nlpOptimizeService.optimize(eq("打开首页，点击登录"), eq("p1"), eq("e1"), eq("full"))).thenReturn(result);
+        when(nlpOptimizeService.optimize(eq("打开首页，点击登录"), eq("p1"), eq("e1"), eq("full"), isNull())).thenReturn(result);
         when(nlpOptimizeStatsService.recordShown(eq(result), eq("create"), eq("7"), eq("p1"), anyLong())).thenReturn("opt-1");
         NlpOptimizeRequest req = request("full");
         req.setSource("create");
@@ -149,7 +149,7 @@ class NlpOptimizeControllerTest {
     @Test
     @DisplayName("400：参数非法（IllegalArgumentException）")
     void badRequest() {
-        when(nlpOptimizeService.optimize(eq("打开首页，点击登录"), eq("p1"), eq("e9"), eq("full")))
+        when(nlpOptimizeService.optimize(eq("打开首页，点击登录"), eq("p1"), eq("e9"), eq("full"), isNull()))
                 .thenThrow(new IllegalArgumentException("环境不存在或不属于该项目: e9"));
 
         NlpOptimizeRequest req = request("full");
@@ -163,7 +163,7 @@ class NlpOptimizeControllerTest {
     @Test
     @DisplayName("503：AI 不可用或输出不可解析，不返回未优化内容")
     void unavailable() {
-        when(nlpOptimizeService.optimize(eq("打开首页，点击登录"), eq("p1"), eq("e1"), eq("rewrite")))
+        when(nlpOptimizeService.optimize(eq("打开首页，点击登录"), eq("p1"), eq("e1"), eq("rewrite"), isNull()))
                 .thenThrow(new IllegalStateException("AI 优化失败: AI configuration is unavailable"));
 
         ResponseEntity<?> resp = controller.optimize(null, request("rewrite"));

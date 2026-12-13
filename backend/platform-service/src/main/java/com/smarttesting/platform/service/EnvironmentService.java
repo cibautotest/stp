@@ -12,6 +12,7 @@ import com.smarttesting.platform.mapper.EnvironmentMapper;
 import com.smarttesting.platform.mapper.LoginMethodMapper;
 import com.smarttesting.platform.mapper.ProjectMapper;
 import com.smarttesting.platform.mapper.TestCaseMapper;
+import com.smarttesting.platform.util.CaseVariables;
 import com.smarttesting.platform.util.VariablePath;
 import com.smarttesting.platform.util.VariableSources;
 import org.springframework.stereotype.Service;
@@ -358,6 +359,9 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
         }
         Object root = VariablePath.normalize(parseRoot(json));
         VariablePath.validate(root);
+        // case / env 是用例变量 / 环境变量的引用前缀，不能再用作顶层变量名
+        String reserved = CaseVariables.reservedReason(root);
+        if (reserved != null) throw new IllegalArgumentException(reserved);
         String text = toJson(root);
         if (text.length() > VariablePath.MAX_JSON_LENGTH) {
             throw new IllegalArgumentException("环境变量 JSON 长度不能超过 " + VariablePath.MAX_JSON_LENGTH);

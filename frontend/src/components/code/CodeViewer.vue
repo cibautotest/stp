@@ -9,7 +9,7 @@
         class="cv-popover"
         :style="{ left: popover.left + 'px', top: popover.top + 'px' }"
       >
-        <PlaceholderPopover v-if="popoverName !== null" :names="[popoverName]" :resolution="placeholderResolution" :environment-name="environmentName" />
+        <PlaceholderPopover v-if="popoverName !== null" :names="[popoverName]" :resolution="placeholderResolution" :environment-name="environmentName" :can-rewrite="editable" @rewrite="onRewrite" />
       </div>
     </Teleport>
     <!-- 联想列表里"展示全部变量…"打开的全景选择器 -->
@@ -37,6 +37,7 @@ import { codeTheme } from './code-theme'
 import { placeholderExtension, refreshPlaceholderResolution, placeholderCompletion, placeholderAcceptKeymap } from './placeholder-extension'
 import { useAnchoredPopover } from '@/composables/useAnchoredPopover'
 import type { PlaceholderResolution } from '@/types'
+import { rewritePlaceholder } from '@/utils/placeholder'
 import type { JsonValue } from '@/utils/variableTree'
 
 /**
@@ -82,6 +83,13 @@ const currentLanguage = (): Language | null => {
 
 // 点击弹层：data 为被点击的占位符名
 const { el: popoverEl, state: popover, data: popoverName, open: openPopover, close: closePopover } = useAnchoredPopover<string>()
+
+/** 解析链卡片的"改写"：把全文里的 `${name}` 换成 `${target}`（如补上 case. 前缀）；只读时不提供 */
+const onRewrite = (name: string, target: string) => {
+  if (!view || !props.editable) return
+  emit('update:code', rewritePlaceholder(view.state.doc.toString(), name, target))
+  closePopover()
+}
 
 const emit = defineEmits<{
   (e: 'update:code', value: string): void

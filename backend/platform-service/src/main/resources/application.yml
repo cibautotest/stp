@@ -59,6 +59,25 @@ spring:
       test-on-borrow: true
       test-on-return: false
 
+  # =====================================================
+  # Flyway：数据库表结构版本管理（建表 / 改表的唯一入口）
+  #   - locations: classpath:sql —— 沿用现有 resources/sql 目录，V*.sql 即迁移脚本
+  #   - baseline-version 20261208 —— Flyway 接管前历史脚本已由手工执行，
+  #     首次启动对非空库建立基线，<= 20261208 的脚本一律视为已执行、不再重放
+  #   - 新增变更：V<yyyyMMdd>__<desc>.sql，版本号必须 > 20261208（用当天日期）
+  #   - 已执行过的脚本禁止修改（会触发 validate 校验和不一致）
+  # =====================================================
+  flyway:
+    enabled: true
+    locations: classpath:sql
+    table: flyway_schema_history
+    baseline-on-migrate: true
+    baseline-version: 20261208
+    baseline-description: 历史手工迁移基线（Flyway 接管前已由 sql/V*.sql 就地执行）
+    validate-on-migrate: true
+    out-of-order: false
+    clean-disabled: true
+
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
   type-aliases-package: com.smarttesting.platform.entity

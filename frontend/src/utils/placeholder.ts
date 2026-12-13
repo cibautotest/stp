@@ -137,14 +137,28 @@ export function placeholderStatusOf(name: string, resolution?: PlaceholderResolu
 export function placeholderReasonOf(name: string, resolution?: PlaceholderResolution | null): string {
   if (resolution?.values?.[name] !== undefined) return ''
   const remote = resolution?.unresolvedReasons?.[name]
-  if (remote) return remote
+  if (remote) {
+    // 不带前缀的引用只查环境变量；用例变量里有同路径时提示可改写，不自动回退
+    const suggestion = resolution?.suggestions?.[name]
+    return suggestion ? `${remote}；用例变量中有同名变量，可改写为 \${${suggestion}}` : remote
+  }
   const local = localLookup(name)
-  if (local && !local.ok) return local.reason
-  return '当前用例未设置环境或环境中没有该路径'
+  if (local) return local.ok ? '' : local.reason
+  return variableSourceOf(name) === 'case' ? '用例变量中没有该路径' : '当前用例未设置环境或环境中没有该路径'
 }
+
+/** 解析结果给出的改写建议：不带前缀的名字 → 建议改写成的带前缀名字 */
+export const rewriteSuggestionOf = (name: string, resolution?: PlaceholderResolution | null): string | null =>
+  resolution?.values?.[name] === undefined ? resolution?.suggestions?.[name] ?? null : null
 
 function localLookup(name: string) {
   if (!activeVariables) return null
+  if (isNamespacedRoot(activeVariables)) {
+    // 带前缀按"来源.路径"查；不带前缀只查环境变量（env 子树）
+    const lookupName = splitVariableName(name) ? name : `env.${name}`
+    const result = lookupPath(activeVariables, lookupName)
+    return result.ok ? result : { ...result, reason: result.reason.replace(`env.${name}`, name) }
+  }
   return lookupPath(activeVariables, name)
 }
 
@@ -226,9 +240,79 @@ export interface PathCandidate {
   path: string
   /** 叶子当前值 */
   value?: string
+  /** 所属变量组：用例变量 / 环境变量（只在带来源的变量树下出现） */
+  source?: VariableSourcePrefix
 }
 
 const isObj = (v: unknown): v is Record<string, JsonValue> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+// ── 来源前缀：case. 用例变量 / env. 环境变量（openspec/changes/case-variables design D2） ──
+
+export type VariableSourcePrefix = 'case' | 'env'
+
+export const VARIABLE_SOURCE_LABEL: Record<VariableSourcePrefix, string> = {
+  case: '用例变量',
+  env: '环境变量',
+}
+
+/** 带来源的变量树上的标记（不可枚举，避免被当成变量） */
+const NS_FLAG = '__stpNamespaced'
+
+/** 拆分带来源前缀的占位符名：`case.订单.编号` → { source: 'case', path: '订单.编号' }；无前缀返回 null */
+export function splitVariableName(name: string): { source: VariableSourcePrefix; path: string } | null {
+  for (const source of ['case', 'env'] as VariableSourcePrefix[]) {
+    if (name.startsWith(source + '.') && name.length > source.length + 1) {
+      return { source, path: name.slice(source.length + 1) }
+    }
+  }
+  return null
+}
+
+/** 占位符名所指的变量组：带前缀按前缀；不带前缀（存量写法）指环境变量 */
+export function variableSourceOf(name: string): VariableSourcePrefix {
+  return splitVariableName(name)?.source ?? 'env'
+}
+
+/** 把用例变量树与环境变量树合成一棵带来源的虚拟树：{ case: …, env: … } */
+export function namespacedTree(
+  caseTree: Record<string, JsonValue> | null | undefined,
+  envTree: Record<string, JsonValue> | null | undefined,
+): Record<string, JsonValue> {
+  const root: Record<string, JsonValue> = { case: caseTree ?? {}, env: envTree ?? {} }
+  Object.defineProperty(root, NS_FLAG, { value: true, enumerable: false })
+  return root
+}
+
+/** 变量树里某个变量组的子树（普通环境变量树返回 null） */
+export function subtreeOf(root: JsonValue | null | undefined, source: VariableSourcePrefix): Record<string, JsonValue> | null {
+  if (!isNamespacedRoot(root)) return null
+  const sub = root[source]
+  return isObj(sub) ? sub : {}
+}
+
+export const isNamespacedRoot = (root: JsonValue | null | undefined): root is Record<string, JsonValue> =>
+  isObj(root) && (root as Record<string, unknown>)[NS_FLAG] === true
+
+/** 用例变量 JSON 字符串 → 变量树（解析失败返回空对象） */
+export function caseVariablesTree(caseVariables: string | null | undefined): Record<string, JsonValue> {
+  if (!caseVariables) return {}
+  try {
+    const parsed = JSON.parse(caseVariables) as JsonValue
+    return isObj(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * 把文本里不带前缀的占位符 `${name}` 改写成 `${target}`（如 `订单.编号` → `case.订单.编号`）。
+ * 只改未转义的占位符，整名精确匹配。
+ */
+export function rewritePlaceholder(text: string, name: string, target: string): string {
+  if (!text || !name) return text || ''
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return text.replace(new RegExp(`(?<!\\$)\\$\\{${escaped}\\}`, 'g'), '${' + target + '}')
+}
 
 /** 走到前缀对应的节点；失败返回 undefined */
 function nodeAt(root: JsonValue | null | undefined, segments: PathSegment[]): JsonValue | undefined {
@@ -262,33 +346,56 @@ export function suggestPaths(
 
   if (ctx.mode === 'index') {
     if (!Array.isArray(node)) return []
+    const source = sourceOfPrefix(root, ctx.prefix)
     return node.slice(0, Math.max(limit, 12)).map((v, idx) => ({
       label: `[${idx}]`,
       kind: kindOf(v),
       path: `${ctx.prefix}[${idx}]`,
       value: kindOf(v) === 'leaf' && v !== null ? String(v) : undefined,
+      source,
     }))
   }
 
   if (!isObj(node)) return []
   const q = ctx.segment.toLowerCase()
-  const all = Object.entries(node).map(([key, v]) => ({
-    label: key,
-    kind: kindOf(v),
-    path: ctx.prefix ? `${ctx.prefix}.${key}` : key,
-    value: kindOf(v) === 'leaf' && v !== null ? String(v) : undefined,
-  }))
+  // 顶层 + 带来源的变量树：两套变量的顶层键合并列出，每项标注"用例变量 / 环境变量"，路径自动带前缀
+  const groups: Array<{ sub: Record<string, JsonValue>; source: VariableSourcePrefix | undefined; base: string }> =
+    ctx.prefix || !isNamespacedRoot(node)
+      ? [{ sub: node, source: sourceOfPrefix(root, ctx.prefix), base: ctx.prefix }]
+      : [
+          { sub: subtreeOf(node, 'case') ?? {}, source: 'case', base: 'case' },
+          { sub: subtreeOf(node, 'env') ?? {}, source: 'env', base: 'env' },
+        ]
+  const all = groups.flatMap(({ sub, source, base }) =>
+    Object.entries(sub).map(([key, v]) => ({
+      label: key,
+      kind: kindOf(v),
+      path: base ? `${base}.${key}` : key,
+      value: kindOf(v) === 'leaf' && v !== null ? String(v) : undefined,
+      source,
+    })),
+  )
   const starts = all.filter((c) => c.label.toLowerCase().startsWith(q)).sort((a, b) => a.label.localeCompare(b.label))
   const contains = all.filter((c) => !c.label.toLowerCase().startsWith(q) && c.label.toLowerCase().includes(q)).sort((a, b) => a.label.localeCompare(b.label))
   return [...starts, ...contains].slice(0, limit)
 }
 
+/** 前缀路径所属的变量组：`case.订单` → case；`env` → env；普通环境变量树返回 undefined */
+function sourceOfPrefix(root: JsonValue | null | undefined, prefix: string): VariableSourcePrefix | undefined {
+  if (!isNamespacedRoot(root)) return undefined
+  const first = prefix.split(/[.[]/, 1)[0]
+  return first === 'case' || first === 'env' ? first : undefined
+}
+
 /**
  * 选中候选后要插入的文本（替换正在输入的片段之后的增量）：
  * 对象补 "."、数组补 "["、叶子补 "}"；下标模式用户已输入 "["，只需补 "n]"。
+ * 插入的是候选路径里当前前缀之后的部分（顶层合并联想时路径带 `case.` / `env.`，不能只插字段名）。
  */
 export function insertTextFor(candidate: PathCandidate, ctx: PathContext): string {
-  const base = ctx.mode === 'index' ? `${candidate.label.replace(/^\[|\]$/g, '')}]` : candidate.label
+  const base = ctx.mode === 'index'
+    ? `${candidate.label.replace(/^\[|\]$/g, '')}]`
+    : ctx.prefix ? candidate.path.slice(ctx.prefix.length + 1) : candidate.path
   if (candidate.kind === 'object') return `${base}.`
   if (candidate.kind === 'array') return `${base}[`
   return `${base}}`

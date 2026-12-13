@@ -55,8 +55,10 @@ public class DebugExecutionService {
                 executeRequest.getNlp(), executeRequest.getYamlScript(), executeRequest.getTargetUrl());
         if (!hasPlaceholder) return;
         Environment env = environmentService.resolveEffective(request.getProjectId(), request.getEnvironmentId());
+        // 用例变量取页面草稿（未保存的用例也能按草稿调试）
         ParameterService.Resolution resolution = parameterService.resolveForEnvironment(
-                env, request.getParams(), Arrays.asList(executeRequest.getNlp(), executeRequest.getYamlScript()));
+                env, request.getParams(), request.getCaseVariables(),
+                Arrays.asList(executeRequest.getNlp(), executeRequest.getYamlScript()));
         executeRequest.setParams(resolution.getValues().isEmpty() ? null : resolution.getValues());
         executeRequest.setCacheKey(env != null ? "env_" + env.getId() : "base");
         if (!resolution.getUnresolved().isEmpty()) {

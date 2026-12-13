@@ -10,7 +10,7 @@ rem     start-platform.bat          Æô¶¯È«²¿·şÎñ
 rem     start-platform.bat stop     Í£Ö¹È«²¿·şÎñ
 rem
 rem   Ç°Ìá: MySQL(3306) Óë Kafka(9092) Ğè×ÔĞĞÆô¶¯£¨Èç Docker ÈİÆ÷£©
-rem   Á÷³Ì: »·¾³¼ì²é -> Êı¾İ¿â¼ì²é(ÃİµÈ³õÊ¼»¯) -> Eureka -> Platform
+rem   Á÷³Ì: »·¾³¼ì²é -> Êı¾İ¿â¼ì²é -> Eureka -> Platform -> Gateway -> Execute Service -> Frontend
 rem         -> Gateway -> Execute Service -> Frontend
 rem ===========================================================================
 
@@ -67,7 +67,7 @@ if errorlevel 1 (echo   [¾¯¸æ] Kafka Î´¾ÍĞ÷£¬½Ó¿Ú±¨ÎÄ²É¼¯¹¦ÄÜ²»¿ÉÓÃ£¨²»Ó°ÏìÖ÷Á÷³
 
 rem ------------------------------ 1. Êı¾İ¿â¼ì²é ------------------------------
 echo.
-echo [1/7] ¼ì²éÊı¾İ¿â£¨½öÊ×´ÎĞèÒª³õÊ¼»¯£¬ÒÑ³õÊ¼»¯ÔòÌø¹ı£©...
+echo [1/7] ¼ì²éÊı¾İ¿â£¨±í½á¹¹ÓÉ Flyway ÔÚ·şÎñÆô¶¯Ê±×Ô¶¯Í¬²½£©...
 if not exist "%MYSQL_EXE%" (
     echo   [Ìø¹ı] Î´ÕÒµ½ MySQL ¿Í»§¶Ë£¬Ìø¹ıÊı¾İ¿â¼ì²é
     goto SKIP_DB
@@ -98,16 +98,8 @@ if not "%TABLE_COUNT%"=="0" (
     goto SKIP_DB
 )
 
-echo   Ê×´ÎÔËĞĞ£¬ÕıÔÚ³õÊ¼»¯Êı¾İ¿â±í½á¹¹...
-rem ÓÃ node ºÏ²¢ init.sql + Ç¨ÒÆ½Å±¾²¢È¥³ı UTF-8 BOM£¨·ñÔò MySQL ±¨Óï·¨´íÎó£©
-set MERGED_SQL=%TEMP%\stp_init_all.sql
-node -e "const fs=require('fs'),p=require('path');const d='backend/platform-service/src/main/resources/sql';let s='USE %DB_NAME%;\n';s+=fs.readFileSync(p.join(d,'init.sql'),'utf8').replace(/^\uFEFF/,'');fs.readdirSync(d).filter(f=>/^V.*\.sql$/.test(f)).sort().forEach(f=>{s+='\n'+fs.readFileSync(p.join(d,f),'utf8').replace(/^\uFEFF/,'');});fs.writeFileSync(process.env.TEMP+'/stp_init_all.sql',s,'utf8');"
-if errorlevel 1 (echo   [´íÎó] Éú³É³õÊ¼»¯ SQL Ê§°Ü & pause & exit /b 1)
-
-"%MYSQL_EXE%" -h %MYSQL_HOST% -P %MYSQL_PORT% -u %MYSQL_USER% -p%MYSQL_PASS% -e "source %MERGED_SQL:\=/%"
-set TABLE_COUNT=0
-for /f "usebackq tokens=*" %%i in (`"%MYSQL_EXE%" -h %MYSQL_HOST% -P %MYSQL_PORT% -u %MYSQL_USER% -p%MYSQL_PASS% -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='%DB_NAME%';" 2^>nul`) do set TABLE_COUNT=%%i
-echo   [OK] Êı¾İ¿â³õÊ¼»¯Íê³É£¨%TABLE_COUNT% ÕÅ±í£¬Ä¬ÈÏÕËºÅ sysadmin / admin123£©
+echo   ±í½á¹¹ÓÉ Flyway ÔÚ Platform ·şÎñÆô¶¯Ê±×Ô¶¯Í¬²½£¨V1__init.sql + sql/V*.sql£©£¬±¾½Å±¾²»ÔÙÊÖ¹¤½¨±í
+echo   [ÌáÊ¾] Ê×´ÎÆô¶¯·şÎñ»á×Ô¶¯½¨±í£»Ä¬ÈÏÕËºÅ sysadmin / admin123
 
 :SKIP_DB
 

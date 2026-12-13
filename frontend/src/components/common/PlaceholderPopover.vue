@@ -9,14 +9,20 @@
       <div v-if="item.status === 'ok'" class="pp-result">
         将替换为 <b>{{ item.value }}</b>
         <span v-if="item.source === 'env'" class="pp-source">（环境变量<template v-if="environmentName"> {{ environmentName }}</template>）</span>
+        <span v-else-if="item.source === 'case'" class="pp-source">（用例变量）</span>
         <span v-else class="pp-source">（执行时传入）</span>
       </div>
-      <div v-else class="pp-result is-warn">⚠ {{ item.reason }}</div>
-      <!-- 解析链：执行时传入 → 环境变量 → 结果 -->
+      <div v-else class="pp-result is-warn">
+        ⚠ {{ item.reason }}
+        <el-button v-if="item.suggestion && canRewrite" link type="primary" size="small" @click="emit('rewrite', item.name, item.suggestion)">改写为 ${{ '${' + item.suggestion + '}' }}</el-button>
+      </div>
+      <!-- 解析链：执行时传入 → 环境变量 → 用例变量 → 结果 -->
       <div class="pp-chain">
         <span class="pp-level" :class="{ hit: item.source === 'override' }">执行时传入：{{ item.levels.override ?? '（未指定）' }}</span>
         <span class="pp-arrow">→</span>
         <span class="pp-level" :class="{ hit: item.source === 'env' }">环境变量<template v-if="environmentName"> {{ environmentName }}</template>：{{ item.levels.env ?? '（未配置）' }}</span>
+        <span class="pp-arrow">→</span>
+        <span class="pp-level" :class="{ hit: item.source === 'case' }">用例变量：{{ item.levels.case ?? '（未配置）' }}</span>
         <template v-if="item.value !== undefined">
           <span class="pp-arrow">→</span>
           <span class="pp-level is-final">结果：{{ item.value }}</span>
@@ -30,11 +36,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PlaceholderResolution, PlaceholderSource } from '@/types'
-import { classifyPlaceholders, placeholderReasonOf, type PlaceholderStatus } from '@/utils/placeholder'
+import { classifyPlaceholders, placeholderReasonOf, rewriteSuggestionOf, type PlaceholderStatus } from '@/utils/placeholder'
 
 /**
- * 占位符解析链卡片：按 执行时传入 → 环境变量 展示各级取值与最终结果。
+ * 占位符解析链卡片：按 执行时传入 → 环境变量 → 用例变量 展示各级取值与最终结果。
  * names 传多个时渲染列表（供单行输入框使用），单个时即点击弹出的详情卡片。
+ * 不带前缀的引用在环境里没有、用例变量里有同路径时，给出"改写为 ${case.路径}"的入口（rewrite 事件由宿主落盘）。
  */
 const props = withDefaults(defineProps<{
   /** 要展示的占位符路径（不含 ${}） */
@@ -43,13 +50,21 @@ const props = withDefaults(defineProps<{
   resolution?: PlaceholderResolution | null
   /** 环境名称（用于标注来源） */
   environmentName?: string | null
+  /** 宿主能否改写文本；false 时只显示建议写法，不显示按钮 */
+  canRewrite?: boolean
 }>(), {
   resolution: null,
   environmentName: null,
+  canRewrite: true,
 })
 
+const emit = defineEmits<{
+  /** 把文本里的 `${name}` 改写为 `${target}` */
+  (e: 'rewrite', name: string, target: string): void
+}>()
+
 const statusLabel = (s: PlaceholderStatus) =>
-  s === 'ok' ? '来自环境' : s === 'invalid' ? '不可用' : '取不到值'
+  s === 'ok' ? '有取值' : s === 'invalid' ? '不可用' : '取不到值'
 
 const items = computed(() => {
   const res = props.resolution
@@ -62,7 +77,8 @@ const items = computed(() => {
       source: row.status === 'ok' ? ((res?.sources?.[name] || 'env') as PlaceholderSource) : null,
       value: row.value,
       reason: row.reason ?? placeholderReasonOf(name, res),
-      levels: { override: level.override ?? undefined, env: level.env ?? undefined },
+      suggestion: rewriteSuggestionOf(name, res),
+      levels: { override: level.override ?? undefined, env: level.env ?? undefined, case: level.case ?? undefined },
     }
   })
 })

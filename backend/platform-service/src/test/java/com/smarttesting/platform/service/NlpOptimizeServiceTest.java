@@ -507,7 +507,7 @@ class NlpOptimizeServiceTest {
             when(parameterizationService.propose(anyString(), ArgumentMatchers.<Map<String, String>>any())).thenAnswer(inv -> {
                 NlpParameterizationService.Proposal p = new NlpParameterizationService.Proposal();
                 NlpParameterizationService.Item semantic = new NlpParameterizationService.Item();
-                semantic.setVariable("baseUrl");
+                semantic.setVariable("env.baseUrl");
                 semantic.setKind("semantic");
                 semantic.setText("测试环境地址");
                 semantic.setOccurrences(occ(0));
@@ -516,18 +516,18 @@ class NlpOptimizeServiceTest {
             });
             when(parameterizationService.apply(anyString(), isNull(), any())).thenAnswer(inv -> {
                 NlpParameterizationService.ApplyResult r = new NlpParameterizationService.ApplyResult();
-                r.setNlp("打开 ${baseUrl}");
+                r.setNlp("打开 ${env.baseUrl}");
                 r.setNlpReplaced(1);
                 return r;
             });
 
             NlpOptimizeResult r = service.optimize("打开测试环境地址", "p1", "e1", "full");
 
-            assertThat(r.getNlp()).isEqualTo("打开 ${baseUrl}");
-            assertThat(r.getGuessedParameters()).containsExactly("baseUrl");
+            assertThat(r.getNlp()).isEqualTo("打开 ${env.baseUrl}");
+            assertThat(r.getGuessedParameters()).containsExactly("env.baseUrl");
             assertThat(r.getCandidates().get(0).getKind()).isEqualTo("semantic");
             assertThat(r.getCandidates().get(0).getOptions()).extracting("variable", "value")
-                    .containsExactly(org.assertj.core.groups.Tuple.tuple("baseUrl", "http://a.com"));
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple("env.baseUrl", "http://a.com"));
             assertThat(r.getSteps().get(0).getStatus()).isEqualTo("needs_confirmation");
             @SuppressWarnings("unchecked")
             ArgumentCaptor<List<com.smarttesting.platform.model.ParameterizeSelection>> sel = ArgumentCaptor.forClass(List.class);

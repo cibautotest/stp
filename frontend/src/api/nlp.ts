@@ -1,4 +1,5 @@
 import request from './axios'
+import { postSse } from '@/utils/sseStream'
 
 /** 统一 NLP 优化服务：POST /platform/nlp/optimize（后端 NlpOptimizeResult） */
 export type NlpOptimizeMode = 'full' | 'rewrite'
@@ -119,6 +120,7 @@ export const optimizeNlp = (data: {
   nlp: string
   projectId?: string | null
   environmentId?: string | null
+  caseVariables?: string | null
   mode?: NlpOptimizeMode
   /** 入口：create 创建页 / detail 用例详情（仅用于统计） */
   source?: 'create' | 'detail'
@@ -127,6 +129,98 @@ export const optimizeNlp = (data: {
   // 实测 full 模式可超过 60 秒，axios 默认超时会先于模型返回，这里放宽到 3 分钟
   return request.post<NlpOptimizeResult>('/platform/nlp/optimize', data, { skipErrorToast: true, timeout: 180000 })
 }
+
+/** 一处取值在文本里的某次出现（apply 用 index 定位，line/before/after 给界面看） */
+export interface ParameterizeOccurrence {
+  index: number
+  line: number
+  before: string
+  after: string
+}
+
+/** 一条参数化候选：一个取值 + 推荐变量（同值多变量时 candidates 里还有其它可选） */
+export interface ParameterizeItem {
+  id: string
+  /** 选中的变量（带来源前缀 env. / case.）；requireChoice 时为空，等用户选择来源 */
+  variable: string | null
+  /** 同一路径在用例变量与环境变量里都有：必须由用户在 candidates 里选择，不选则不参数化 */
+  requireChoice?: boolean
+  /** exact 逐字匹配 / disambiguate 同值多变量 / semantic 语义推测 */
+  kind: 'exact' | 'disambiguate' | 'semantic'
+  text: string
+  value?: string | null
+  candidates?: string[]
+  alternatives?: string[]
+  aiDecided?: boolean
+  occurrences: ParameterizeOccurrence[]
+}
+
+/** 环境里没有对应变量的取值：建议新建变量（本方案里只作提示，不自动生效） */
+export interface ParameterizeNewItem {
+  text: string
+  name: string
+  reason?: string | null
+  occurrences: ParameterizeOccurrence[]
+}
+
+export interface ParameterizeProposal {
+  environmentId?: string | null
+  environmentName?: string | null
+  /** 非空表示 AI 语义补充不可用，只返回了本地精确匹配 */
+  aiSkipped?: string | null
+  items: ParameterizeItem[]
+  newVariables: ParameterizeNewItem[]
+}
+
+/** 流式优化的阶段事件（stage=exact 时 items 是对原文的预览；stage=parameterize 时是最终结果） */
+export interface NlpOptimizeStageEvent {
+  stage: 'exact' | 'rewrite' | 'parameterize'
+  elapsedMs: number
+  items?: ParameterizeItem[]
+  environmentId?: string | null
+  environmentName?: string | null
+}
+
+export interface NlpOptimizeStreamComplete {
+  result: NlpOptimizeResult
+  proposal: ParameterizeProposal
+  optimizeId?: string | null
+}
+
+/**
+ * 三栏工作台的流式优化：事件 started → stage(exact) → stage(rewrite) → reasoning* → steps
+ * → stage(parameterize) → parameterize → complete；error 事件由 postSse 统一抛错。
+ * 该接口**不自动替换变量**，取值保持原样，候选由用户在中间栏决定是否生效。
+ */
+export const streamOptimize = (
+  data: {
+    nlp: string
+    projectId?: string | null
+    environmentId?: string | null
+    caseVariables?: string | null
+    mode?: NlpOptimizeMode
+    source?: 'create' | 'detail'
+  },
+  onEvent: (name: string, payload: unknown) => void,
+  signal?: AbortSignal,
+) => postSse('/api/platform/nlp/optimize/stream', data, onEvent, { signal })
+
+/**
+ * 只做本地精确匹配（不调模型）：换环境后「重新识别变量」用，毫秒级返回。
+ * 注意与 propose 的区别：后者还会调模型做语义补充。
+ */
+export const proposeParameterizationLocal = (data: { projectId: string; environmentId?: string | null; caseVariables?: string | null; nlp: string }) =>
+  request.post<ParameterizeProposal>('/platform/parameterize/propose/local', data, { skipErrorToast: true })
+
+/**
+ * 中栏「AI 深度识别」：语义补充参数化候选（需要环境，否则后端 400）。
+ * 事件：started → exact → variables → reasoning* → ai → complete(Proposal)。
+ */
+export const streamParameterize = (
+  data: { projectId: string; environmentId?: string | null; caseVariables?: string | null; nlp: string },
+  onEvent: (name: string, payload: unknown) => void,
+  signal?: AbortSignal,
+) => postSse('/api/platform/parameterize/stream', data, onEvent, { signal })
 
 /** 上报用户对一次优化结果的处置。apply 时带最终步骤文本，采纳的步骤数由后端比对得出 */
 export const reportOptimizeAdoption = (

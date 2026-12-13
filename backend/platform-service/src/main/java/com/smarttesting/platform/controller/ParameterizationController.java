@@ -58,7 +58,25 @@ public class ParameterizationController {
         }
         try {
             return ResponseEntity.ok(nlpParameterizationService.proposeFor(
-                    request.getProjectId(), request.getEnvironmentId(), request.getNlp().trim()));
+                    request.getProjectId(), request.getEnvironmentId(), request.getNlp().trim(), request.getCaseVariables()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @Operation(summary = "Propose parameterization candidates without the model",
+            description = "Literal environment variable values only (millisecond-level). Used by the optimization workbench to re-scan the optimized steps "
+                    + "after the user switches the execution environment.")
+    @PostMapping("/propose/local")
+    public ResponseEntity<?> proposeLocal(@Valid @RequestBody ParameterizeProposeRequest request) {
+        if (projectService.getById(request.getProjectId()) == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Project not found"));
+        }
+        try {
+            return ResponseEntity.ok(nlpParameterizationService.localPropose(
+                    request.getNlp().trim(),
+                    environmentService.resolveEffective(request.getProjectId(), request.getEnvironmentId()),
+                    request.getCaseVariables()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
@@ -102,7 +120,7 @@ public class ParameterizationController {
             try {
                 emitter.send(SseEmitter.event().name("started").data("parameterization started"));
                 Environment env = environmentService.resolveEffective(request.getProjectId(), request.getEnvironmentId());
-                NlpParameterizationService.Proposal p = nlpParameterizationService.proposeStreaming(nlp, env, (name, data) -> {
+                NlpParameterizationService.Proposal p = nlpParameterizationService.proposeStreaming(nlp, env, request.getCaseVariables(), (name, data) -> {
                     try {
                         emitter.send(SseEmitter.event().name(name).data(data));
                     } catch (Exception e) {

@@ -24,7 +24,7 @@ Chrome 插件：测试用例可视化插件-v1.92（MV3，原生 JS，无构建�
 
 - 分层：`controller/`（校验+响应，禁业务逻辑）→ `service/`（**本仓库实际约定为 @Service 具体类 + @Resource 注入**，非接口+impl）→ `mapper/`（extends `BaseMapper<T>`，MyBatis-Plus）→ `entity/`（`@TableName @Data`）→ `model/`（DTO/请求响应对象）。
 - 入参校验：`@Valid` + `@NotBlank/@Size`（含 maxLength 说明）；表均带 `deleted` 逻辑删除字段，查询注意过滤。
-- SQL 迁移：新增 `src/main/resources/sql/V<yyyyMMdd>__<desc>.sql`。**文件含 BOM 会导致 mysql source 报语法错误**，执行前用 node 脚本去 BOM 写临时文件再 source（参考 start-platform.bat 的初始化方式）。
+- SQL 迁移：**由 Flyway 自动执行，禁止手工连库跑 DDL**。新增脚本 `src/main/resources/sql/V<yyyyMMdd>__<desc>.sql`，版本号必须大于当前最大版本 `20261208`（同一天多个变更用 `V20261215.1__a.sql` / `V20261215.2__b.sql`，Flyway 禁止同号多文件）。`sql/V1__init.sql` 是结构基线只读；历史脚本在 `sql-archive/`（在 `sql/` 之外，因为 classpath 扫描递归）。已执行脚本禁止修改（checksum 校验会失败）。脚本禁止写 `USE xxx;` 与 `SET @@SESSION.SQL_LOG_BIN` / `GTID_PURGED`；UTF-8 无 BOM。详见 `backend/platform-service/src/main/resources/sql/migration-guide.md` 与 AGENTS.md 第 3.1.1 节。
 - 免鉴权回调（如执行引擎回写缓存状态）：在 `security/SecurityConfig.java` 白名单加路径，模式参考 `/api/platform/internal/**`。
 - 编译验证：`cd backend; mvn -q -pl platform-service -am compile -DskipTests`。
 

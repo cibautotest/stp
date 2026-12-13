@@ -57,7 +57,7 @@ class EnvironmentApiTest {
             when(projectService.getById("p1")).thenReturn(new Project());
             ParameterService.Resolution r = new ParameterService.Resolution();
             r.getValues().put("a", "1");
-            when(parameterService.resolveForProject(eq("p1"), isNull(), isNull(), any())).thenReturn(r);
+            when(parameterService.resolveForProject(eq("p1"), isNull(), isNull(), isNull(), any())).thenReturn(r);
             ResponseEntity<?> resp = controller.resolve(new ParameterResolveRequest("p1", null, List.of("输入 ${a}")));
             assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(resp.getBody()).isSameAs(r);
@@ -69,14 +69,14 @@ class EnvironmentApiTest {
             when(projectService.getById("p9")).thenReturn(null);
             ResponseEntity<?> resp = controller.resolve(new ParameterResolveRequest("p9", null, null));
             assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-            verify(parameterService, never()).resolveForProject(any(), any(), any(), any());
+            verify(parameterService, never()).resolveForProject(any(), any(), any(), any(), any());
         }
 
         @Test
         @DisplayName("400：环境不属于该项目")
         void envNotInProject() {
             when(projectService.getById("p1")).thenReturn(new Project());
-            when(parameterService.resolveForProject(eq("p1"), eq("x"), isNull(), any()))
+            when(parameterService.resolveForProject(eq("p1"), eq("x"), isNull(), isNull(), any()))
                     .thenThrow(new IllegalArgumentException("环境不存在或不属于该项目: x"));
             ResponseEntity<?> resp = controller.resolve(new ParameterResolveRequest("p1", "x", null));
             assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);

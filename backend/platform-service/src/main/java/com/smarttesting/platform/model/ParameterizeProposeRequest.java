@@ -1,7 +1,6 @@
 package com.smarttesting.platform.model;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -15,7 +14,6 @@ import java.util.List;
  */
 @Data
 @NoArgsConstructor
-@AllArgsConstructor
 @Schema(description = "NLP parameterization proposal request")
 public class ParameterizeProposeRequest {
 
@@ -24,13 +22,27 @@ public class ParameterizeProposeRequest {
     @Schema(description = "Project ID", requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 64)
     private String projectId;
 
-    @NotBlank(message = "environmentId is required")
     @Size(max = 64, message = "environmentId length must be at most 64")
-    @Schema(description = "Environment whose variables are used as parameter sources", requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 64)
+    @Schema(description = "Environment whose variables are used as parameter sources; empty = case variables only", maxLength = 64)
     private String environmentId;
+
+    @Schema(description = "用例变量 JSON 对象（页面草稿）")
+    @Size(max = 200000, message = "caseVariables length must be at most 200000")
+    private String caseVariables;
 
     @NotBlank(message = "nlp is required")
     @Size(max = 20000, message = "nlp length must be at most 20000")
     @Schema(description = "Business NLP text (without login steps)", requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 20000)
     private String nlp;
+
+    public ParameterizeProposeRequest(String projectId, String environmentId, String nlp) {
+        this(projectId, environmentId, null, nlp);
+    }
+
+    public ParameterizeProposeRequest(String projectId, String environmentId, String caseVariables, String nlp) {
+        this.projectId = projectId;
+        this.environmentId = environmentId;
+        this.caseVariables = caseVariables;
+        this.nlp = nlp;
+    }
 }

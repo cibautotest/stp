@@ -40,6 +40,10 @@ public class DebugExecuteRequest {
     @Schema(description = "Environment ID for this debug run (empty → project current environment)", maxLength = 64)
     private String environmentId;
 
-    @Schema(description = "Parameter overrides (name → value). null / empty string = do not override.")
+    @Schema(description = "Parameter overrides (placeholder name as written → value). null / empty string = do not override.")
     private Map<String, String> params;
+
+    @Size(max = 200000, message = "caseVariables length must be at most 200000")
+    @Schema(description = "Case variables as a nested JSON object (page draft), referenced as ${case.path}", maxLength = 200000)
+    private String caseVariables;
 }

@@ -65,6 +65,21 @@ class EnvironmentServiceTest {
     }
 
     @Test
+    @DisplayName("环境变量顶层名 case / env 是保留名：创建与更新均拒绝")
+    void reservedTopLevelNameRejected() {
+        when(environmentMapper.selectCount(any())).thenReturn(0L);
+        assertThatThrownBy(() -> environmentService.createEnvironment(
+                env(null, "p1", "SIT", "http://sit", "{\"case\":{\"x\":\"1\"}}")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("保留名");
+        assertThatThrownBy(() -> EnvironmentService.normalizeVariables("{\"env\":\"1\"}"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("保留名");
+        // 非顶层不受限制
+        assertThat(EnvironmentService.normalizeVariables("{\"订单\":{\"env\":\"1\"}}")).isNotNull();
+    }
+
+    @Test
     @DisplayName("创建环境：合法则入库并返回 201 载荷")
     void createOk() {
         when(environmentMapper.selectCount(any())).thenReturn(0L);

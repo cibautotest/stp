@@ -133,23 +133,27 @@
       <div class="ec-row ec-row-params">
       <span class="ec-label">
         参数
-        <el-tooltip content="脚本里的占位符及其取值来源；本次取值留空 = 不覆盖，沿用环境取值" placement="top">
+        <el-tooltip content="脚本里的占位符及其取值来源（用例变量 / 环境变量）；本次取值留空 = 不覆盖，沿用已保存的取值" placement="top">
           <el-icon class="tip-icon"><QuestionFilled /></el-icon>
         </el-tooltip>
       </span>
       <div class="ec-params">
       <div v-if="rows.length">
         <!-- 三列等宽：都只给最小宽度，剩余宽度由表格平均分配 -->
-        <el-table :data="rows" size="small">
+        <!-- 参数按"用例变量 / 环境变量 / 取不到值"分组（组标题行跨三列），组内每行标注来源 -->
+        <el-table :data="rows" size="small" :span-method="spanMethod">
           <el-table-column label="参数" prop="name" min-width="120">
-            <template #default="{ row }"><code>{{ '${' + row.name + '}' }}</code></template>
+            <template #default="{ row }">
+              <span v-if="row.header" class="ec-group">{{ row.header }}</span>
+              <code v-else>{{ '${' + row.name + '}' }}</code>
+            </template>
           </el-table-column>
           <el-table-column label="来源" min-width="120">
-            <template #default="{ row }"><el-tag size="small" :type="sourceType(row.source)" disable-transitions>{{ sourceLabel(row.source) }}</el-tag></template>
+            <template #default="{ row }"><el-tag v-if="!row.header" size="small" :type="sourceType(row.source)" disable-transitions>{{ sourceLabel(row.source) }}</el-tag></template>
           </el-table-column>
           <el-table-column label="本次取值（可改）" min-width="120">
             <template #default="{ row }">
-              <el-input v-model="row.value" size="small" :placeholder="row.resolved ?? '（留空不覆盖）'" />
+              <el-input v-if="!row.header" v-model="row.value" size="small" :placeholder="row.resolved ?? '（留空不覆盖）'" />
             </template>
           </el-table-column>
         </el-table>
@@ -174,7 +178,7 @@ import { ElMessage } from 'element-plus'
 import { QuestionFilled } from '@element-plus/icons-vue'
 import { resolvePlaceholders, type LoginMethod } from '@/api'
 import { createLoginMethod } from '@/api/cases'
-import { buildParamOverrides } from '@/utils/placeholder'
+import { buildParamOverrides, variableSourceOf } from '@/utils/placeholder'
 import { agentTuningPayload, REPLAN_LIMIT_DEFAULT, REPLAN_LIMIT_MAX } from '@/utils/executionOptions'
 import { NO_LOGIN_ACCOUNT, NEW_LOGIN_ACCOUNT, isNewLoginAccount } from '@/utils/loginAccount'
 import { emptyNewAccountForm, validateNewAccount, toCreatePayload, type NewAccountFormData } from '@/utils/newLoginAccount'
@@ -216,6 +220,8 @@ const props = defineProps<{
   environmentId?: string | null
   /** 用例声明的参数（JSON 字符串） */
   paramsJson?: string | null
+  /** 用例变量 JSON 字符串（已保存的 test_cases.caseVariables），${case.路径} 按它取值 */
+  caseVariables?: string | null
   /** 参与扫描的脚本文本 */
   texts?: string[]
   /** 项目下的登录账户；传入后才显示"登录账户"一栏 */
@@ -246,7 +252,12 @@ const emit = defineEmits<{
 
 const loading = ref(false)
 const resolution = ref<PlaceholderResolution | null>(null)
-const rows = ref<Array<{ name: string; source: PlaceholderSource | 'unresolved'; resolved?: string; value: string }>>([])
+/** 参数表的一行；header 非空表示组标题行（跨三列，不可编辑） */
+interface ParamRow { name: string; source: PlaceholderSource | 'unresolved'; resolved?: string; value: string; header?: string }
+const rows = ref<ParamRow[]>([])
+/** 组标题行跨全部列，其余行各占一格 */
+const spanMethod = ({ row, columnIndex }: { row: ParamRow; columnIndex: number }) =>
+  row.header ? (columnIndex === 0 ? [1, 3] : [0, 0]) : [1, 1]
 const unresolved = ref<string[]>([])
 const environmentName = ref<string | null>(null)
 const localEnvId = ref<string | null>(null)
@@ -282,8 +293,14 @@ const disabledModeReason = computed(() =>
 const savedMode = computed<ExecutionMode>(() => (props.executionMode === 'YAML' || props.executionMode === 'CODE' ? props.executionMode : 'NLP'))
 const rememberModeVisible = computed(() => props.canRememberMode === true && modeSelected.value !== savedMode.value)
 
-const sourceType = (s: PlaceholderSource | 'unresolved') => s === 'env' ? 'primary' : s === 'override' ? 'success' : 'warning'
-const sourceLabel = (s: PlaceholderSource | 'unresolved') => s === 'env' ? '环境变量' : s === 'override' ? '执行传入' : '取不到值'
+const sourceType = (s: PlaceholderSource | 'unresolved') => s === 'env' ? 'primary' : s === 'override' ? 'success' : s === 'case' ? 'info' : 'warning'
+const sourceLabel = (s: PlaceholderSource | 'unresolved') => s === 'env' ? '环境变量' : s === 'override' ? '执行传入' : s === 'case' ? '用例变量' : '取不到值'
+
+/** 参数分组：用例变量 → 环境变量 → 取不到值；执行传入的行跟随其变量所属的组 */
+const groupOf = (name: string, source: PlaceholderSource | 'unresolved'): 'case' | 'env' | 'unresolved' =>
+  source === 'unresolved' ? 'unresolved' : variableSourceOf(name)
+const GROUP_ORDER = ['case', 'env', 'unresolved'] as const
+const GROUP_LABEL: Record<'case' | 'env' | 'unresolved', string> = { case: '用例变量', env: '环境变量', unresolved: '取不到值' }
 
 const load = async () => {
   if (!props.projectId) return
@@ -292,19 +309,28 @@ const load = async () => {
     const res = await resolvePlaceholders({
       projectId: props.projectId,
       environmentId: localEnvId.value || undefined,
-
+      caseVariables: props.caseVariables || undefined,
       texts: props.texts || [],
     }) as unknown as PlaceholderResolution
     resolution.value = res
     unresolved.value = res.unresolved || []
     environmentName.value = res.environmentName ?? null
     const names = Array.from(new Set([...Object.keys(res.values || {}), ...unresolved.value]))
-    rows.value = names.map((name) => ({
-      name,
-      source: res.sources?.[name] || 'unresolved',
-      resolved: res.values?.[name],
-      value: '',
-    }))
+    const grouped = new Map<string, ParamRow[]>()
+    for (const name of names) {
+      const source = res.sources?.[name] || 'unresolved'
+      const group = groupOf(name, source)
+      if (!grouped.has(group)) grouped.set(group, [])
+      grouped.get(group)!.push({ name, source, resolved: res.values?.[name], value: '' })
+    }
+    const out: ParamRow[] = []
+    for (const group of GROUP_ORDER) {
+      const list = grouped.get(group)
+      if (!list?.length) continue
+      out.push({ name: '', source: 'unresolved', value: '', header: `${GROUP_LABEL[group]}（${list.length}）` })
+      out.push(...list)
+    }
+    rows.value = out
   } catch (error: any) {
     console.error('解析占位符失败:', error)
   } finally {
@@ -493,6 +519,7 @@ const confirm = async () => {
 .ec-muted { color: var(--color-text-secondary); font-size: 12px; }
 .ec-alert { margin-bottom: 12px; }
 .ec-noparams { margin-top: 8px; }
+.ec-group { font-weight: 600; color: var(--color-text-regular); }
 code {
   background: var(--color-bg-page);
   padding: 0 6px;

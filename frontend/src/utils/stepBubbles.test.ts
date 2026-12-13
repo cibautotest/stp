@@ -10,6 +10,7 @@ import {
   normalizeInstruction,
   parseFormFill,
   formFillRows,
+  confirmSteps,
   METHOD_LABELS,
   type BubbleStep,
 } from './stepBubbles'
@@ -168,5 +169,37 @@ describe('moveStep', () => {
     expect(ids(moveStep(list, 0, -1))).toEqual(['a', 'b', 'c'])
     expect(ids(moveStep(list, 2, 3))).toEqual(['a', 'b', 'c'])
     expect(ids(moveStep(list, 1, 1))).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('confirmSteps（应用 / 采纳后不再标红）', () => {
+  const raw: BubbleStep[] = [
+    {
+      id: 'ai-1', method: 'formFill', instruction: '批量填写：输入[姓名]=张三',
+      status: 'manual_review', issues: ['AI 返回的批量填写步骤不符合「批量填写：输入[字段]=值」语法，已保留原步骤'], source: 'ai',
+    },
+    {
+      id: 'ai-2', method: 'aiTap', instruction: '点击查询按钮',
+      status: 'needs_confirmation', issues: ['操作类型不在支持范围'], source: 'ai',
+    },
+  ]
+
+  it('状态归为 optimized 且清空 issue', () => {
+    const accepted = confirmSteps(raw)
+    expect(accepted.map(step => step.status)).toEqual(['optimized', 'optimized'])
+    expect(accepted.every(step => step.issues.length === 0)).toBe(true)
+  })
+
+  it('不改原数组、保留指令与操作类型', () => {
+    const accepted = confirmSteps(raw)
+    expect(raw[0].status).toBe('manual_review')
+    expect(accepted.map(step => step.instruction)).toEqual(raw.map(step => step.instruction))
+    expect(accepted.map(step => step.method)).toEqual(raw.map(step => step.method))
+  })
+
+  it('空指令仍保留需人工处理标记', () => {
+    const [step] = confirmSteps([{ ...raw[0], instruction: '   ' }])
+    expect(step.status).toBe('manual_review')
+    expect(step.issues).toEqual([])
   })
 })

@@ -37,7 +37,7 @@ public class ParameterController {
         }
         try {
             return ResponseEntity.ok(parameterService.resolveForProject(
-                    request.getProjectId(), request.getEnvironmentId(), null, request.getTexts()));
+                    request.getProjectId(), request.getEnvironmentId(), null, request.getCaseVariables(), request.getTexts()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }

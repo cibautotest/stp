@@ -50,7 +50,10 @@ export const createCase = (data: {
   executionMode?: 'NLP' | 'YAML' | 'CODE'
   /** 请求侧标记：nlp 已由统一 NLP 优化服务产出，创建时不再二次标准化 */
   nlpOptimized?: boolean
-
+  /** 用例变量 JSON 字符串（嵌套对象，规则同环境变量），引用写法 ${case.路径} */
+  caseVariables?: string
+  /** 用例变量来源 JSON 字符串（变量路径 → manual / import） */
+  caseVariableSources?: string
   aiConfig?: any
 }) => {
   return request.post<TestCase>('/platform/cases', data)
@@ -108,7 +111,8 @@ export const getCaseCaches = (id: string) =>
 export interface ResolvePlaceholdersRequest {
   projectId: string
   environmentId?: string | null
-
+  /** 用例变量 JSON 字符串（页面草稿） */
+  caseVariables?: string | null
   /** 参与扫描的文本（nlp / yaml / script / url / 登录方式字段） */
   texts?: string[]
 }

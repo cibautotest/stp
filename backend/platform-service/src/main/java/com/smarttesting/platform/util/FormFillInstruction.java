@@ -34,6 +34,13 @@ public final class FormFillInstruction {
             "^(输入|选择|勾选|取消勾选|单选)\\s*([\\[【])?\\s*(.+?)\\s*([\\]】])?\\s*(?:[=＝]\\s*(.*))?$");
     /** 不带方括号的字段名里不该出现的动作词 */
     private static final Pattern BARE_FIELD_ACTION_PATTERN = Pattern.compile("点击|输入|选择|勾选|单选|提交|保存|滚动|悬停|按下");
+    /**
+     * 字段名结尾的界面名词：「用例编号输入框」「测试指令（NLP）输入框」这类叫法里的「输入」是名词的一部分，
+     * 不能当成"把后面的动作写进了字段名"。判动作词前先剥掉这层后缀。
+     */
+    private static final Pattern UI_NOUN_SUFFIX = Pattern.compile("(输入框|输入栏|文本框|文本域|选择框|下拉框|输入区域|输入项|控件|区域|框)$");
+    /** 没有方括号时，取值里又冒出「动作 + 等号」= 分隔符丢了、多个字段被塞进同一个取值，不替模型切分 */
+    private static final Pattern EMBEDDED_ACTION_VALUE = Pattern.compile("(?:输入|选择|单选|勾选|取消勾选)\\s*[^=＝；;，,\\s]{1,20}[=＝]");
     private static final Map<String, String> TYPE_OF_WORD = new LinkedHashMap<>();
     private static final Map<String, String> WORD_OF_TYPE = new LinkedHashMap<>();
 
@@ -113,8 +120,12 @@ public final class FormFillInstruction {
             boolean hadBrackets = m.group(2) != null && m.group(4) != null;
             // 没有方括号时必须能分清字段和取值：输入 / 选择 / 单选要带等号，否则整行当成了字段名，不替模型猜
             if (action.getField().isEmpty() || (m.group(5) == null && requiresValue(action.getType()))) return null;
-            // 没有方括号时字段名没有边界：里面又出现动作词，说明把后面的操作也写进来了，不替模型切分
-            if (!hadBrackets && BARE_FIELD_ACTION_PATTERN.matcher(action.getField()).find()) return null;
+            // 没有方括号时字段名没有边界：剥掉「输入框 / 下拉框」这类界面名词后仍出现动作词，才算把后面的操作写了进来
+            if (!hadBrackets) {
+                String bareField = UI_NOUN_SUFFIX.matcher(action.getField()).replaceAll("");
+                if (BARE_FIELD_ACTION_PATTERN.matcher(bareField).find()) return null;
+                if (EMBEDDED_ACTION_VALUE.matcher(action.getValue()).find()) return null;
+            }
             actions.add(action);
         }
         return actions.isEmpty() ? null : actions;

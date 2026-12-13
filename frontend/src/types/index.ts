@@ -29,7 +29,8 @@ export interface Environment {
   updatedAt?: string
 }
 
-export type PlaceholderSource = 'override' | 'env'
+/** 取值来源：执行时传入 / 环境变量 / 用例变量 */
+export type PlaceholderSource = 'override' | 'env' | 'case'
 
 /** 环境变量的来源：手工添加 / 文件导入 / 插件录制 */
 export type VariableSource = 'manual' | 'import' | 'plugin'
@@ -41,7 +42,12 @@ export interface PlaceholderResolution {
   unresolved: string[]
   /** 未解析原因（路径 → 说明） */
   unresolvedReasons?: Record<string, string>
-  levels: Record<string, { override?: string | null; env?: string | null }>
+  levels: Record<string, { override?: string | null; env?: string | null; case?: string | null }>
+  /**
+   * 改写建议：不带前缀的占位符在环境里没有、用例变量里有同路径时，
+   * 给出建议改写成的带前缀名字（如 `订单.编号` → `case.订单.编号`）
+   */
+  suggestions?: Record<string, string>
   environmentId?: string | null
   environmentName?: string | null
 }
@@ -76,6 +82,10 @@ export interface TestCase {
   url?: string
   /** 用例执行环境 ID（environments.id）：仅对该用例生效；空 = 不使用环境 */
   environmentId?: string | null
+  /** 用例变量：嵌套 JSON 对象字符串（规则同环境变量），引用写法 ${case.路径}；随用例保存 */
+  caseVariables?: string | null
+  /** 用例变量来源：JSON 对象字符串（变量路径 → manual / import），只用于展示 */
+  caseVariableSources?: string | null
   executionMode?: 'NLP' | 'YAML' | 'CODE'
   script?: string
   scriptStatus?: 'NONE' | 'RECORDED' | 'STALE'

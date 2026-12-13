@@ -52,6 +52,7 @@ const props = withDefaults(defineProps<{
 const SOURCE_LABEL: Record<PlaceholderSource, string> = {
   override: '执行时传入',
   env: '环境变量',
+  case: '用例变量',
 }
 
 const hasPlaceholder = computed(() => placeholderNames(props.text).length > 0)

@@ -106,8 +106,93 @@ public class NlpOptimizeService {
         boolean blankInstruction;
     }
 
+    /** 流式事件接收方（Controller 用 SseEmitter 实现；单测用列表收集） */
+    public interface StreamSink {
+        void event(String name, Object data);
+
+        /** 模型思考增量（左栏） */
+        default void reasoning(String delta) {
+            if (delta == null || delta.isEmpty()) return;
+            Map<String, Object> ev = new LinkedHashMap<>();
+            ev.put("delta", delta);
+            event("reasoning", ev);
+        }
+    }
+
+    /** 流式优化的返回值：步骤结果 + 参数候选（对优化后文本的本地精确匹配） */
+    public static class StreamResult {
+        private NlpOptimizeResult result;
+        private NlpParameterizationService.Proposal proposal;
+
+        public NlpOptimizeResult getResult() { return result; }
+
+        public void setResult(NlpOptimizeResult result) { this.result = result; }
+
+        public NlpParameterizationService.Proposal getProposal() { return proposal; }
+
+        public void setProposal(NlpParameterizationService.Proposal proposal) { this.proposal = proposal; }
+    }
+
+    /** 一次优化的上下文：模式、原始行、透传标记、环境与变量 */
+    private static final class Context {
+        String mode;
+        List<String> lines;
+        boolean[] passthrough;
+        Environment env;
+        Map<String, String> vars = Map.of();
+    }
+
     public NlpOptimizeResult optimize(String nlp, String projectId, String environmentId, String mode) {
+        return optimize(nlp, projectId, environmentId, mode, null);
+    }
+
+    /** 同上，并带上用例变量（页面草稿或已保存的 JSON） */
+    public NlpOptimizeResult optimize(String nlp, String projectId, String environmentId, String mode, String caseVariables) {
         long startedAt = System.nanoTime();
+        // full 模式才解析环境（rewrite 只需要步骤改写，保持原有语义）
+        boolean resolveEnv = mode == null || mode.isBlank() || MODE_FULL.equalsIgnoreCase(mode.trim());
+        Context ctx = prepare(nlp, projectId, environmentId, mode, resolveEnv, null, startedAt, caseVariables);
+        NlpOptimizeResult result = build(ctx, fetchContent(ctx, null));
+        if (MODE_FULL.equals(ctx.mode) && !ctx.vars.isEmpty()) {
+            applyParameterization(result, ctx.vars);
+        }
+        fillDerivedFields(result);
+        logSummary(result, startedAt);
+        return result;
+    }
+
+    /**
+     * 流式优化（三栏工作台）：按阶段把过程推给前端，且**不做自动参数化**——
+     * 步骤里的取值保持原样，参数候选作为 proposal 单独返回，由用户在中间栏决定是否生效。
+     */
+    public StreamResult optimizeStreaming(String nlp, String projectId, String environmentId, String mode, StreamSink sink) {
+        return optimizeStreaming(nlp, projectId, environmentId, mode, null, sink);
+    }
+
+    /** 同上，并带上用例变量（页面草稿或已保存的 JSON） */
+    public StreamResult optimizeStreaming(String nlp, String projectId, String environmentId, String mode,
+                                          String caseVariables, StreamSink sink) {
+        long startedAt = System.nanoTime();
+        Context ctx = prepare(nlp, projectId, environmentId, mode, true, sink, startedAt, caseVariables);
+        stage(sink, "rewrite", startedAt, null);
+        NlpOptimizeResult result = build(ctx, fetchContent(ctx, sink));
+        fillDerivedFields(result);
+        logSummary(result, startedAt);
+
+        StreamResult out = new StreamResult();
+        out.setResult(result);
+        sink.event("steps", result);
+        stage(sink, "parameterize", startedAt, null);
+        // 候选对「优化后的文本」重新扫描：模型改写会拆分/合并步骤，原始行号已经对不上
+        NlpParameterizationService.Proposal proposal = parameterizationService.localPropose(result.getNlp(), ctx.vars);
+        out.setProposal(proposal);
+        sink.event("parameterize", proposal);
+        return out;
+    }
+
+    /** 校验 + 拆行 + 透传标记 + 环境解析；sink 非空时先把毫秒级的本地精确匹配推出去填中栏 */
+    private Context prepare(String nlp, String projectId, String environmentId, String mode,
+                            boolean resolveEnv, StreamSink sink, long startedAt, String caseVariables) {
         String m = mode == null || mode.isBlank() ? MODE_FULL : mode.trim().toLowerCase();
         if (!MODE_FULL.equals(m) && !MODE_REWRITE.equals(m)) {
             throw new IllegalArgumentException("mode 必须是 full / rewrite 之一");
@@ -116,36 +201,85 @@ public class NlpOptimizeService {
         if (lines.isEmpty()) {
             throw new IllegalArgumentException("nlp is required");
         }
-
-        // full 模式先解析环境：环境非法 → IllegalArgumentException（400）
-        Environment env = MODE_FULL.equals(m) ? environmentService.resolveEffective(projectId, environmentId) : null;
-        Map<String, String> vars = EnvironmentService.variablesOf(env);
-
-        boolean[] passthrough = new boolean[lines.size()];
+        Context ctx = new Context();
+        ctx.mode = m;
+        ctx.lines = lines;
+        ctx.passthrough = new boolean[lines.size()];
         for (int i = 0; i < lines.size(); i++) {
-            passthrough[i] = isPassthrough(lines.get(i));
+            ctx.passthrough[i] = isPassthrough(lines.get(i));
         }
+        // 环境非法 → IllegalArgumentException（400），同步与流式都按调用方语义处理
+        ctx.env = resolveEnv ? environmentService.resolveEffective(projectId, environmentId) : null;
+        ctx.vars = NlpParameterizationService.qualifiedVars(ctx.env, caseVariables);
 
+        if (sink != null) {
+            NlpParameterizationService.Proposal local = parameterizationService.localPropose(String.join("\n", lines), ctx.vars);
+            Map<String, Object> extra = new LinkedHashMap<>();
+            extra.put("items", local.getItems());
+            extra.put("environmentId", local.getEnvironmentId());
+            extra.put("environmentName", local.getEnvironmentName());
+            stage(sink, "exact", startedAt, extra);
+        }
+        return ctx;
+    }
+
+    /** 调模型拿原始输出：sink 非空走流式（思考增量进左栏），否则一次性同步拿 */
+    private String fetchContent(Context ctx, StreamSink sink) {
+        if (!hasNonPassthrough(ctx.passthrough)) return null;
+        String prompt = buildUserPrompt(ctx.lines, ctx.passthrough, ctx.vars.keySet());
+        try {
+            if (sink == null) {
+                return aiClient.complete(SYSTEM_PROMPT, prompt, AI_TIMEOUT_MS);
+            }
+            StringBuilder sb = new StringBuilder();
+            aiClient.stream(SYSTEM_PROMPT, prompt, sink::reasoning, sb::append);
+            return sb.toString();
+        } catch (IllegalStateException e) {
+            throw new IllegalStateException("AI 优化失败: " + e.getMessage(), e);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("AI 优化失败", e);
+        }
+    }
+
+    /** 模型输出 → 结构化步骤（未做参数化，也还没填派生字段） */
+    private NlpOptimizeResult build(Context ctx, String aiContent) {
         Map<Integer, List<RawStep>> rawBySource = new HashMap<>();
-        if (hasNonPassthrough(passthrough)) {
-            String content;
-            try {
-                content = aiClient.complete(SYSTEM_PROMPT, buildUserPrompt(lines, passthrough, vars.keySet()), AI_TIMEOUT_MS);
-            } catch (IllegalStateException e) {
-                throw new IllegalStateException("AI 优化失败: " + e.getMessage(), e);
-            } catch (RuntimeException e) {
-                throw new IllegalStateException("AI 优化失败", e);
+        if (aiContent != null) {
+            // 模型偶尔把 sourceIndex 写成自己输出的步骤序号（1..N）或干脆不填：不能直接丢掉，
+            // 否则整行回退成原文，长段落就不再被拆分了
+            List<RawStep> stray = new ArrayList<>();
+            int onlySource = 0;
+            int nonPassthrough = 0;
+            for (int i = 0; i < ctx.lines.size(); i++) {
+                if (!ctx.passthrough[i]) {
+                    nonPassthrough++;
+                    onlySource = i + 1;
+                }
             }
-            for (RawStep raw : parseSteps(content)) {
-                rawBySource.computeIfAbsent(raw.sourceIndex, k -> new ArrayList<>()).add(raw);
+            for (RawStep raw : parseSteps(aiContent)) {
+                if (raw.sourceIndex >= 1 && raw.sourceIndex <= ctx.lines.size()) {
+                    rawBySource.computeIfAbsent(raw.sourceIndex, k -> new ArrayList<>()).add(raw);
+                } else {
+                    stray.add(raw);
+                }
+            }
+            if (!stray.isEmpty()) {
+                if (nonPassthrough == 1) {
+                    // 只有一行要优化：所有步骤必然属于这一行，编号对不上也算命中
+                    log.warn("[NlpOptimize] 步骤编号异常（{} 条），单行输入按该行处理: indexes={}",
+                            stray.size(), stray.stream().map(r -> r.sourceIndex).collect(java.util.stream.Collectors.toList()));
+                    rawBySource.computeIfAbsent(onlySource, k -> new ArrayList<>()).addAll(stray);
+                } else {
+                    log.warn("[NlpOptimize] 步骤编号异常，无法定位原始行，已丢弃: count={}, 原始行数={}",
+                            stray.size(), ctx.lines.size());
+                }
             }
         }
-
         List<Step> steps = new ArrayList<>();
-        for (int i = 0; i < lines.size(); i++) {
+        for (int i = 0; i < ctx.lines.size(); i++) {
             int source = i + 1;
-            String line = lines.get(i);
-            if (passthrough[i]) {
+            String line = ctx.lines.get(i);
+            if (ctx.passthrough[i]) {
                 steps.add(passthroughStep(source, line));
                 continue;
             }
@@ -154,20 +288,28 @@ public class NlpOptimizeService {
         renumber(steps);
 
         NlpOptimizeResult result = new NlpOptimizeResult();
-        result.setMode(m);
+        result.setMode(ctx.mode);
         result.setStatus(NlpOptimizeResult.STATUS_OPTIMIZED);
         result.setSteps(steps);
         result.setNlp(joinInstructions(steps));
-        if (MODE_FULL.equals(m) && !vars.isEmpty()) {
-            applyParameterization(result, vars);
-        }
-        fillDerivedFields(result);
+        return result;
+    }
+
+    private static void stage(StreamSink sink, String stage, long startedAt, Map<String, Object> extra) {
+        if (sink == null) return;
+        Map<String, Object> ev = new LinkedHashMap<>();
+        ev.put("stage", stage);
+        ev.put("elapsedMs", (System.nanoTime() - startedAt) / 1_000_000);
+        if (extra != null) ev.putAll(extra);
+        sink.event("stage", ev);
+    }
+
+    private void logSummary(NlpOptimizeResult result, long startedAt) {
         log.info("[NlpOptimize] mode={}, steps={}, needsConfirmation={}, manualReview={}, applied={}, guessed={}, costMs={}",
-                m, result.getSteps().size(),
+                result.getMode(), result.getSteps().size(),
                 result.getSteps().stream().filter(s -> NlpOptimizeResult.STATUS_NEEDS_CONFIRMATION.equals(s.getStatus())).count(),
                 result.getSteps().stream().filter(s -> NlpOptimizeResult.STATUS_MANUAL_REVIEW.equals(s.getStatus())).count(),
                 result.getAppliedParameters().size(), result.getGuessedParameters().size(), (System.nanoTime() - startedAt) / 1_000_000);
-        return result;
     }
 
     // ── 步骤组装与校验 ──
@@ -176,44 +318,45 @@ public class NlpOptimizeService {
         Set<String> expected = new LinkedHashSet<>(PlaceholderScanner.names(line));
         String failure = null;
         Set<String> actual = new LinkedHashSet<>();
-        if (derived.isEmpty()) {
-            failure = "AI 未返回该步骤，已保留原步骤";
+        // 空指令的那一条丢掉即可，不能因为它把整行（含其它已拆分出来的有效步骤）回退成原文
+        List<RawStep> usable = new ArrayList<>(derived.size());
+        for (RawStep raw : derived) {
+            if (raw.blankInstruction) {
+                log.warn("[NlpOptimize] 第 {} 行有一步返回空指令，已丢弃该步（不影响其它步骤）", source);
+                continue;
+            }
+            usable.add(raw);
+            actual.addAll(PlaceholderScanner.names(raw.instruction));
+        }
+        if (usable.isEmpty()) {
+            failure = derived.isEmpty() ? "AI 未返回该步骤，已保留原步骤" : "AI 返回了空指令，已保留原步骤";
+        } else if (!actual.equals(expected)) {
+            failure = "参数占位符在优化中丢失或被改动，已保留原步骤";
         } else {
-            for (RawStep raw : derived) {
-                if (raw.blankInstruction) {
-                    failure = "AI 返回了空指令，已保留原步骤";
-                    break;
-                }
-                actual.addAll(PlaceholderScanner.names(raw.instruction));
-            }
-            if (failure == null && !actual.equals(expected)) {
-                failure = "参数占位符在优化中丢失或被改动，已保留原步骤";
-            }
             // formFill 的落库文本就是执行引擎识别的步骤描述：模型没按「批量填写：输入[字段]=值」语法写时不替它猜字段
-            if (failure == null) {
-                for (RawStep raw : derived) {
-                    if (METHOD_FORM_FILL.equals(raw.method.trim()) || FormFillInstruction.isFormFill(raw.instruction)) {
-                        try {
-                            FormFillInstruction.parse(raw.instruction);
-                        } catch (IllegalArgumentException e) {
-                            // 写法不标准（漏方括号、逗号分隔等）但字段和取值都还原得出 → 规范成标准格式，不回退
-                            List<NlpOptimizeResult.FormFillAction> normalized = FormFillInstruction.normalizeLenient(raw.instruction);
-                            if (normalized == null) {
-                                log.debug("[NlpOptimize] formFill 指令不合规，已保留原步骤: instruction={}", raw.instruction);
-                                failure = "AI 返回的批量填写步骤不符合「批量填写：输入[字段]=值」语法，已保留原步骤";
-                                break;
-                            }
-                            String canonical = FormFillInstruction.format(normalized);
-                            log.debug("[NlpOptimize] formFill 指令已规范化: {} -> {}", raw.instruction, canonical);
-                            raw.instruction = canonical;
+            for (RawStep raw : usable) {
+                if (METHOD_FORM_FILL.equals(raw.method.trim()) || FormFillInstruction.isFormFill(raw.instruction)) {
+                    try {
+                        FormFillInstruction.parse(raw.instruction);
+                    } catch (IllegalArgumentException e) {
+                        // 写法不标准（漏方括号、逗号分隔等）但字段和取值都还原得出 → 规范成标准格式，不回退
+                        List<NlpOptimizeResult.FormFillAction> normalized = FormFillInstruction.normalizeLenient(raw.instruction);
+                        if (normalized == null) {
+                            log.warn("[NlpOptimize] 第 {} 行 formFill 指令不合规，已保留原步骤: instruction={}", source, raw.instruction);
+                            failure = "AI 返回的批量填写步骤不符合「批量填写：输入[字段]=值」语法，已保留原步骤";
+                            break;
                         }
+                        String canonical = FormFillInstruction.format(normalized);
+                        log.debug("[NlpOptimize] formFill 指令已规范化: {} -> {}", raw.instruction, canonical);
+                        raw.instruction = canonical;
                     }
-                    // 上传文件：写法不标准时改成「上传文件 <路径> 到<控件>」（执行引擎按这个写法预注册文件选择框）
-                    String uploadFailure = normalizeUpload(raw);
-                    if (uploadFailure != null) {
-                        failure = uploadFailure;
-                        break;
-                    }
+                }
+                // 上传文件：写法不标准时改成「上传文件 <路径> 到<控件>」（执行引擎按这个写法预注册文件选择框）
+                String uploadFailure = normalizeUpload(raw);
+                if (uploadFailure != null) {
+                    log.warn("[NlpOptimize] 第 {} 行上传步骤无法规范化，已保留原步骤: {}", source, uploadFailure);
+                    failure = uploadFailure;
+                    break;
                 }
             }
         }
@@ -222,8 +365,8 @@ public class NlpOptimizeService {
             one.add(fallbackStep(source, line, failure));
             return one;
         }
-        List<Step> steps = new ArrayList<>(derived.size());
-        for (RawStep raw : derived) {
+        List<Step> steps = new ArrayList<>(usable.size());
+        for (RawStep raw : usable) {
             steps.add(toStep(source, raw));
         }
         return steps;
@@ -360,7 +503,13 @@ public class NlpOptimizeService {
         // 推测项按变量合并：同一变量的多处替换，用户切换时一起换
         Map<String, NlpOptimizeResult.Candidate> guessed = new LinkedHashMap<>();
         for (NlpParameterizationService.Item item : proposal.getItems()) {
-            if (item == null || item.getVariable() == null || item.getText() == null) continue;
+            if (item == null || item.getText() == null) continue;
+            // 同一路径在用例变量与环境变量里都有：不自动替换，由用户确认来源
+            if (item.isRequireChoice()) {
+                result.getSuggestions().add("「" + item.getText() + "」在用例变量和环境变量中都有同名的变量，请确认使用哪一边后再参数化");
+                continue;
+            }
+            if (item.getVariable() == null) continue;
             boolean hasOccurrence = item.getOccurrences() != null && !item.getOccurrences().isEmpty();
             boolean exact = "exact".equals(item.getKind()) && hasOccurrence;
             if (!hasOccurrence) {
@@ -512,11 +661,16 @@ public class NlpOptimizeService {
         sb.append("可用环境变量名（仅供参考，不要把具体值替换成变量）：");
         sb.append(variableNames.isEmpty() ? "无" : String.join(", ", variableNames)).append('\n');
         sb.append("原始步骤：\n");
+        int counted = 0;
         for (int i = 0; i < lines.size(); i++) {
             if (!passthrough[i]) {
+                counted++;
                 sb.append(i + 1).append(". ").append(lines.get(i)).append('\n');
             }
         }
+        sb.append("共 ").append(counted).append(" 条原始步骤。sourceIndex 必须是上面的原始步骤行号（从 1 开始）；")
+                .append("一条原始步骤里含多个动作时要拆成多条 steps，这几条的 sourceIndex 都填同一个行号，")
+                .append("因此 steps 的条数可以多于原始步骤条数。\n");
         return sb.toString();
     }
 
@@ -557,7 +711,8 @@ public class NlpOptimizeService {
             for (JsonNode issue : node.path("issues")) {
                 if (issue.isTextual()) raw.issues.add(issue.asText());
             }
-            if (raw.sourceIndex > 0) out.add(raw);
+            // 编号缺失/异常的不在这里丢：只有一行要优化时它就是那一行，多行时由调用方决定能否定位
+            out.add(raw);
         }
         return out;
     }

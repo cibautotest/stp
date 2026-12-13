@@ -27,6 +27,7 @@
       <template v-if="keyword.trim()">
         <div v-if="results.length" class="vp-results">
           <div v-for="item in results" :key="item.path" class="vp-result" @click="pick(item)">
+            <span v-if="groupOf(item)" class="vp-tag" :class="`is-${groupOf(item)}`">{{ sourceLabel(item) }}</span>
             <code class="vp-path">{{ item.path }}</code>
             <span class="vp-value" :title="item.value">{{ item.value || '（空值）' }}</span>
             <el-button link type="primary" size="small">插入</el-button>
@@ -48,14 +49,17 @@
       >
         <template #default="{ data }">
           <div class="vp-node" :class="[`is-${data.kind}`, { 'is-pickable': data.kind === 'leaf' }]">
-            <span class="vp-key">{{ data.key }}</span>
-            <span class="vp-tag" :class="`is-${data.kind}`">{{ kindLabel(data.kind) }}</span>
+            <!-- 带来源的变量树：顶层两个分组节点直接显示"用例变量 / 环境变量" -->
+            <span v-if="isGroup(data)" class="vp-key is-group">{{ sourceLabel(data) }}</span>
+            <span v-else class="vp-key">{{ data.key }}</span>
+            <span v-if="!isGroup(data) && groupOf(data)" class="vp-tag" :class="`is-${groupOf(data)}`">{{ sourceLabel(data) }}</span>
+            <span v-if="data.kind !== 'leaf'" class="vp-tag" :class="`is-${data.kind}`">{{ kindLabel(data.kind) }}</span>
             <span v-if="data.kind === 'leaf'" class="vp-value" :title="data.value">{{ data.value || '（空值）' }}</span>
-            <span v-else class="vp-sub">{{ data.path }}</span>
+            <span v-else-if="!isGroup(data)" class="vp-sub">{{ data.path }}</span>
           </div>
         </template>
       </el-tree>
-      <div v-if="!treeData.length" class="vp-empty">当前环境没有变量</div>
+      <div v-if="!treeData.length" class="vp-empty">没有可用的变量</div>
     </div>
 
     <template #footer>
@@ -75,10 +79,12 @@ import {
   type PickerNode,
 } from '@/utils/variablePicker'
 import type { JsonValue } from '@/utils/variableTree'
+import { isNamespacedRoot, splitVariableName, VARIABLE_SOURCE_LABEL, type VariableSourcePrefix } from '@/utils/placeholder'
 
 /**
  * 变量全景选择器：展示当前环境变量的完整树，支持路径 / 值搜索，点叶子即插入完整路径。
  * 由 PlaceholderEditor / CodeViewer / PlaceholderInput 在 `${` 联想列表里点击"展示全部变量…"打开。
+ * 变量树带来源（{ case: 用例变量, env: 环境变量 }）时，顶层显示为两个分组，每个叶子标注来源。
  */
 const props = withDefaults(defineProps<{
   modelValue: boolean
@@ -100,12 +106,39 @@ const RESULT_LIMIT = 200
 const keyword = ref('')
 const treeRef = ref<any>(null)
 
-const treeData = computed<PickerNode[]>(() => buildPickerTree(props.variables))
+/** 是否为带来源的虚拟变量树 */
+const namespaced = computed(() => isNamespacedRoot(props.variables))
+
+const treeData = computed<PickerNode[]>(() => {
+  const nodes = buildPickerTree(props.variables)
+  // 带来源时，空的分组（如还没有用例变量）不显示
+  return namespaced.value ? nodes.filter((n) => n.path !== 'case' && n.path !== 'env' || (n.children?.length ?? 0) > 0) : nodes
+})
 const allLeaves = computed(() => pickerLeaves(treeData.value))
 const leafCount = computed(() => allLeaves.value.length)
 
-const results = computed(() => searchPickerLeaves(treeData.value, keyword.value, RESULT_LIMIT))
+const results = computed(() => {
+  const hit = searchPickerLeaves(treeData.value, keyword.value, RESULT_LIMIT)
+  if (hit.length || !namespaced.value) return hit
+  // 按分组名搜索（"用例变量" / "环境变量"）：返回该组全部叶子
+  const q = keyword.value.trim()
+  const group = (['case', 'env'] as VariableSourcePrefix[]).find((s) => q && VARIABLE_SOURCE_LABEL[s].includes(q))
+  return group ? allLeaves.value.filter((leaf) => leaf.path.startsWith(group + '.')).slice(0, RESULT_LIMIT) : []
+})
 const truncated = computed(() => results.value.length >= RESULT_LIMIT)
+
+/** 节点所属的变量组（带来源的变量树才有） */
+const groupOf = (node: PickerNode): VariableSourcePrefix | null => {
+  if (!namespaced.value) return null
+  if (isGroup(node)) return node.path as VariableSourcePrefix
+  return splitVariableName(node.path)?.source ?? null
+}
+/** 顶层分组节点（case / env） */
+const isGroup = (node: PickerNode): boolean => namespaced.value && (node.path === 'case' || node.path === 'env')
+const sourceLabel = (node: PickerNode): string => {
+  const group = groupOf(node)
+  return group ? VARIABLE_SOURCE_LABEL[group] : ''
+}
 
 /** 默认展开前两层，环境大时不至于一次铺开 */
 const defaultExpanded = computed(() => {
@@ -170,7 +203,11 @@ watch(() => props.modelValue, (visible) => { if (!visible) keyword.value = '' })
   &.is-object { background: color-mix(in srgb, var(--color-info) 16%, transparent); color: var(--color-text-secondary); }
   &.is-array { background: color-mix(in srgb, var(--color-warning) 16%, transparent); color: var(--color-warning-text); }
   &.is-leaf { background: color-mix(in srgb, var(--color-primary) 14%, transparent); color: var(--color-primary-text); }
+  /* 来源标签：用例变量 / 环境变量 */
+  &.is-case { background: color-mix(in srgb, var(--color-success) 18%, transparent); color: var(--color-success); }
+  &.is-env { background: color-mix(in srgb, var(--color-info) 16%, transparent); color: var(--color-text-secondary); }
 }
+.vp-key.is-group { font-weight: 600; color: var(--color-text-regular); }
 .vp-value {
   flex: 1 1 auto;
   min-width: 0;
