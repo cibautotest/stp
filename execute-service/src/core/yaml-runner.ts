@@ -3,6 +3,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import 'dotenv/config';
 import { PlaywrightAgent } from '@midscene/web/playwright';
 import type { YamlDoc, LoginMethodPayload } from '../models/test-case.js';
+import { mergeAgentTuning } from '../models/test-case.js';
 import type { ExecutionResult } from '../models/execution.js';
 import type { ProgressBus } from '../progress/bus.js';
 import type { CancelManager } from './cancel-manager.js';
@@ -15,6 +16,8 @@ import { getConfig } from '../config.js';
 import { hasDynamicContent, stripDynamicTag } from '../utils/dynamic-content.js';
 import { DumpCollector, registerCollector } from '../recorder/dump-collector.js';
 import { cacheIdFor, loginCacheIdFor } from './placeholder.js';
+import { deriveYamlRunStatus } from './yaml-status.js';
+import { isFormFillInstruction, parseFormFillInstruction, parseFormFillItem, runFormFill, describeFormFillFailure, visualFallbackPrompt, type FormFillAction } from './form-fill.js';
 
 /**
  * YAML 脚本执行器
@@ -37,6 +40,8 @@ export class YamlRunner {
     loginMethod?: LoginMethodPayload,
     targetUrl?: string,
     cacheKey?: string,
+    /** 请求里的 Midscene 调优项（深度定位 / 重规划次数） */
+    requestTuning?: { deepLocate?: boolean | null; replanningCycleLimit?: number | null },
   ): Promise<ExecutionResult> {
     // 缓存 id：含占位符的用例按环境分片（caseId__{cacheKey}），否则沿用 caseId
     const cacheId = cacheIdFor(caseId, cacheKey);
@@ -60,7 +65,10 @@ export class YamlRunner {
       await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
     }
 
-    const agent = new PlaywrightAgent(page, { generateReport: true, reportFileName: reportFileName || executionId, cache: { id: cacheId } });
+    const agent = new PlaywrightAgent(page, {
+      generateReport: true, reportFileName: reportFileName || executionId, cache: { id: cacheId },
+      ...mergeAgentTuning(requestTuning, undefined),
+    });
     // 录制：业务阶段执行期间收集每步 Locate 命中信息，并在执行当时的 DOM 上反查生成升级 selector
     const dumpCollector = new DumpCollector(page);
     agent.addDumpUpdateListener(dumpCollector.listener);
@@ -76,7 +84,10 @@ export class YamlRunner {
       const lines = nlp.split('\n').map(cleanLine).filter(Boolean);
       const fileState: { lastDownloadPath?: string } = {};
       if (lines.length <= 1) {
-        // 单步指令：优先识别自定义文件步骤，否则整条按动态与否决定缓存
+        // 单步指令：优先识别自定义步骤（表单批量填写 / 文件），否则整条按动态与否决定缓存
+        if (await this.tryFormFillLine(page, agent, lines[0] || nlp, progressBus, executionId)) {
+          return { executionId, status: 'completed', tasks: [{ name: 'NLP test', status: 'passed', steps: [] }], reportUrl: null };
+        }
         const handled = await this.tryCustomFileStep(page, agent, lines[0] || nlp, progressBus, executionId, fileState);
         if (!handled) {
           const dynamic = hasDynamicContent(nlp);
@@ -86,14 +97,13 @@ export class YamlRunner {
           await agent.aiAct(lines[0] || nlp, dynamic ? { cacheable: false } : undefined);
         }
       } else {
-        // 多步指令：逐行执行（文件步骤自定义处理；动态行禁缓存；普通行正常缓存）
+        // 多步指令：逐行执行（自定义步骤自己处理；动态行禁缓存；普通行正常缓存）
         for (let li = 0; li < lines.length; li++) {
           logger.info(li, "====================" +lines[li]+"=========================");
           const rawLine = nlp.split('\n').map(l => l.trim()).filter(Boolean)[li] || lines[li];
           const line = lines[li];
           progressBus.emit(executionId, { type: 'step_progress', subTask: `执行步骤: ${line.slice(0, 60)}` });
-          const handled = await this.tryCustomFileStep(page, agent, line, progressBus, executionId, fileState);
-          if (handled) continue;
+          if (await this.tryFormFillLine(page, agent, line, progressBus, executionId)) continue;
           const dynamic = hasDynamicContent(rawLine);
           if (dynamic) {
             logger.info({ executionId, caseId }, '步骤含动态内容，该步禁用 plan 缓存: %s', line.slice(0, 60));
@@ -123,6 +133,8 @@ export class YamlRunner {
     loginMethod?: LoginMethodPayload,
     targetUrl?: string,
     cacheKey?: string,
+    /** 请求里的 Midscene 调优项：优先于 YAML agent: 段 */
+    requestTuning?: { deepLocate?: boolean | null; replanningCycleLimit?: number | null },
   ): Promise<ExecutionResult> {
     // 缓存 id：含占位符的用例按环境分片（caseId__{cacheKey}），否则沿用 caseId
     const cacheId = cacheIdFor(caseId, cacheKey);
@@ -165,13 +177,14 @@ export class YamlRunner {
     // 3. 从 YAML agent 段提取 Agent 初始化配置
     const agentConfig = rawDoc.agent ?? {};
     const agentOpts: any = {
+      ...mergeAgentTuning(requestTuning, agentConfig),
       testId: agentConfig.testId,
       groupName: agentConfig.groupName,
       groupDescription: agentConfig.groupDescription,
       generateReport: agentConfig.generateReport ?? true,
       autoPrintReportMsg: agentConfig.autoPrintReportMsg,
       reportFileName: reportFileName || agentConfig.reportFileName || executionId,
-      replanningCycleLimit: agentConfig.replanningCycleLimit,
+      // replanningCycleLimit / deepLocate 已由 mergeAgentTuning 合并（请求优先于 YAML）
       aiActContext: agentConfig.aiActContext,
       cache: {
         id: cacheId,
@@ -238,15 +251,14 @@ export class YamlRunner {
         subTask: '正在执行 YAML 任务流...',
       });
 
-      // 8. 执行 runYaml（含自定义文件步骤 uploadFile/downloadFile/assertFile 时按段拆分执行）
+      // 8. 执行 runYaml（含自定义步骤 uploadFile/downloadFile/assertFile/formFill 时按段拆分执行）
       const hasCustomFileSteps = rawDoc.tasks?.some((t: any) =>
-        Array.isArray(t?.flow) && t.flow.some((it: any) => it && typeof it === 'object'
-          && ('uploadFile' in it || 'downloadFile' in it || 'assertFile' in it))
+        Array.isArray(t?.flow) && t.flow.some((it: any) => this.isCustomStep(it))
       );
 
       let runResult: any;
       if (hasCustomFileSteps) {
-        logger.info({ executionId }, '检测到自定义文件步骤，启用分段执行');
+        logger.info({ executionId }, '检测到自定义步骤，启用分段执行');
         const segResults = await this.runTasksWithCustomSteps(agent, page, rawDoc, executionId, progressBus);
         runResult = { result: segResults };
       } else {
@@ -257,10 +269,14 @@ export class YamlRunner {
 
       // 9. 收集结果（reportUrl 由 Worker 层填充）
       const tasks = this.buildTaskResults(runResult, rawDoc);
+      const status = deriveYamlRunStatus(runResult);
+      if (status === 'failed') {
+        logger.warn({ executionId, tasks }, 'YAML 任务流存在失败项，判定为失败');
+      }
 
       return {
         executionId,
-        status: 'completed',
+        status,
         tasks,
         reportUrl: null,
       };
@@ -272,7 +288,52 @@ export class YamlRunner {
     }
   }
 
-  // ── 文件上传 / 下载 / 断言（自定义步骤） ─────────────────────────
+  // ── 自定义步骤（文件上传 / 下载 / 断言、表单批量填写） ─────────────
+
+  /** flow 项是否为引擎自定义步骤（不由 Midscene runYaml 直接执行） */
+  private isCustomStep(item: any): boolean {
+    return !!item && typeof item === 'object'
+      && ('uploadFile' in item || 'downloadFile' in item || 'assertFile' in item || 'formFill' in item);
+  }
+
+  /**
+   * NLP 行级表单批量填写识别：以"批量填写："开头的行按结构化任务在当前页面执行，返回 true；
+   * 其它行返回 false，走后续自定义文件步骤或普通 aiAct。
+   * 能唯一匹配的字段都会填完；有待确认字段时抛错并列出已填写项和待确认项（不盲目继续）。
+   */
+  private async tryFormFillLine(page: Page, agent: PlaywrightAgent, line: string, progressBus: ProgressBus, executionId: string): Promise<boolean> {
+    if (!isFormFillInstruction(line)) {
+      // 批量填写被拆成了多行：续行（输入[...] / 勾选[...] …）不带前缀，交给 Midscene 去填等于绕过了结构化任务，直接报错提示合并
+      if (/^\s*(?:[【\[]动态[】\]]\s*)?(输入|选择|勾选|取消勾选|单选)\[[^\]]+\]/.test(line)) {
+        throw new Error(`formFill 步骤描述缺少「批量填写：」前缀：${line}（同一步的多个字段请写在同一行，用「；」分隔）`);
+      }
+      return false;
+    }
+    await this.runFormFillStep(page, parseFormFillInstruction(line), progressBus, executionId, agent);
+    return true;
+  }
+
+  /**
+   * 在当前页面执行表单批量填写。页面上匹配不到控件的字段（包括要点开再选的自定义下拉框）
+   * 改由 Midscene 视觉操作完成；视觉操作也没完成的字段才让这一步失败。
+   */
+  private async runFormFillStep(
+    page: Page, actions: FormFillAction[], progressBus: ProgressBus, executionId: string, agent: PlaywrightAgent,
+  ): Promise<void> {
+    progressBus.emit(executionId, { type: 'step_progress', subTask: `批量填写 ${actions.length} 个字段...` });
+    const result = await runFormFill(page, actions, {
+      visualFallback: async (pending) => {
+        const prompt = visualFallbackPrompt(pending);
+        progressBus.emit(executionId, { type: 'step_progress', subTask: `批量填写：${pending.field} 改用 Midscene 视觉操作` });
+        logger.info({ executionId, field: pending.field, reason: pending.reason, prompt }, 'formFill 字段回退到 Midscene 视觉操作');
+        await agent.aiAct(prompt);
+        return true;
+      },
+    });
+    logger.info({ executionId, filled: result.filled, pending: result.pending, durationMs: result.durationMs }, 'formFill 执行完成');
+    if (result.pending.length > 0) throw new Error(describeFormFillFailure(result));
+    progressBus.emit(executionId, { type: 'step_progress', subTask: `批量填写完成：已填写 ${result.filled.length} 个字段` });
+  }
 
   /**
    * NLP 行级自定义文件步骤识别。命中则执行并返回 true，否则返回 false 走普通 aiAct。
@@ -375,7 +436,7 @@ export class YamlRunner {
   }
 
   /**
-   * YAML 模式：任务流分段执行（自定义文件步骤拆分 runYaml 段）
+   * YAML 模式：任务流分段执行（自定义步骤拆分 runYaml 段）
    */
   private async runTasksWithCustomSteps(
     agent: PlaywrightAgent,
@@ -400,7 +461,7 @@ export class YamlRunner {
       };
 
       for (const item of flow) {
-        if (item && typeof item === 'object' && ('uploadFile' in item || 'downloadFile' in item || 'assertFile' in item)) {
+        if (this.isCustomStep(item)) {
           await flushSegment();
           await this.executeYamlFileStep(page, agent, item, progressBus, executionId, state);
         } else {
@@ -412,7 +473,7 @@ export class YamlRunner {
     return results;
   }
 
-  /** YAML 自定义文件步骤执行 */
+  /** YAML 自定义步骤执行 */
   private async executeYamlFileStep(
     page: Page,
     agent: PlaywrightAgent,
@@ -421,6 +482,10 @@ export class YamlRunner {
     executionId: string,
     state: { lastDownloadPath?: string },
   ): Promise<void> {
+    if ('formFill' in item) {
+      await this.runFormFillStep(page, parseFormFillItem(item), progressBus, executionId, agent);
+      return;
+    }
     if ('uploadFile' in item) {
       const file = String(item.file || '');
       const resolved = path.isAbsolute(file) ? file : path.resolve(file);

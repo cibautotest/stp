@@ -13,6 +13,7 @@ import java.util.List;
 @Service
 public class LoginMethodService extends ServiceImpl<LoginMethodMapper, LoginMethod> {
     @Resource private TestCaseService testCaseService;
+    @Resource private EnvironmentService environmentService;
 
     public List<LoginMethod> listByProject(String projectId) {
         return lambdaQuery().eq(LoginMethod::getProjectId, projectId)
@@ -90,6 +91,8 @@ public class LoginMethodService extends ServiceImpl<LoginMethodMapper, LoginMeth
         if (method == null) throw new IllegalArgumentException("登录方式不存在");
         long caseCount = testCaseService.lambdaQuery().eq(TestCase::getLoginMethodId, id).count();
         if (caseCount > 0) throw new IllegalArgumentException("该登录方式已被测试用例引用，无法删除");
+        // 被环境设为默认账户：清空引用后再删除
+        environmentService.clearDefaultLogin(id);
         removeById(id);
     }
 }

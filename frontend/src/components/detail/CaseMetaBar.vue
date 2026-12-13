@@ -22,30 +22,33 @@
       </div>
 
       <div class="meta-row">
-        <span>项目 <b>{{ detail.project || '默认项目' }}</b></span>
-        <i class="sep" />
-        <span>创建 <b>{{ formatDateTime(detail.createdAt) }}</b></span>
-        <i class="sep" />
-        <span>最近执行</span>
-        <span class="exec-state" :class="statusClass">
-          <i class="dot" />
-          {{ statusText }}
+        <!-- 空间不足时先省略"项目 / 创建"，执行状态和登录标识保持可见 -->
+        <span class="meta-lead">
+          <span class="meta-shrink">项目 <b>{{ projectName }}</b></span>
+          <i class="sep" />
+          <span class="meta-shrink">创建 <b>{{ formatDateTime(detail.createdAt) }}</b></span>
+          <i class="sep" />
+          <span>最近执行</span>
+          <span class="exec-state" :class="statusClass">
+            <i class="dot" />
+            {{ statusText }}
+          </span>
+          <span class="exec-time">{{ formatDateTime(detail.executedAt) }}</span>
+          <el-tooltip :content="reportAvailable ? '查看最近执行报告' : '暂无执行报告'" placement="top">
+            <button class="eye-btn" :disabled="!reportAvailable" @click="emit('view-report')">
+              <el-icon><View /></el-icon>
+            </button>
+          </el-tooltip>
         </span>
-        <span class="exec-time">{{ formatDateTime(detail.executedAt) }}</span>
-        <el-tooltip :content="reportAvailable ? '查看最近执行报告' : '暂无执行报告'" placement="top">
-          <button class="eye-btn" :disabled="!reportAvailable" @click="emit('view-report')">
-            <el-icon><View /></el-icon>
-          </button>
-        </el-tooltip>
         <i class="sep" />
         <button
           class="login-chip"
           :class="{ disabled: loginDisabled }"
-          :title="loginDisabled ? '统一登录已禁用，登录由脚本自行完成（点击编辑）' : '编辑登录方式'"
+          :title="`${loginLabel}（点击${loginDisabled ? '编辑；统一登录已禁用，登录由脚本自行完成' : '编辑登录方式'}）`"
           @click="emit('edit-login')"
         >
           <i class="dot" :class="{ cached: loginCacheStatus === 'cached' }" />
-          {{ loginLabel }}
+          <span class="login-text">{{ loginLabel }}</span>
         </button>
         <i class="sep" />
         <span class="mono id-text" :title="detail.id">{{ detail.id }}</span>
@@ -54,25 +57,14 @@
     </div>
 
     <div class="ops">
-      <el-select
-        :model-value="executionMode"
-        class="mode-select"
-        size="default"
-        @update:model-value="onModeChange"
-      >
-        <el-option label="自然语言执行" value="NLP" />
-        <el-option label="YAML 脚本执行" value="YAML" />
-        <el-option label="代码脚本执行" value="CODE" :disabled="!codeModeAvailable" />
-      </el-select>
-
-      <el-button type="primary" :loading="running" @click="emit('execute')">
-        {{ running ? '执行中' : '执行' }}
-      </el-button>
+      <!-- 执行方式（自然语言 / YAML / 代码）与有头 / 无头统一在执行确认框里选择 -->
+      <el-tooltip content="核对环境、登录账户、参数取值，并选择有头 / 无头与执行方式后执行" placement="top" :show-after="300">
+        <el-button type="primary" :loading="running" @click="emit('execute')">
+          {{ running ? '执行中' : '执行' }}
+        </el-button>
+      </el-tooltip>
       <el-tooltip content="查看测试地址、测试描述、脚本按当前环境替换占位符后的内容" placement="top" :show-after="300">
         <el-button @click="emit('preview')">替换预览</el-button>
-      </el-tooltip>
-      <el-tooltip content="先核对环境、参数取值（可临时改参）再执行" placement="top" :show-after="300">
-        <el-button :disabled="running" @click="emit('confirm-execute')">确认执行</el-button>
       </el-tooltip>
       <el-button @click="emit('view-cache')">查看缓存</el-button>
       <el-button :loading="saving" class="save-btn" @click="emit('save')">
@@ -86,24 +78,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, View } from '@element-plus/icons-vue'
 import type { TestCase, CaseStatusType } from '@/types'
 import { formatDate } from '@/utils'
+import { resolveProjectName } from '@/utils/projectName'
+import { useProjectStore } from '@/stores/project'
 
 /**
  * 用例详情顶部元信息条
  * - 身份：名称（内联编辑）、项目、创建时间、最近执行状态与时间、报告入口、登录方式、用例 ID
- * - 操作：执行方式下拉、执行、查看缓存、保存
+ * - 操作：执行（弹出执行确认框）、查看缓存、保存
  */
 const props = withDefaults(defineProps<{
   detail: TestCase
   loginLabel?: string
   loginCacheStatus?: 'cached' | 'uncached' | ''
   loginDisabled?: boolean
-  executionMode?: 'NLP' | 'YAML' | 'CODE'
-  codeModeAvailable?: boolean
   running?: boolean
   saving?: boolean
   dirty?: boolean
@@ -112,8 +104,6 @@ const props = withDefaults(defineProps<{
   loginLabel: '免登录',
   loginCacheStatus: '',
   loginDisabled: false,
-  executionMode: 'NLP',
-  codeModeAvailable: false,
   running: false,
   saving: false,
   dirty: false,
@@ -124,13 +114,11 @@ const emit = defineEmits<{
   (e: 'back'): void
   (e: 'save'): void
   (e: 'execute'): void
-  (e: 'confirm-execute'): void
   (e: 'preview'): void
   (e: 'view-cache'): void
   (e: 'view-report'): void
   (e: 'edit-login'): void
   (e: 'rename', name: string): void
-  (e: 'update:executionMode', mode: 'NLP' | 'YAML' | 'CODE'): void
 }>()
 
 const STATUS_TEXT: Record<CaseStatusType, string> = {
@@ -156,7 +144,18 @@ const statusClass = computed(() => {
 
 const formatDateTime = (value?: string) => value ? formatDate(value, 'YYYY-MM-DD HH:mm') : '-'
 
-const onModeChange = (mode: unknown) => emit('update:executionMode', mode as 'NLP' | 'YAML' | 'CODE')
+// ── 所属项目：用例接口只给 projectId，按项目列表查出名称（列表里没有时拉一次全量，避免分页导致漏掉） ──
+const projectStore = useProjectStore()
+const projectName = computed(() =>
+  resolveProjectName(props.detail.projectId, projectStore.projects, projectStore.currentProject),
+)
+watch(
+  () => props.detail.projectId,
+  (id) => {
+    if (id && !projectStore.projects.some((p) => p.id === id)) projectStore.fetchAllProjects().catch(() => {})
+  },
+  { immediate: true },
+)
 
 // ── 名称内联编辑 ──
 const editingName = ref(false)
@@ -204,7 +203,7 @@ const copyId = async () => {
   height: 66px;
   background: rgba(255, 255, 255, 0.88);
   backdrop-filter: saturate(180%) blur(14px);
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--color-border-base);
 }
 
 .back-btn {
@@ -213,14 +212,14 @@ const copyId = async () => {
   height: 30px;
   display: grid;
   place-items: center;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--color-border-base);
   border-radius: 7px;
-  background: #fff;
-  color: #64748b;
+  background: var(--color-bg-card);
+  color: var(--color-text-regular);
   cursor: pointer;
-  transition: 0.16s ease;
+  transition: all var(--duration-fast) var(--ease-standard);
 
-  &:hover { border-color: #cbd5e1; color: #0f172a; }
+  &:hover { border-color: var(--color-border-base); color: var(--color-text-primary); }
 }
 
 .who { flex: 1; min-width: 0; }
@@ -241,9 +240,9 @@ const copyId = async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: 0.16s;
+  transition: all var(--duration-fast) var(--ease-standard);
 
-  &:hover { background: #f8fafc; }
+  &:hover { background: var(--color-bg-page); }
 }
 
 .name-input { width: 320px; }
@@ -254,15 +253,33 @@ const copyId = async () => {
   gap: 7px;
   margin-top: 1px;
   font-size: 11.5px;
-  color: #94a3b8;
+  color: var(--color-text-secondary);
   white-space: nowrap;
+  /* 左侧区域被右侧按钮挤压时在行内截断，而不是溢出到按钮下面 */
+  overflow: hidden;
 
-  b { font-weight: 500; color: #334155; }
+  .meta-lead {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .meta-shrink {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  b { font-weight: 500; color: var(--color-text-primary); }
 
   .sep {
     width: 1px;
     height: 9px;
-    background: #e2e8f0;
+    background: var(--color-bg-hover);
   }
 
   .mono {
@@ -282,13 +299,13 @@ const copyId = async () => {
   align-items: center;
   gap: 5px;
   font-weight: 500;
-  color: #059669;
+  color: var(--color-success-text);
 
   .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
-  &.running { color: #d97706; .dot { animation: pulse 1.4s ease-in-out infinite; } }
-  &.failed { color: #dc2626; }
-  &.idle { color: #94a3b8; }
+  &.running { color: var(--color-warning-text); .dot { animation: pulse 1.4s ease-in-out infinite; } }
+  &.failed { color: var(--color-danger-text); }
+  &.idle { color: var(--color-text-secondary); }
 }
 
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
@@ -296,7 +313,7 @@ const copyId = async () => {
 .exec-time {
   font-family: Consolas, 'Courier New', monospace;
   font-size: 11px;
-  color: #94a3b8;
+  color: var(--color-text-secondary);
 }
 
 .eye-btn,
@@ -308,11 +325,11 @@ const copyId = async () => {
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
-  color: #94a3b8;
+  color: var(--color-text-secondary);
   cursor: pointer;
-  transition: 0.15s ease;
+  transition: all var(--duration-fast) var(--ease-standard);
 
-  &:hover:not(:disabled) { color: #2563eb; background: #eff6ff; border-color: #bfdbfe; }
+  &:hover:not(:disabled) { color: var(--color-primary-text); background: var(--color-primary-soft); border-color: var(--color-primary-border); }
   &:disabled { cursor: not-allowed; opacity: 0.45; }
 }
 
@@ -322,33 +339,43 @@ const copyId = async () => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex: none;
   height: 21px;
   padding: 0 7px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--color-border-base);
   border-radius: 5px;
-  background: #fff;
+  background: var(--color-bg-card);
   font-size: 11px;
-  color: #475467;
+  color: var(--color-text-regular);
   cursor: pointer;
-  transition: 0.15s ease;
+  transition: all var(--duration-fast) var(--ease-standard);
 
-  &:hover { border-color: #bfdbfe; color: #2563eb; background: #eff6ff; }
+  &:hover { border-color: var(--color-primary-border); color: var(--color-primary-text); background: var(--color-primary-soft); }
 
   .dot {
+    flex: none;
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: #cbd5e1;
-    &.cached { background: #059669; }
+    background: var(--color-bg-hover);
+    &.cached { background: var(--color-success-text); }
+  }
+
+  /* 标识可能带"环境默认 ·"前缀；正常不收缩，完整内容也在 title 里 */
+  .login-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* 统一登录被禁用：整体降饱和，避免误以为仍会代登录 */
   &.disabled {
-    color: #94a3b8;
-    background: #f8fafc;
+    color: var(--color-text-secondary);
+    background: var(--color-bg-page);
     border-style: dashed;
 
-    &:hover { border-color: #cbd5e1; color: #64748b; background: #f8fafc; }
+    &:hover { border-color: var(--color-border-base); color: var(--color-text-regular); background: var(--color-bg-page); }
   }
 }
 
@@ -359,8 +386,6 @@ const copyId = async () => {
   flex: 0 0 auto;
 }
 
-.mode-select { width: 148px; }
-
 .save-btn { position: relative; }
 
 .dirty {
@@ -370,7 +395,7 @@ const copyId = async () => {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #d97706;
+  background: var(--color-warning-text);
 }
 
 .progress {
@@ -385,7 +410,7 @@ const copyId = async () => {
     display: block;
     height: 100%;
     width: 40%;
-    background: linear-gradient(90deg, #3b82f6, #22d3ee);
+    background: linear-gradient(90deg, var(--color-primary), var(--color-cyan));
     animation: slide 1.4s ease-in-out infinite;
   }
 }

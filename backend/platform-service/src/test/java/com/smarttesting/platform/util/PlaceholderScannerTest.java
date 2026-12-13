@@ -84,6 +84,20 @@ class PlaceholderScannerTest {
     }
 
     @Test
+    @DisplayName("整行注释：stripLineComments 去掉以 // 开头的整行（录制脚本头部的说明文字），不动字符串里的 //")
+    void stripLineComments() {
+        String script = String.join("\n",
+                "//       脚本中的 ${name} 为用例参数占位符",
+                "await stp.goto(page, \"https://x.com/${id}\");",
+                "  // 缩进的整行注释 ${commented}",
+                "await stp.fill(page, [], \"${query}\"); // 行尾注释 ${tail} 保留");
+        assertThat(PlaceholderScanner.names(PlaceholderScanner.stripLineComments(script)))
+                .containsExactly("id", "query", "tail");
+        assertThat(PlaceholderScanner.stripLineComments(null)).isEmpty();
+        assertThat(PlaceholderScanner.stripLineComments("// 只有注释")).isEmpty();
+    }
+
+    @Test
     @DisplayName("切分 token：普通文本 / 转义 / 占位符")
     void tokenize() {
         List<PlaceholderScanner.Token> tokens = PlaceholderScanner.tokenize("A $${x} B ${y} C");

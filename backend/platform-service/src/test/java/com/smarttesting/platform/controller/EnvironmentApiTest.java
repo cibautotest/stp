@@ -112,6 +112,20 @@ class EnvironmentApiTest {
         }
 
         @Test
+        @DisplayName("400：baseUrl 为空（创建与更新均被拒绝）")
+        void emptyBaseUrl() {
+            when(projectService.getById("p1")).thenReturn(new Project());
+            when(environmentService.createEnvironment(any()))
+                    .thenThrow(new IllegalArgumentException("baseUrl 不能为空"));
+            assertThat(controller.create(env(null, "p1", "UAT")).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+            when(environmentService.getById("e1")).thenReturn(env("e1", "p1", "UAT"));
+            org.mockito.Mockito.doThrow(new IllegalArgumentException("baseUrl 不能为空"))
+                    .when(environmentService).updateEnvironment(any());
+            assertThat(controller.update("e1", env("e1", "p1", "UAT")).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+
+        @Test
         @DisplayName("404：项目不存在 / 环境不存在")
         void notFound() {
             assertThat(controller.create(env(null, "p9", "UAT")).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);

@@ -45,6 +45,14 @@ public class ExecuteRequest {
     @Schema(description = "Whether browser runs in headless mode", example = "true")
     private Boolean headless;
 
+    @Schema(description = "Midscene deep locate for each step (more accurate element location, slower)", example = "false")
+    private Boolean deepLocate;
+
+    @Min(value = 1, message = "replanningCycleLimit must be at least 1")
+    @Max(value = 50, message = "replanningCycleLimit must be at most 50")
+    @Schema(description = "Midscene replanning cycle limit per step; null = Midscene default", minimum = "1", maximum = "50")
+    private Integer replanningCycleLimit;
+
     @Size(max = 500000, message = "cacheContent length must be at most 500000")
     @Schema(description = "Midscene UI cache content", maxLength = 500000)
     private String cacheContent;

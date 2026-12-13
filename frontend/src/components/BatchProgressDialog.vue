@@ -162,7 +162,7 @@ onUnmounted(() => {
     .project-name {
       font-size: 15px;
       font-weight: 600;
-      color: #303133;
+      color: var(--color-text-primary);
     }
   }
   .progress-bar {
@@ -181,34 +181,35 @@ onUnmounted(() => {
       align-items: center;
       gap: 4px;
       font-size: 13px;
-      &.success { color: #67c23a; }
-      &.failed { color: #f56c6c; }
-      &.running { color: #e6a23c; }
+      &.success { color: var(--el-color-success); }
+      &.failed { color: var(--el-color-danger); }
+      &.running { color: var(--el-color-warning); }
     }
   }
   .case-list {
     max-height: 240px;
     overflow-y: auto;
-    border: 1px solid #ebeef5;
-    border-radius: 6px;
+    border: 1px solid var(--color-border-lighter);
+    border-radius: var(--border-radius-base);
     .case-item {
       display: flex;
       align-items: center;
       gap: 8px;
       padding: 8px 12px;
-      border-bottom: 1px solid #f0f0f0;
+      border-bottom: 1px solid var(--color-border-extra-light);
       &:last-child { border-bottom: none; }
-      &.running { background: #fdf6ec; }
-      &.failed { background: #fef0f0; }
-      &.success { background: #f0f9eb; }
+      &.running { background: var(--el-color-warning-light-9); }
+      &.failed { background: var(--el-color-danger-light-9); }
+      &.success { background: var(--el-color-success-light-9); }
       .case-icon { font-size: 16px; flex-shrink: 0; }
-      .case-icon.success { color: #67c23a; }
-      .case-icon.failed { color: #f56c6c; }
-      .case-icon.running { color: #e6a23c; animation: spin 1s linear infinite; }
+      .case-icon.success { color: var(--el-color-success); }
+      .case-icon.failed { color: var(--el-color-danger); }
+      .case-icon.running { color: var(--el-color-warning); animation: spin 1s linear infinite; }
       .case-name {
         flex: 1;
+        min-width: 0;
         font-size: 13px;
-        color: #606266;
+        color: var(--color-text-regular);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;

@@ -1,5 +1,6 @@
 import request from './axios'
 import type { TestCase, BatchExecuteResult, BatchProgress, CaseCacheShard, PlaceholderResolution } from '@/types'
+import type { ExecutionStatus } from '@/utils/executionPolling'
 
 // 获取所有用例 - 后端直接返回数组
 export const getCases = () => {
@@ -42,6 +43,13 @@ export const createCase = (data: {
   description?: string
   nlp: string
   yamlFlow?: string
+  /** 用例自己的执行环境 */
+  environmentId?: string
+  /** 目标网址（不用登录时必填；执行时优先于 YAML 的 web.url） */
+  url?: string
+  executionMode?: 'NLP' | 'YAML' | 'CODE'
+  /** 请求侧标记：nlp 已由统一 NLP 优化服务产出，创建时不再二次标准化 */
+  nlpOptimized?: boolean
 
   aiConfig?: any
 }) => {
@@ -65,6 +73,12 @@ export interface ExecuteOptions {
   environmentId?: string | null
   /** 参数覆盖值（留空 = 不覆盖） */
   params?: Record<string, string>
+  /** 本次执行临时使用的登录账户：不传 / null = 不覆盖（按用例绑定或环境默认）；空串 = 本次不登录；其余 = 账户 id */
+  loginMethodId?: string | null
+  /** Midscene 深度定位（true = 开启；不带 = 关闭） */
+  deepLocate?: boolean
+  /** Midscene 每步重规划次数上限（1–50）；不带 = 默认 */
+  replanningCycleLimit?: number
 }
 export const executeCase = (id: string, customYaml?: string, headless?: boolean, executionMode: ExecutionMode = 'NLP', options?: ExecuteOptions) => {
   return request.post<{ caseId: string; executionId: string }>(`/platform/execute/cases/${encodeURIComponent(id)}`, {
@@ -72,7 +86,11 @@ export const executeCase = (id: string, customYaml?: string, headless?: boolean,
     headless,
     executionMode,
     environmentId: options?.environmentId || undefined,
-    params: options?.params && Object.keys(options.params).length ? options.params : undefined
+    params: options?.params && Object.keys(options.params).length ? options.params : undefined,
+    // 空串有含义（本次不登录），不能用 || undefined 吞掉
+    loginMethodId: options?.loginMethodId ?? undefined,
+    deepLocate: options?.deepLocate === true ? true : undefined,
+    replanningCycleLimit: typeof options?.replanningCycleLimit === 'number' ? options.replanningCycleLimit : undefined
   })
 }
 
@@ -144,6 +162,11 @@ export const debugExecute = (data: { projectId: string; name?: string; nlp: stri
   return request.post<{ executionId: string; status: string }>('/platform/execute/debug', data)
 }
 export const cancelDebugExecute = (executionId: string) => request.post(`/platform/execute/debug/${encodeURIComponent(executionId)}/cancel`)
+
+// 查询执行状态（平台转发到实际执行机）。轮询期间失败不弹全局提示，由轮询器统一给出结论。
+export const getExecutionStatus = (executionId: string) => {
+  return request.get<ExecutionStatus>(`/platform/execute/${encodeURIComponent(executionId)}/status`, { skipErrorToast: true })
+}
 
 // 批量执行用例（可指定环境；空 → 各用例项目的当前环境）
 export const batchExecuteCases = (caseIds: string[], environmentId?: string | null) => {

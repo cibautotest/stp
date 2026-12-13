@@ -25,4 +25,7 @@ public class CreateAndExecuteResponse {
 
     @Schema(description = "错误信息，仅在 success=false 时有值")
     private String error;
+
+    @Schema(description = "插件页面数据里与环境已有取值冲突的字段（分组.字段）：保留了环境里的值")
+    private java.util.List<String> pageDataConflicts;
 }

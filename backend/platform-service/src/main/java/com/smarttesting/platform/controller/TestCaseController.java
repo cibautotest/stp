@@ -149,12 +149,14 @@ public class TestCaseController {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
         // 与 createAndExecute 一致：创建时标准化 NLP 步骤说明（AI 失败自动降级，不阻塞创建）
-        if (testCase.getNlp() != null && !testCase.getNlp().isBlank()) {
+        // 已由统一 NLP 优化服务（POST /api/platform/nlp/optimize）产出的步骤不再二次标准化，避免改写用户已确认的步骤
+        if (!Boolean.TRUE.equals(testCase.getNlpOptimized()) && testCase.getNlp() != null && !testCase.getNlp().isBlank()) {
             String standardized = nlpStandardizationService.standardize(testCase.getNlp());
             if (standardized != null && !standardized.isBlank()) {
                 testCase.setNlp(standardized);
             }
         }
+        testCase.setNlpOptimized(null);
         testCase.setStatus("PENDING");
         testCase.setDeleted(0);
         // 变量引用索引：nlp / yaml / script / url 中的 ${路径}（仅与路径有关，与环境无关）
@@ -192,9 +194,13 @@ public class TestCaseController {
         if (testCase.getName() != null) existing.setName(testCase.getName());
         if (testCase.getDescription() != null) existing.setDescription(testCase.getDescription());
         // 执行环境（用例级）：传空串 = 清除（不使用环境）；传值必须属于用例所在项目，否则 400
+        // 清除后的字段为 null，updateById 会忽略 null，保存后需显式置空（见 clearEnvironment）
+        boolean clearEnvironment = false;
         if (testCase.getEnvironmentId() != null) {
             try {
-                existing.setEnvironmentId(environmentService.normalizeCaseEnvironment(existing.getProjectId(), testCase.getEnvironmentId()));
+                String normalized = environmentService.normalizeCaseEnvironment(existing.getProjectId(), testCase.getEnvironmentId());
+                clearEnvironment = normalized == null;
+                existing.setEnvironmentId(normalized);
             } catch (IllegalArgumentException e) {
                 return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
             }
@@ -223,6 +229,7 @@ public class TestCaseController {
 
         testCaseService.refreshVariableRefs(existing);
         testCaseService.updateById(existing);
+        if (clearEnvironment) testCaseService.clearEnvironment(id);
         return ResponseEntity.ok(testCaseService.getById(id));
     }
 

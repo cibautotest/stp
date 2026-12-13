@@ -5,6 +5,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import * as echarts from 'echarts'
+import { alphaColor, chartColors } from '@/utils/designTokens'
 
 interface DailyData {
   date: string
@@ -29,6 +30,10 @@ const initChart = () => {
   if (!chartRef.value) return
 
   chart = echarts.init(chartRef.value)
+
+  // canvas 不认 var()：从 :root 读出品牌状态色，与页面标签同一组
+  const success = chartColors.success()
+  const danger = chartColors.danger()
 
   const option: echarts.EChartsOption = {
     tooltip: {
@@ -64,12 +69,12 @@ const initChart = () => {
         smooth: true,
         data: props.data.map((d) => d.success),
         itemStyle: {
-          color: '#67c23a'
+          color: success
         },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(103, 194, 58, 0.3)' },
-            { offset: 1, color: 'rgba(103, 194, 58, 0.05)' }
+            { offset: 0, color: alphaColor(success, 0.3) },
+            { offset: 1, color: alphaColor(success, 0.05) }
           ])
         }
       },
@@ -79,12 +84,12 @@ const initChart = () => {
         smooth: true,
         data: props.data.map((d) => d.failed),
         itemStyle: {
-          color: '#f56c6c'
+          color: danger
         },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(245, 108, 108, 0.3)' },
-            { offset: 1, color: 'rgba(245, 108, 108, 0.05)' }
+            { offset: 0, color: alphaColor(danger, 0.3) },
+            { offset: 1, color: alphaColor(danger, 0.05) }
           ])
         }
       }

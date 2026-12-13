@@ -47,6 +47,13 @@ class CaseExecutionParameterTest {
     @InjectMocks
     private CaseExecutionService service;
 
+    @org.junit.jupiter.api.BeforeEach
+    void passthroughLoginResolution() {
+        // 本类只关心参数分片：用例直绑账户原样透传（环境默认账户的回退见 CaseExecutionDefaultLoginTest）
+        org.mockito.Mockito.lenient().when(environmentService.resolveCaseLoginMethodId(any(), any()))
+                .thenAnswer(inv -> inv.getArgument(0));
+    }
+
     private static TestCase tc(String id, String nlp) {
         TestCase t = new TestCase();
         t.setId(id);
@@ -195,6 +202,28 @@ class CaseExecutionParameterTest {
         verify(executionRecordMapper).insert(captor.capture());
         assertThat(captor.getValue().getEnvironmentId()).isEqualTo("e1");
         assertThat(captor.getValue().getParamsSnapshot()).contains("\"custName\":\"王五\"");
+    }
+
+    @Test
+    @DisplayName("执行选项里的 Midscene 深度定位 / 重规划次数透传到发给执行机的请求；不传则保持为空")
+    void agentTuningPassedToEngine() {
+        TestCase t = tc("c1", "点击登录");
+        when(testCaseService.getById("c1")).thenReturn(t);
+        when(executeServiceUrlResolver.resolve(null, "p1")).thenReturn("http://engine:3001");
+        ExecuteResponse resp = new ExecuteResponse();
+        resp.setExecutionId("ex1");
+        when(executeServiceGateway.asyncExecute(anyString(), any())).thenReturn(resp);
+
+        service.execute("c1", null, null, null, null, "NLP",
+                CaseExecutionService.ExecutionOptions.of(null, null, null, true, 5));
+        service.execute("c1", null, null, null, null, "NLP", null);
+
+        ArgumentCaptor<ExecuteRequest> captor = ArgumentCaptor.forClass(ExecuteRequest.class);
+        verify(executeServiceGateway, org.mockito.Mockito.times(2)).asyncExecute(anyString(), captor.capture());
+        assertThat(captor.getAllValues().get(0).getDeepLocate()).isTrue();
+        assertThat(captor.getAllValues().get(0).getReplanningCycleLimit()).isEqualTo(5);
+        assertThat(captor.getAllValues().get(1).getDeepLocate()).isNull();
+        assertThat(captor.getAllValues().get(1).getReplanningCycleLimit()).isNull();
     }
 
     private static Map<String, String> mapOf(String... kv) {

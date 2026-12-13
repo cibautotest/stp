@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -54,6 +55,12 @@ public class TestCase {
     @Size(max = 20000, message = "nlp length must be at most 20000")
     @Schema(description = "Natural-language test instruction", requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 20000)
     private String nlp;
+
+    /** 请求侧瞬态标记：true 表示 nlp 已由统一 NLP 优化服务产出，创建时跳过二次标准化（不落库） */
+    @TableField(exist = false)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "Request-only flag: nlp already produced by NLP optimize service, skip standardization on create", hidden = true)
+    private Boolean nlpOptimized;
 
     @Size(max = 200000, message = "yamlFlow length must be at most 200000")
     @Schema(description = "YAML flow definition", maxLength = 200000)

@@ -114,7 +114,7 @@ describe('结构校验', () => {
   })
 })
 
-const row = (path: string, value: string, raw?: LeafRow['raw']): LeafRow => ({ path, value, raw })
+const row = (path: string, value: string, raw?: unknown): LeafRow => ({ path, value, raw } as LeafRow)
 
 describe('列表行 → 变量树', () => {
 

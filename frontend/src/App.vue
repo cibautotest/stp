@@ -30,12 +30,5 @@ onMounted(() => {
 <style lang="scss">
 @use './assets/styles/variables.scss' as *;
 
-/* 全局页面切换淡入动画 */
-.page-view {
-  animation: pageFadeIn 0.3s ease;
-}
-@keyframes pageFadeIn {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
+/* 页面切换过渡统一在 MainLayout 的 <transition name="page">，过渡类见 global.scss */
 </style>

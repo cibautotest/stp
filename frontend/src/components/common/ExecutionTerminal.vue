@@ -10,6 +10,9 @@
           <VideoPause v-else />
         </el-icon>
         <span class="status-text">{{ statusText }}</span>
+        <el-button v-if="closable" class="close-btn" text size="small" title="关闭日志" @click.stop="emit('close')">
+          <el-icon><Close /></el-icon>
+        </el-button>
         <el-icon class="expand-icon"><ArrowDown /></el-icon>
       </div>
     </div>
@@ -19,12 +22,17 @@
       <div class="terminal-header">
         <span class="terminal-title">
           <el-icon><Monitor /></el-icon>
-          执行日志
+          {{ title }}
         </span>
+        <span class="terminal-count">{{ logs.length }} 行</span>
         <div class="terminal-actions">
           <el-button size="small" text @click="toggleCollapse">
             <el-icon><ArrowUp /></el-icon>
             收起
+          </el-button>
+          <el-button v-if="closable" size="small" text @click="emit('close')">
+            <el-icon><Close /></el-icon>
+            关闭
           </el-button>
         </div>
       </div>
@@ -38,6 +46,7 @@
             :key="index"
             class="log-line"
             :class="log.type"
+            :title="log.detail || undefined"
           >
             <span class="log-time">{{ log.time }}</span>
             <span class="log-message">{{ log.message }}</span>
@@ -49,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import {
   Monitor,
   Loading,
@@ -57,32 +66,47 @@ import {
   CircleClose,
   VideoPause,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  Close
 } from '@element-plus/icons-vue'
+
+const emit = defineEmits<{ (e: 'close'): void }>()
 
 interface LogEntry {
   time: string
   message: string
   type: 'info' | 'success' | 'error' | 'warning'
+  /** 文案被截断时的完整内容 */
+  detail?: string
 }
 
 const props = withDefaults(
   defineProps<{
     logs?: LogEntry[]
     status?: 'idle' | 'running' | 'success' | 'failed'
+    title?: string
+    /** 显示关闭按钮；点击后由调用方决定是否隐藏（emit close） */
+    closable?: boolean
   }>(),
   {
     logs: () => [],
-    status: 'idle'
+    status: 'idle',
+    title: '执行日志',
+    closable: false
   }
 )
 
-const isCollapsed = ref(true)
+/** 默认收起；执行开始时自动展开，之后由用户自己决定 */
+const isCollapsed = ref(props.status === 'idle')
 const logContainer = ref<HTMLElement>()
 
 const toggleCollapse = () => {
   isCollapsed.value = !isCollapsed.value
 }
+
+watch(() => props.status, (status) => {
+  if (status === 'running') isCollapsed.value = false
+})
 
 // 计算状态
 const isRunning = computed(() => props.status === 'running')
@@ -111,49 +135,45 @@ const scrollToBottom = () => {
   }
 }
 
-// 暴露方法
-defineExpose({
-  addLog: (log: Omit<LogEntry, 'time'>) => {
-    // 外部控制 logs
-  },
-  setStatus: (status: 'idle' | 'running' | 'success' | 'failed') => {
-    // 外部控制 status
-  },
-  scrollToBottom
-})
+// 有新日志时贴到底部
+watch(() => props.logs.length, async () => {
+  await nextTick()
+  scrollToBottom()
+}, { flush: 'post' })
 </script>
 
 <style lang="scss" scoped>
 .execution-terminal {
-  border: 1px solid #dcdfe6;
+  border: 1px solid var(--color-border-base);
   border-radius: 4px;
-  background: #1e1e1e;
+  background: var(--code-bg);
   overflow: hidden;
-  transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  // 两种视图高度固定（收起 38px / 展开约 240px），用 max-height 过渡让下方内容跟着平滑移动
+  max-height: 260px;
+  transition: max-height var(--duration-slow) var(--ease-standard), background-color var(--duration-base) var(--ease-standard);
 
   &.collapsed {
+    max-height: 38px;
+    background: var(--code-bg-elev);
+
     .terminal-collapsed {
-      animation: fadeSlideIn 0.3s ease;
+      animation: fadeSlideIn var(--duration-base) var(--ease-enter);
     }
   }
 
   &:not(.collapsed) {
     .terminal-full {
-      animation: fadeSlideIn 0.3s ease;
+      animation: fadeSlideIn var(--duration-base) var(--ease-enter);
     }
-  }
-
-  &.collapsed {
-    background: #252526;
   }
 
   .terminal-collapsed {
     padding: 8px 12px;
     cursor: pointer;
-    transition: background 0.3s;
+    transition: background-color var(--duration-fast) var(--ease-standard);
 
     &:hover {
-      background: #2d2d2d;
+      background: var(--code-bg-hover);
     }
 
     .collapsed-content {
@@ -166,27 +186,37 @@ defineExpose({
       font-size: 16px;
 
       &.running {
-        color: #409eff;
+        color: var(--el-color-primary);
         animation: spin 1s linear infinite;
       }
 
       &.success {
-        color: #67c23a;
+        color: var(--code-success);
       }
 
       &.failed {
-        color: #f56c6c;
+        color: var(--code-danger);
       }
     }
 
     .status-text {
-      color: #d4d4d4;
+      color: var(--code-text);
       font-size: 13px;
       flex: 1;
     }
 
+    .close-btn {
+      color: var(--code-text-secondary);
+      padding: 2px;
+
+      &:hover {
+        color: var(--code-text);
+        background: var(--code-border-strong);
+      }
+    }
+
     .expand-icon {
-      color: #808080;
+      color: var(--code-text-secondary);
     }
   }
 
@@ -196,24 +226,30 @@ defineExpose({
       align-items: center;
       justify-content: space-between;
       padding: 8px 12px;
-      background: #2d2d2d;
-      border-bottom: 1px solid #404040;
+      background: var(--code-bg-hover);
+      border-bottom: 1px solid var(--code-border-strong);
 
       .terminal-title {
         display: flex;
         align-items: center;
         gap: 6px;
-        color: #d4d4d4;
+        color: var(--code-text);
         font-size: 13px;
         font-weight: 500;
       }
 
+      .terminal-count {
+        margin-left: auto;
+        color: var(--code-text-secondary);
+        font-size: 12px;
+      }
+
       .terminal-actions {
         :deep(.el-button) {
-          color: #808080;
+          color: var(--code-text-secondary);
 
           &:hover {
-            color: #d4d4d4;
+            color: var(--code-text);
           }
         }
       }
@@ -229,17 +265,17 @@ defineExpose({
       }
 
       &::-webkit-scrollbar-track {
-        background: #1e1e1e;
+        background: var(--code-bg);
       }
 
       &::-webkit-scrollbar-thumb {
-        background: #404040;
+        background: var(--code-border-strong);
         border-radius: 3px;
       }
     }
 
     .terminal-empty {
-      color: #808080;
+      color: var(--code-text-secondary);
       text-align: center;
       padding-top: 60px;
     }
@@ -256,23 +292,23 @@ defineExpose({
       line-height: 1.5;
 
       &.info .log-message {
-        color: #d4d4d4;
+        color: var(--code-text);
       }
 
       &.success .log-message {
-        color: #67c23a;
+        color: var(--code-success);
       }
 
       &.error .log-message {
-        color: #f56c6c;
+        color: var(--code-danger);
       }
 
       &.warning .log-message {
-        color: #e6a23c;
+        color: var(--code-warning);
       }
 
       .log-time {
-        color: #808080;
+        color: var(--code-text-secondary);
         flex-shrink: 0;
       }
 

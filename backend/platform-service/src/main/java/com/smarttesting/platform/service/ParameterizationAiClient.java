@@ -18,7 +18,10 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * NLP 参数化的大模型调用：复用 ai_config 全局配置，非流式 /chat/completions，返回 content 原文（由调用方解析）。
@@ -27,6 +30,46 @@ import java.util.function.Consumer;
 @Slf4j
 @Service
 public class ParameterizationAiClient {
+
+    /** 非流式补全默认超时（参数化提案等短输出） */
+    static final int COMPLETE_TIMEOUT_MS = 30000;
+
+    /**
+     * 模型服务调用失败的提示文案：模型名 + 状态码 + 上游错误码 + 排查方向，最终会原样显示在页面上。
+     * 上游错误可能是普通 JSON，也可能是"HTTP 200 + 事件流"里夹着错误，两种都要能取到 code / message。
+     */
+    static String describeUpstreamError(int status, String body, String model) {
+        String text = body == null ? "" : body;
+        String code = null;
+        String message = null;
+        try {
+            JSONObject root = JSONUtil.parseObj(text);
+            JSONObject err = root.getJSONObject("error");
+            if (err == null) err = root;
+            code = err.getStr("code");
+            message = err.getStr("message");
+        } catch (RuntimeException ignored) {
+            Matcher codeMatcher = Pattern.compile("\"code\"\\s*:\\s*\"([^\"]+)\"").matcher(text);
+            if (codeMatcher.find()) code = codeMatcher.group(1);
+            Matcher messageMatcher = Pattern.compile("\"message\"\\s*:\\s*\"([^\"]+)\"").matcher(text);
+            if (messageMatcher.find()) message = messageMatcher.group(1);
+        }
+        StringBuilder sb = new StringBuilder("模型服务调用失败：模型 ").append(model).append("，HTTP ").append(status);
+        if (code != null && !code.isEmpty()) sb.append("（").append(code).append("）");
+        if (message != null && !message.isEmpty()) {
+            sb.append("：").append(message.length() > 160 ? message.substring(0, 160) + "…" : message);
+        }
+        String lower = ((code == null ? "" : code) + " " + (message == null ? "" : message)).toLowerCase(Locale.ROOT);
+        String hint;
+        if (lower.contains("quota")) hint = "账户额度已用完，请在模型服务商控制台充值，或关闭“仅使用免费额度”";
+        else if (status == 401) hint = "API Key 无效或已失效";
+        else if (status == 403) hint = "API Key 没有该模型的权限";
+        else if (status == 404 || lower.contains("model_not_found")) hint = "模型名称不存在";
+        else if (status >= 500) hint = "模型服务内部错误，常见原因是该模型不支持对话接口（例如 realtime 模型）";
+        else hint = "请检查模型配置";
+        sb.append("。").append(hint).append("；请到「参数配置」检查 Base URL、模型名称和 API Key");
+        return sb.toString();
+    }
 
     @Resource
     private AiConfigService aiConfigService;
@@ -38,7 +81,7 @@ public class ParameterizationAiClient {
     public void stream(String system, String user, Consumer<String> onReasoning, Consumer<String> onContent) {
         AiConfig config = aiConfigService.getCurrentConfig();
         if (config == null || config.getApiKey() == null || config.getApiKey().isBlank()) {
-            throw new IllegalStateException("AI configuration is unavailable");
+            throw new IllegalStateException("尚未配置 AI 模型，请到「参数配置」填写 Base URL、API Key 和模型名称");
         }
         try {
             JSONObject body = new JSONObject();
@@ -68,7 +111,7 @@ public class ParameterizationAiClient {
             if (status < 200 || status >= 300) {
                 String err = status >= 400 ? readStream(connection.getErrorStream()) : "";
                 log.warn("[Parameterize] AI stream HTTP {}: {}", status, err);
-                throw new IllegalStateException("AI request failed: HTTP " + status);
+                throw new IllegalStateException(describeUpstreamError(status, err, config.getModelName()));
             }
             log.info("[Parameterize] stream upstream connected: model={}, HTTP={}", config.getModelName(), status);
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
@@ -110,9 +153,14 @@ public class ParameterizationAiClient {
     }
 
     public String complete(String system, String user) {
+        return complete(system, user, COMPLETE_TIMEOUT_MS);
+    }
+
+    /** 非流式补全：思考型模型要等全部生成完才返回首字节，输出较长的调用（如 NLP 优化）应传更大的 timeoutMs */
+    public String complete(String system, String user, int timeoutMs) {
         AiConfig config = aiConfigService.getCurrentConfig();
         if (config == null || config.getApiKey() == null || config.getApiKey().isBlank()) {
-            throw new IllegalStateException("AI configuration is unavailable");
+            throw new IllegalStateException("尚未配置 AI 模型，请到「参数配置」填写 Base URL、API Key 和模型名称");
         }
         try {
             JSONObject body = new JSONObject();
@@ -124,10 +172,10 @@ public class ParameterizationAiClient {
             body.set("messages", messages);
             String apiUrl = config.getBaseUrl().replaceAll("/+$", "") + "/chat/completions";
             HttpResponse response = HttpRequest.post(apiUrl).header("Authorization", "Bearer " + config.getApiKey())
-                    .header("Content-Type", "application/json").body(body.toString()).timeout(30000).execute();
+                    .header("Content-Type", "application/json").body(body.toString()).timeout(timeoutMs).execute();
             if (!response.isOk()) {
                 log.warn("[Parameterize] AI HTTP {}: {}", response.getStatus(), response.body());
-                throw new IllegalStateException("AI request failed: HTTP " + response.getStatus());
+                throw new IllegalStateException(describeUpstreamError(response.getStatus(), response.body(), config.getModelName()));
             }
             String content = JSONUtil.parseObj(response.body()).getJSONArray("choices").getJSONObject(0)
                     .getJSONObject("message").getStr("content");

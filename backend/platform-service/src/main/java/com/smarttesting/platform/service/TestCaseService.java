@@ -4,6 +4,7 @@ import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.smarttesting.platform.entity.CaseCache;
 import com.smarttesting.platform.entity.TestCase;
@@ -44,8 +45,10 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
     public static String computeVariableRefs(TestCase testCase) {
         if (testCase == null) return null;
         Set<String> names = new LinkedHashSet<>();
-        for (String text : new String[]{testCase.getNlp(), testCase.getYamlFlow(), testCase.getScript(), testCase.getUrl()}) {
-            names.addAll(PlaceholderScanner.names(text));
+        String[] texts = {testCase.getNlp(), testCase.getYamlFlow(), testCase.getScript(), testCase.getUrl()};
+        for (int i = 0; i < texts.length; i++) {
+            // 录制脚本：整行注释里的示例占位符（如头部说明里的 ${name}）不算引用
+            names.addAll(PlaceholderScanner.names(i == 2 ? PlaceholderScanner.stripLineComments(texts[i]) : texts[i]));
         }
         return names.isEmpty() ? null : String.join("\n", names);
     }
@@ -187,6 +190,11 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
 
     public void deleteShardedCaches(String caseId) {
         caseCacheMapper.delete(new QueryWrapper<CaseCache>().eq("case_id", caseId));
+    }
+
+    /** 清除用例的执行环境：updateById 忽略 null 字段，清除必须显式置空才能落库 */
+    public void clearEnvironment(String caseId) {
+        baseMapper.update(null, new UpdateWrapper<TestCase>().eq("id", caseId).set("environment_id", null));
     }
 
     /**

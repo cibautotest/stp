@@ -1,0 +1,26 @@
+﻿CASE2=2128882566593232897
+PASS A1 弹窗默认选中当前生效账户（用例绑定 A1） | 本地 · yan-a1
+PASS A1 未改账户时不显示"后续都用这个账户"
+PASS A2 候选顺序：不登录 + 本地 a1 + 本地 a2 + CAS a3（环境无默认账户 → 列出全部） | 不登录（直接打开目标网址） ; 本地 · yan-a1 用例绑定 ; 本地 · yan-a2 ; CAS · yan-a3-cas
+PASS A2 改了账户后出现"后续都用这个账户"且默认不勾
+PASS A3 不勾记住 → 执行请求带临时账户 A2 | {"loginMethodId":"2128881068324929538"}
+PASS A3 不勾记住 → 用例绑定仍是 A1 | lm=2128881068232654850
+PASS A4 勾记住 → 先把 A2 写回用例绑定 | {"loginMethodId":"2128881068324929538"}
+PASS A4 勾记住 → 落库后用例绑定变成 A2 | lm=2128881068324929538
+PASS A4 详情页登录标识同步更新
+PASS A5 再次打开：默认是 A2，且不再提示记住 | 本地 · yan-a2
+PASS A5 A2 一项带"用例绑定"标记 | 本地 · yan-a2 用例绑定
+PASS B1 无网址 + 有账户 → 目标网址可留空，弹窗能打开
+PASS B2 选"不登录"且无网址 → 拦截并提示，弹窗不关
+env put 200 default now 2128881068400427009
+PASS C1 环境默认是 CAS → 候选只剩 CAS + 直绑的 A2 | 不登录（直接打开目标网址） ; CAS · yan-a3-cas 环境默认 ; 本地 · yan-a2 用例绑定
+PASS D1 推测参数已直接替换进步骤并标"待确认" | 2aiInput待确认在客户名称输入框输入${customer.name}参数${customer.name}是推测结果，点击可更换 | 4aiAssert待确认断言订单金额为${amount}元参数${amount}是推测结果，点击可更换
+PASS D1 推测参数带暖色高亮，精确匹配的不带
+PASS D1 说明区列出待确认参数
+PASS D2 点开下拉：按可能性排序（当前 > 模型判断 > 规则推荐） | customer.name 客户甲 当前 ; customer.shortName 客户甲 模型判断 ; backup.contact 张三 规则推荐
+PASS D2 下拉最后一栏是自定义输入
+PASS D3 选第二个候选 → 步骤换成 ${customer.shortName} 且不再待确认
+PASS D4 非法变量名 → 给出原因，不替换
+PASS D4 自定义变量 → 替换成功
+PASS D5 应用后写回测试描述 | "打开 ${baseUrl}/order?no=1001\n在客户名称输入框输入${my.custom_var[0]}\n点击查询按钮\n断言订单金额为${amount}元"
+SUMMARY 23/23

@@ -109,14 +109,14 @@ const renderedReasoning = computed(() => {
 <style scoped lang="scss">
 .generator-layout { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .generator-panel { min-width: 0; }
-.generator-panel h3 { margin: 0 0 10px; font-size: 15px; color: #303133; }
-.reasoning-markdown { min-height: 492px; max-height: 492px; overflow: auto; box-sizing: border-box; padding: 11px 15px; border: 1px solid #dcdfe6; border-radius: 4px; background: #f5f7fa; color: #606266; line-height: 1.6; white-space: normal; }
-.reasoning-markdown :deep(pre) { overflow: auto; padding: 10px; border-radius: 4px; background: #282c34; color: #f8f8f2; }
-.reasoning-markdown :deep(code) { padding: 1px 4px; border-radius: 3px; background: #e9edf2; font-family: Consolas, Monaco, monospace; }
+.generator-panel h3 { margin: 0 0 10px; font-size: 15px; color: var(--color-text-primary); }
+.reasoning-markdown { min-height: 492px; max-height: 492px; overflow: auto; box-sizing: border-box; padding: 11px 15px; border: 1px solid var(--color-border-base); border-radius: 4px; background: var(--color-bg-page); color: var(--color-text-regular); line-height: 1.6; white-space: normal; }
+.reasoning-markdown :deep(pre) { overflow: auto; padding: 10px; border-radius: 4px; background: var(--code-bg-elev); color: var(--code-text); }
+.reasoning-markdown :deep(code) { padding: 1px 4px; border-radius: 3px; background: var(--color-bg-hover); font-family: Consolas, Monaco, monospace; }
 .reasoning-markdown :deep(pre code) { padding: 0; background: transparent; }
-.reasoning-markdown :deep(h1), .reasoning-markdown :deep(h2), .reasoning-markdown :deep(h3) { margin: 8px 0; color: #303133; }
+.reasoning-markdown :deep(h1), .reasoning-markdown :deep(h2), .reasoning-markdown :deep(h3) { margin: 8px 0; color: var(--color-text-primary); }
 .generator-editor { font-size: 14px; }
 .generator-editor.is-code :deep(.cm-scroller) { font-family: Consolas, Monaco, monospace; font-size: 13px; }
-.generation-status { margin-right: 12px; color: #909399; }
+.generation-status { margin-right: 12px; color: var(--color-text-secondary); }
 @media (max-width: 1000px) { .generator-layout { grid-template-columns: 1fr; } }
 </style>

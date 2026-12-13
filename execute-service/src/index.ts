@@ -1,5 +1,6 @@
 import { getConfig } from './config.js';
 import { logger } from './utils/logger.js';
+import { redactSecrets } from './utils/redact.js';
 import { getQueue } from './queue/factory.js';
 import { progressBus } from './progress/bus.js';
 import { wsManager } from './progress/ws-manager.js';
@@ -14,7 +15,7 @@ import { createServer } from './api/server.js';
 async function main(): Promise<void> {
   const config = getConfig();
 
-  logger.info({ config: { ...config, REDIS_URL: '***' } }, '执行引擎启动中...');
+  logger.info({ config: redactSecrets(config) }, '执行引擎启动中...');
 
   // ── 初始化模块 ──
   const queue = getQueue();

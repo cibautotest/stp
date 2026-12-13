@@ -56,6 +56,15 @@ public final class PlaceholderScanner {
         return new ArrayList<>(names);
     }
 
+    /**
+     * 去掉整行注释（以 // 开头的行），用于扫描录制脚本：脚本头部的说明文字里会出现 "${name}" 这样的示例写法，
+     * 它们不是用例引用的参数。只处理整行注释，行尾注释与字符串里的 "//"（如网址）原样保留。
+     */
+    public static String stripLineComments(String text) {
+        if (text == null || text.isEmpty()) return "";
+        return text.replaceAll("(?m)^[ \\t]*//[^\\n]*", "");
+    }
+
     /** 文本是否含未转义的有效占位符 */
     public static boolean containsPlaceholder(String text) {
         if (text == null || text.isEmpty()) return false;

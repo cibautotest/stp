@@ -111,6 +111,16 @@ echo   [OK] 数据库初始化完成（%TABLE_COUNT% 张表，默认账号 sysadmin / admin123）
 
 :SKIP_DB
 
+rem ------------------------------ 1b. 清理残留进程 ------------------------------
+echo.
+echo [1b/7] 清理上次残留的服务进程（避免端口被占用）...
+for %%p in (3000 %EXECUTE_PORT% 8080 8081 8761) do (
+    for /f "tokens=5" %%a in ('netstat -ano ^| findstr "LISTENING" ^| findstr ":%%p "') do (
+        echo   [清理] 结束占用端口 %%p 的进程 %%a
+        taskkill /PID %%a /T /F >nul 2>&1
+    )
+)
+ping -n 3 127.0.0.1 >nul
 rem ------------------------------ 2. Eureka ------------------------------
 echo.
 echo [2/7] 启动 Eureka 注册中心 :8761 ...
@@ -125,7 +135,13 @@ set SPRING_DATASOURCE_USERNAME=%MYSQL_USER%
 set SPRING_DATASOURCE_PASSWORD=%MYSQL_PASS%
 start "Platform :8081" cmd /k "cd /d "%~dp0backend" && mvn -pl platform-service spring-boot:run -DskipTests "-Dspring-boot.run.jvmArguments=-Xmx768m""
 call :WAIT_PORT 8081 240
-if errorlevel 1 (echo   [错误] Platform Service 启动超时，请查看其窗口日志 & pause & exit /b 1)
+if errorlevel 1 (
+    echo   [错误] Platform Service 启动超时
+    echo   ---- 最近日志（backend\platform-service\logs\platform-service.log）----
+    if exist "%~dp0backend\platform-service\logs\platform-service.log" powershell -NoProfile -Command "Get-Content -Tail 40 -Encoding UTF8 '%~dp0backend\platform-service\logs\platform-service.log'"
+    pause
+    exit /b 1
+)
 
 rem ------------------------------ 4. Gateway ------------------------------
 echo.

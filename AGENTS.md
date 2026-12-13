@@ -254,7 +254,7 @@ POST /execute/{sync|async} → Orchestrator → store.save → queue.enqueue
 
 ```powershell
 # 后端（JDK 11 强制，系统默认可能是 17）
-cd backend; $env:JAVA_HOME = "D:\jdk-11"; mvn -q -pl platform-service -am compile -DskipTests
+cd backend; $env:JAVA_HOME = $env:JAVA_HOME_11; mvn -q -pl platform-service -am compile -DskipTests
 # 执行引擎
 cd execute-service; npx tsc                 # 类型检查
 cd execute-service; npm run dev              # tsx watch 热加载

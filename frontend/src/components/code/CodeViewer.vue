@@ -29,18 +29,18 @@ import { EditorState } from '@codemirror/state'
 import { javascript, javascriptLanguage } from '@codemirror/lang-javascript'
 import { yaml, yamlLanguage } from '@codemirror/lang-yaml'
 import type { Language } from '@codemirror/language'
-import { oneDark } from '@codemirror/theme-one-dark'
 import { linter, lintGutter, type Diagnostic } from '@codemirror/lint'
 import { analyzeScript } from '@/utils/script-diagnostics'
 import PlaceholderPopover from '@/components/common/PlaceholderPopover.vue'
 import VariablePickerDialog from '@/components/common/VariablePickerDialog.vue'
+import { codeTheme } from './code-theme'
 import { placeholderExtension, refreshPlaceholderResolution, placeholderCompletion, placeholderAcceptKeymap } from './placeholder-extension'
 import { useAnchoredPopover } from '@/composables/useAnchoredPopover'
 import type { PlaceholderResolution } from '@/types'
 import type { JsonValue } from '@/utils/variableTree'
 
 /**
- * 代码查看/编辑器（CodeMirror 6 + one-dark 主题 + 语法高亮）
+ * 代码查看/编辑器（CodeMirror 6 + 设计令牌深色主题 + 语法高亮）
  * - 默认只读；editable 时可编辑并通过 v-model:code 双向同步草稿内容
  * - lint 时启用行内诊断（波浪线 + 侧栏标记），诊断规则见 utils/script-diagnostics
  * - 传入 placeholderResolution 时启用 `${name}` 高亮 / 悬停 / 点击解析链（与 PlaceholderEditor 同一插件）
@@ -149,7 +149,7 @@ const createState = (doc: string) => EditorState.create({
         onShowAll: props.editable ? openPicker : undefined,
       })]
       : []),
-    oneDark,
+    codeTheme,
     // 编辑模式开放输入；只读模式锁定
     ...(props.editable ? [] : [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
     // 占位符扩展：宿主传入 placeholderResolution 即启用
@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
   position: relative;
   overflow: hidden;
   border-radius: 8px;
-  border: 1px solid #dcdfe6;
+  border: 1px solid var(--color-border-base);
 }
 .code-shell {
   height: 100%;
@@ -239,11 +239,11 @@ onBeforeUnmount(() => {
   z-index: 9999;
   width: max-content;
   max-width: min(420px, calc(100vw - 16px));
-  background: #fff;
-  border: 1px solid #e4e7ed;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-base);
   border-radius: 6px;
   padding: 10px 12px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-dark);
   max-height: 70vh;
   overflow: auto;
 }

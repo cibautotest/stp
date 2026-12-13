@@ -1,0 +1,122 @@
+[
+  {
+    "name": "0 插件加载后进入就绪状态，「批量填写数据」按钮可用",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "1.1 工具栏分为两行",
+    "ok": true,
+    "detail": "{\"rowCount\":2,\"rows\":[[\"toolbar-brand\",\"midscene-user-display\",\"midscene-logout-btn\"],[\"midscene-page-data-btn\",\"midscene-clear-btn\",\"midscene-export-btn\"]],\"row1\":{\"title\":\"测试用例可视化插件v1.92\",\"user\":\"用户: tester\",\"userVisible\":true,\"logoutVisible\":true},\"row2Texts\":[\"批量填写数据\",\"清空\",\"导出步骤\"],\"randomBtn\":false,\"randomOverlay\":false}"
+  },
+  {
+    "name": "1.2 第一行：插件标题、用户、登出",
+    "ok": true,
+    "detail": "{\"title\":\"测试用例可视化插件v1.92\",\"user\":\"用户: tester\",\"userVisible\":true,\"logoutVisible\":true}"
+  },
+  {
+    "name": "1.3 第二行：批量填写数据、清空、导出步骤",
+    "ok": true,
+    "detail": "[\"批量填写数据\",\"清空\",\"导出步骤\"]"
+  },
+  {
+    "name": "1.4 随机数按钮与弹窗已移除",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "1.5 第一行内容在第二行按钮上方（不重叠）",
+    "ok": true,
+    "detail": "{\"logoutBox\":{\"top\":8,\"bottom\":34,\"left\":1007,\"right\":1068,\"width\":61,\"height\":26},\"row2Box\":{\"top\":40,\"bottom\":68,\"left\":12,\"right\":125,\"width\":113,\"height\":28}}"
+  },
+  {
+    "name": "2.1 读取当前页面表单：分组名取网址路径",
+    "ok": true,
+    "detail": "form_html"
+  },
+  {
+    "name": "2.2 识别出已填写的 6 个字段（空输入框、搜索框、隐藏域不读取）",
+    "ok": true,
+    "detail": "{\"客户名称\":{\"name\":\"客户名称\",\"type\":\"input\",\"value\":\"张三\",\"var\":\"客户名称\"},\"客户类型\":{\"name\":\"客户类型\",\"type\":\"select\",\"value\":\"个人\",\"var\":\"客户类型\"},\"请输入手机号\":{\"name\":\"请输入手机号\",\"type\":\"input\",\"value\":\"13800138000\",\"var\":\"请输入手机号\"},\"同意协议\":{\"name\":\"同意协议\",\"type\":\"check\",\"value\":\"\",\"var\":\"同意协议\"},\"性别\":{\"name\":\"性别\",\"type\":\"radio\",\"value\":\"男\",\"var\":\"性别\"},\"备注\":{\"name\":\"备注\",\"type\":\"input\",\"value\":\"备注内容\",\"var\":\"备注\"}}"
+  },
+  {
+    "name": "2.3 重要说明醒目展示在弹窗顶部",
+    "ok": true,
+    "detail": "\n          \n          读取当前页面上已填写的输入框、下拉框、勾选项；不需要的字段可删除，取值可修改。\n        "
+  },
+  {
+    "name": "2.4 标题、数据分组、字段名旁各有一个问号提示",
+    "ok": true,
+    "detail": "[\"读取当前页面已填写的表单字段，保存为一条「批量填写」步骤；执行时一次填完这些字段，取值按 ${分组.变量名} 从执行环境读取\",\"按页面地址自动生成，可修改；数据写入执行环境后用 ${分组.变量名} 引用，同一个分组再次填写会合并\",\"页面上显示的名称（输入框旁的标签文字），执行时按它找到对应控件，如「客户名称」\"]"
+  },
+  {
+    "name": "2.5 字段名表头不再带括号说明",
+    "ok": true,
+    "detail": "字段名 ?"
+  },
+  {
+    "name": "2.6 数据分组、读取本页表单、添加字段在同一行，数据分组最宽",
+    "ok": true,
+    "detail": "{\"nsBox\":{\"top\":209.796875,\"bottom\":241.796875,\"left\":180,\"right\":694,\"width\":514,\"height\":32},\"readBox\":{\"top\":209.796875,\"bottom\":241.796875,\"left\":702,\"right\":810,\"width\":108,\"height\":32},\"addBox\":{\"top\":209.796875,\"bottom\":241.796875,\"left\":818,\"right\":900,\"width\":82,\"height\":32}}"
+  },
+  {
+    "name": "2.7 「应用 JSON」按钮已移除",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "2.8 窄视口下弹窗不超出窗口、内容不横向溢出",
+    "ok": true,
+    "detail": "{\"card\":380,\"vw\":420,\"bodyOverflow\":false,\"sameRow\":true}"
+  },
+  {
+    "name": "2.9 窄视口下字段表改为两行卡片，各控件不被截断",
+    "ok": true,
+    "detail": "[{\"area\":\"name\",\"w\":144,\"controlOverflow\":false},{\"area\":\"type\",\"w\":120,\"controlOverflow\":false},{\"area\":\"value\",\"w\":144,\"controlOverflow\":false},{\"area\":\"var\",\"w\":120,\"controlOverflow\":false},{\"area\":\"del\",\"w\":42,\"controlOverflow\":false}]"
+  },
+  {
+    "name": "3.1 删字段、改取值后 JSON 预览同步",
+    "ok": true,
+    "detail": "{\"form_html\":{\"客户名称\":\"李四\",\"客户类型\":\"个人\",\"请输入手机号\":\"13800138000\",\"同意协议\":\"\",\"性别\":\"男\"}}"
+  },
+  {
+    "name": "3.2 JSON 有误时保存被拦截并提示",
+    "ok": true,
+    "detail": "JSON 格式有误：Expected property name or '}' in JSON at position 2 (line 1 column 3)"
+  },
+  {
+    "name": "3.3 保存时自动应用 JSON：分组与取值按 JSON 保存",
+    "ok": true,
+    "detail": "{\"id\":\"pd_1796800155297_728\",\"url\":\"chrome-extension://eejkakofchpbjejhjkkfnbbjcmhiganp/index.html\",\"namespace\":\"customer_page2\",\"fields\":[{\"name\":\"客户名称\",\"type\":\"input\",\"value\":\"王五\",\"varName\":\"客户名称\"},{\"name\":\"客户类型\",\"type\":\"select\",\"value\":\"企业\",\"varName\":\"客户类型\"},{\"name\":\"同意协议\",\"type\":\"check\",\"value\":\"\",\"varName\":\"同意协议\"},{\"name\":\"性别\",\"type\":\"radio\",\"value\":\"女\",\"varName\":\"性别\"},{\"name\":\"请输入手机号\",\"type\":\"input\",\"value\":\"13900139000\",\"varName\":\"请输入手机号\"}],\"ts\":1796800155297}"
+  },
+  {
+    "name": "3.4 生成批量填写步骤，取值用 ${分组.变量} 引用",
+    "ok": true,
+    "detail": "批量填写：输入[客户名称]=${customer_page2.客户名称}；选择[客户类型]=${customer_page2.客户类型}；勾选[同意协议]；单选[性别]=${customer_page2.性别}；输入[请输入手机号]=${customer_page2.请输入手机号}"
+  },
+  {
+    "name": "4.1 导出弹窗「Midscene 深度定位」默认勾选",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "4.2 导出请求带 deepLocate=true",
+    "ok": true,
+    "detail": "{\"deepLocate\":true}"
+  },
+  {
+    "name": "4.3 导出请求带执行环境与 midsceneJson",
+    "ok": true,
+    "detail": "\"e1\""
+  },
+  {
+    "name": "5.1 未手动设置过时，playground 的 Deep Locate 默认开启",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "5.2 用户手动关闭过时，Deep Locate 保持关闭",
+    "ok": true,
+    "detail": ""
+  }
+]

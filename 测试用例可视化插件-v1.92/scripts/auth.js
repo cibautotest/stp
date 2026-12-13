@@ -245,6 +245,50 @@
     }
   }
 
+  // ─── Get environments of a project ────────────────────────
+  /**
+   * @param {string} token
+   * @param {string} projectId
+   * @returns {Promise<{success: boolean, environments?: Array, error?: string}>}
+   */
+  async function getEnvironments(token, projectId) {
+    var platformUrl = getPlatformUrl();
+    try {
+      var resp = await fetch(platformUrl + '/api/platform/environments?projectId=' + encodeURIComponent(projectId), {
+        headers: { 'Authorization': 'Bearer ' + token }
+      });
+      if (!resp.ok) return { success: false, error: '获取执行环境列表失败' };
+      var data = await resp.json();
+      return { success: true, environments: Array.isArray(data) ? data : [] };
+    } catch (e) {
+      return { success: false, error: '网络错误，请检查平台是否已启动' };
+    }
+  }
+
+  // ─── Create environment ────────────────────────────────────
+  /**
+   * @param {string} token
+   * @param {{projectId: string, name: string, baseUrl: string, defaultLoginMethodId?: string}} payload
+   * @returns {Promise<{success: boolean, environment?: object, error?: string}>}
+   */
+  async function createEnvironment(token, payload) {
+    var platformUrl = getPlatformUrl();
+    try {
+      var resp = await fetch(platformUrl + '/api/platform/environments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+        body: JSON.stringify(payload)
+      });
+      if (resp.ok) {
+        return { success: true, environment: await resp.json() };
+      }
+      var errData = await resp.json().catch(function () { return {}; });
+      return { success: false, error: errData.error || '创建执行环境失败' };
+    } catch (e) {
+      return { success: false, error: '网络错误，请检查平台是否已启动' };
+    }
+  }
+
   // ─── Expose to global scope ────────────────────────────────
   window.MidsceneAuth = {
     login: login,
@@ -254,6 +298,8 @@
     createDirectory: createDirectory,
     getLoginMethods: getLoginMethods,
     createLoginMethod: createLoginMethod,
+    getEnvironments: getEnvironments,
+    createEnvironment: createEnvironment,
     getPlatformUrl: getPlatformUrl
   };
 })();

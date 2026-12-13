@@ -16,7 +16,7 @@
         >
           <div class="env-item-name">{{ env.name }}</div>
           <div class="env-item-sub">{{ env.baseUrl || '（未设置 baseUrl）' }}</div>
-          <div class="env-item-meta">{{ variableCountOf(env) }} 个变量</div>
+          <div class="env-item-meta">{{ variableCountOf(env) }} 个变量<template v-if="defaultAccountOf(env)"> · 默认账户 {{ defaultAccountOf(env)?.username || defaultAccountOf(env)?.name }}</template></div>
         </div>
         <div v-if="!list.length && !loading" class="env-empty">暂无环境</div>
       </div>
@@ -31,11 +31,49 @@
                 <el-form-item label="环境名称" required>
                   <el-input v-model="form.name" placeholder="如 SIT / UAT / 灰度" maxlength="50" />
                 </el-form-item>
-                <el-form-item label="baseUrl">
-                  <el-input v-model="form.baseUrl" placeholder="http://test1.sit.com（可在用例中用 ${baseUrl} 引用）" maxlength="255" />
+                <el-form-item label="baseUrl" required>
+                  <el-input v-model="form.baseUrl" placeholder="http://test1.sit.com（必填，可在用例中用 ${baseUrl} 引用）" maxlength="255" />
                 </el-form-item>
                 <el-form-item label="描述">
                   <el-input v-model="form.description" type="textarea" :rows="3" placeholder="可选，说明该环境的用途、数据特点等" maxlength="255" show-word-limit />
+                </el-form-item>
+
+                <!-- 登录类型取自默认账户的类型；环境只保存"默认账户引用" -->
+                <el-form-item label="登录类型">
+                  <el-radio-group v-model="loginType" @change="onLoginTypeChange">
+                    <el-radio-button label="none">免登录</el-radio-button>
+                    <el-radio-button label="cas">CAS 登录</el-radio-button>
+                    <el-radio-button label="local">本地登录</el-radio-button>
+                  </el-radio-group>
+                </el-form-item>
+                <el-form-item v-if="loginType !== 'none'" label="默认账户">
+                  <div class="login-account">
+                    <el-select
+                      v-model="form.defaultLoginMethodId"
+                      class="login-account-select"
+                      placeholder="请选择默认登录账户"
+                      :no-data-text="`该项目还没有${loginTypeLabel}账号，可在右侧新建`"
+                    >
+                      <el-option v-for="m in accountsOfLoginType" :key="m.id" :value="m.id" :label="m.username || m.name">
+                        <span>{{ m.username || m.name }}</span>
+                        <el-tag size="small" :type="m.cacheStatus === 'cached' ? 'success' : 'info'" class="login-account-tag">
+                          {{ m.cacheStatus === 'cached' ? '已缓存' : '未缓存' }}
+                        </el-tag>
+                      </el-option>
+                    </el-select>
+                    <el-button link type="primary" @click="newAccountVisible = !newAccountVisible">{{ newAccountVisible ? '收起' : '新建账号' }}</el-button>
+                  </div>
+                  <div class="login-account-tip">
+                    在该环境下执行、且用例自己没有绑定账户时，用这里的账户登录；用例可以随时改绑其它账户
+                  </div>
+                  <el-collapse-transition>
+                  <div v-if="newAccountVisible" class="new-account">
+                    <el-input v-model="newAccount.loginUrl" placeholder="登录网址，如 https://sso.example.com/login" />
+                    <el-input v-model="newAccount.username" placeholder="账号" />
+                    <el-input v-model="newAccount.password" type="password" show-password placeholder="密码" />
+                    <el-button type="primary" plain :loading="creatingAccount" @click="saveNewAccount">保存并设为默认</el-button>
+                  </div>
+                  </el-collapse-transition>
                 </el-form-item>
               </el-form>
             </el-tab-pane>
@@ -78,7 +116,7 @@
 
               <div v-show="viewMode === 'list'" class="var-table">
                 <div class="var-row var-head">
-                  <span>变量路径</span><span>变量值</span><span>引用</span><span>操作</span>
+                  <span>变量路径</span><span>变量值</span><span>来源</span><span>引用</span><span>操作</span>
                 </div>
                 <div class="var-body">
                   <div v-for="(row, idx) in varRows" :key="idx" class="var-row" :class="{ 'is-error': rowErrors[idx] }">
@@ -87,6 +125,13 @@
                       <div v-if="rowErrors[idx]" class="var-error">{{ rowErrors[idx] }}</div>
                     </div>
                     <el-input v-model="row.value" placeholder="值（一律按文本保存）" maxlength="1000" @change="onRowsChanged" />
+                    <div class="var-source">
+                      <el-tooltip :content="SOURCE_TIPS[sourceOf(row.path)]" placement="top">
+                        <el-tag size="small" :type="sourceOf(row.path) === 'manual' ? 'info' : sourceOf(row.path) === 'import' ? 'warning' : 'success'" effect="plain" disable-transitions>
+                          {{ SOURCE_LABELS[sourceOf(row.path)] }}
+                        </el-tag>
+                      </el-tooltip>
+                    </div>
                     <div class="var-ref">
                       <el-button link :type="usageCount(row.path) ? 'primary' : 'info'" @click="openUsage(row.path)">
                         {{ usageCount(row.path) ? `${usageCount(row.path)} 处` : '无引用' }}
@@ -162,11 +207,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 import { getEnvironments, createEnvironment, updateEnvironment, deleteEnvironment } from '@/api'
-import { getVariableUsage, rebuildVariableRefs, type VariableUsageCase } from '@/api/cases'
+import { getVariableUsage, rebuildVariableRefs, getLoginMethods, createLoginMethod, type LoginMethod, type VariableUsageCase } from '@/api/cases'
+import { loginTypeOf, resolveDefaultAccount, type EnvLoginType } from '@/utils/loginAccount'
 import JsonVariableEditor from './JsonVariableEditor.vue'
 import ImportVariablesDialog from './ImportVariablesDialog.vue'
 import VariableUsageDialog from './VariableUsageDialog.vue'
@@ -186,7 +232,7 @@ import {
   MAX_JSON_LENGTH,
 } from '@/utils/variableTree'
 import { treeToCsv, treeToJson, hasEmptyContainer, exportFileName } from '@/utils/variableIO'
-import type { Environment } from '@/types'
+import type { Environment, VariableSource } from '@/types'
 
 /**
  * 环境编辑器（列表 + 表单）。表单两个页签：基本信息（名称 / baseUrl / 描述）、环境变量（列表 / JSON 双视图）。
@@ -205,10 +251,94 @@ const deleting = ref(false)
 const creating = ref(false)
 const activeTab = ref<'basic' | 'vars'>('basic')
 const viewMode = ref<'list' | 'json'>('list')
-const form = reactive<{ id: string | null; name: string; baseUrl: string; description: string }>({ id: null, name: '', baseUrl: '', description: '' })
+const form = reactive<{ id: string | null; name: string; baseUrl: string; description: string; defaultLoginMethodId: string }>({ id: null, name: '', baseUrl: '', description: '', defaultLoginMethodId: '' })
+
+// ── 登录类型 / 默认账户：账户是项目级资产，环境只保存"默认账户引用" ──
+const loginAccounts = ref<LoginMethod[]>([])
+const loadLoginAccounts = async () => {
+  if (!props.projectId) { loginAccounts.value = []; return }
+  try { loginAccounts.value = await getLoginMethods(props.projectId) } catch { loginAccounts.value = [] }
+}
+const accountById = (id?: string | null) => loginAccounts.value.find(m => m.id === id)
+const defaultAccountOf = (env: Environment) => accountById(env.defaultLoginMethodId)
+/** 界面上的登录类型单选：由默认账户的类型推出，环境本身不保存这个字段 */
+const loginType = ref<EnvLoginType>('none')
+const loginTypeLabel = computed(() => (loginType.value === 'cas' ? 'CAS 登录' : '本地登录'))
+const accountsOfLoginType = computed(() => loginAccounts.value.filter(m => loginTypeOf(m) === loginType.value))
+const onLoginTypeChange = (type: EnvLoginType) => {
+  form.defaultLoginMethodId = resolveDefaultAccount(form.defaultLoginMethodId, type, loginAccounts.value)
+}
+// 账户列表就绪（或被删除）后，默认账户已不存在时按当前登录类型回落
+watch(loginAccounts, () => {
+  if (form.defaultLoginMethodId && !accountById(form.defaultLoginMethodId)) {
+    form.defaultLoginMethodId = resolveDefaultAccount('', loginType.value, loginAccounts.value)
+  }
+})
+const newAccountVisible = ref(false)
+const creatingAccount = ref(false)
+const newAccount = reactive({ loginUrl: '', username: '', password: '' })
+const saveNewAccount = async () => {
+  const type = loginType.value
+  if (type === 'none') return
+  const username = newAccount.username.trim()
+  if (!newAccount.loginUrl.trim()) { ElMessage.warning('请输入登录网址'); return }
+  if (!username || !newAccount.password) { ElMessage.warning('请输入账号和密码'); return }
+  creatingAccount.value = true
+  try {
+    const created = await createLoginMethod({
+      projectId: props.projectId,
+      type: type as LoginMethod['type'],
+      name: `${type === 'cas' ? 'CAS' : '本地'}登录-${username}`,
+      roleName: username,
+      loginUrl: newAccount.loginUrl.trim(),
+      username,
+      password: newAccount.password,
+      enabled: 1,
+    }) as unknown as LoginMethod
+    loginAccounts.value = [created, ...loginAccounts.value]
+    form.defaultLoginMethodId = created.id
+    Object.assign(newAccount, { loginUrl: '', username: '', password: '' })
+    newAccountVisible.value = false
+    ElMessage.success('账号已创建并设为默认账户，保存环境后生效')
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.error || error?.message || '创建登录账号失败')
+  } finally {
+    creatingAccount.value = false
+  }
+}
 
 /** 真源：嵌套变量对象 */
 const tree = ref<JsonObject>({})
+/** 变量来源：叶子路径 → manual 手工 / import 文件导入 / plugin 插件录制（只用于展示） */
+const variableSources = ref<Record<string, VariableSource>>({})
+const SOURCE_LABELS: Record<VariableSource, string> = { manual: '手工', import: '导入', plugin: '插件录制' }
+const SOURCE_TIPS: Record<VariableSource, string> = {
+  manual: '在环境里手工添加或修改的变量',
+  import: '通过导入文件加入的变量',
+  plugin: '插件录制用例时填写的页面数据',
+}
+const sourceOf = (path: string): VariableSource => variableSources.value[path] ?? 'manual'
+const parseEnvSources = (env: Environment): Record<string, VariableSource> => {
+  try {
+    const parsed = JSON.parse(env.variableSources || '{}') as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const out: Record<string, VariableSource> = {}
+    Object.entries(parsed).forEach(([path, value]) => {
+      if (value === 'manual' || value === 'import' || value === 'plugin') out[path] = value
+    })
+    return out
+  } catch {
+    return {}
+  }
+}
+/** 导入后：新增或取值被改动的变量记为导入，其余保留原来源 */
+const markImported = (previous: Record<string, string>, next: JsonObject) => {
+  const sources = { ...variableSources.value }
+  rowsOfTree(next).forEach((row) => {
+    if (previous[row.path] === undefined || previous[row.path] !== row.value) sources[row.path] = 'import'
+  })
+  variableSources.value = sources
+}
 /** 列表行（叶子路径 + 值 + 原值） */
 const varRows = ref<LeafRow[]>([])
 /** 列表行冲突（下标 → 提示） */
@@ -291,8 +421,12 @@ const resetForm = () => {
   form.name = ''
   form.baseUrl = ''
   form.description = ''
+  form.defaultLoginMethodId = ''
+  loginType.value = 'none'
+  newAccountVisible.value = false
   tree.value = {}
   varRows.value = []
+  variableSources.value = {}
   rowErrors.value = {}
   jsonText.value = '{}'
   jsonError.value = null
@@ -331,7 +465,11 @@ const select = (env: Environment) => {
   form.name = env.name
   form.baseUrl = env.baseUrl || ''
   form.description = env.description || ''
+  form.defaultLoginMethodId = env.defaultLoginMethodId || ''
+  loginType.value = loginTypeOf(defaultAccountOf(env))
+  newAccountVisible.value = false
   tree.value = parseEnvVariables(env)
+  variableSources.value = parseEnvSources(env)
   varRows.value = rowsOfTree(tree.value)
   rowErrors.value = {}
   jsonText.value = JSON.stringify(tree.value, null, 2)
@@ -372,7 +510,9 @@ const applyTree = (next: JsonObject) => {
 }
 
 const onImported = (next: JsonObject) => {
+  const previous = Object.fromEntries(rowsOfTree(tree.value).map((row) => [row.path, row.value]))
   applyTree(next)
+  markImported(previous, tree.value)
   ElMessage.success(`已导入 ${countLeaves(tree.value)} 个变量，确认无误后点击"保存"`)
 }
 
@@ -503,6 +643,14 @@ const currentTree = (): JsonObject => tree.value
 
 const save = async () => {
   if (!form.name.trim()) { activeTab.value = 'basic'; ElMessage.warning('请填写环境名称'); return }
+  // 环境地址必填：未填网址的用例以它作为入口地址
+  const baseUrl = form.baseUrl.trim()
+  if (!baseUrl) { activeTab.value = 'basic'; ElMessage.warning('请填写环境地址 baseUrl'); return }
+  if (!/^https?:\/\/\S+$/i.test(baseUrl)) {
+    activeTab.value = 'basic'
+    ElMessage.warning('环境地址 baseUrl 需以 http:// 或 https:// 开头')
+    return
+  }
   if (viewMode.value === 'json' && jsonError.value) {
     activeTab.value = 'vars'
     ElMessage.warning(`JSON 语法错误：${jsonError.value}`)
@@ -540,9 +688,13 @@ const save = async () => {
     const payload = {
       projectId: props.projectId,
       name: form.name.trim(),
-      baseUrl: form.baseUrl.trim() || undefined,
+      baseUrl,
       description: form.description.trim() || undefined,
       variables,
+      // 变量来源随变量一起保存；没有记录的路径后端按手工处理
+      variableSources: variables ? JSON.stringify(variableSources.value) : undefined,
+      // 更新：空串表示清除默认账户；新建：没有选就不传
+      defaultLoginMethodId: form.id ? form.defaultLoginMethodId : (form.defaultLoginMethodId || undefined),
     }
     if (form.id) await updateEnvironment(form.id, payload)
     else await createEnvironment(payload as Environment)
@@ -577,11 +729,39 @@ const remove = async () => {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadLoginAccounts()
+})
 defineExpose({ reload: load })
 </script>
 
 <style scoped lang="scss">
+.login-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+
+  .login-account-select { flex: 1; }
+  .login-account-tag { margin-left: 8px; }
+}
+
+.login-account-tip {
+  width: 100%;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.new-account {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr auto;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
+}
+
 .env-layout {
   display: flex;
   gap: 16px;
@@ -589,11 +769,11 @@ defineExpose({ reload: load })
 }
 .env-list {
   flex: 0 0 220px;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--color-border-light);
   border-radius: 6px;
   overflow: auto;
   max-height: 640px;
-  background: #fafbfc;
+  background: var(--color-bg-page);
 }
 .env-list-header {
   display: flex;
@@ -601,25 +781,35 @@ defineExpose({ reload: load })
   align-items: center;
   padding: 10px 12px;
   font-size: 12px;
-  color: #606266;
-  border-bottom: 1px solid #ebeef5;
+  color: var(--color-text-regular);
+  border-bottom: 1px solid var(--color-border-light);
   position: sticky;
   top: 0;
-  background: #fafbfc;
+  background: var(--color-bg-page);
   z-index: 1;
 }
 .env-item {
   padding: 10px 12px;
   cursor: pointer;
-  border-bottom: 1px solid #f2f3f5;
-  &:hover { background: #f0f7ff; }
-  &.active { background: #ecf5ff; }
+  border-bottom: 1px solid var(--color-border-extra-light);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+  &:hover { background: var(--el-color-primary-light-9); }
+  &.active { background: var(--el-color-primary-light-9); }
 }
-.env-item-name { font-size: 13px; font-weight: 600; color: #303133; }
-.env-item-sub { font-size: 11px; color: #909399; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.env-item-meta { font-size: 11px; color: #c0c4cc; margin-top: 2px; }
-.env-empty { padding: 20px; color: #909399; font-size: 12px; }
+.env-item-name { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
+.env-item-sub { font-size: 11px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-item-meta { font-size: 11px; color: var(--color-text-placeholder); margin-top: 2px; }
+.env-empty { padding: 20px; color: var(--color-text-secondary); font-size: 12px; }
 .env-form { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+// 未选中环境时：空状态在右侧区域居中，而不是贴顶的一行小字
+.env-form > .env-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+  font-size: 13px;
+}
 .env-tabs {
   flex: 1;
   min-height: 0;
@@ -630,8 +820,8 @@ defineExpose({ reload: load })
   margin-left: 6px;
   padding: 0 6px;
   border-radius: 9px;
-  background: #ecf5ff;
-  color: #409eff;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
   font-size: 11px;
 }
 .var-toolbar {
@@ -645,17 +835,18 @@ defineExpose({ reload: load })
   flex: 1;
   min-width: 200px;
   font-size: 12px;
-  color: #909399;
-  code { color: #409eff; background: #ecf5ff; padding: 0 4px; border-radius: 3px; }
+  color: var(--color-text-secondary);
+  code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 4px; border-radius: 3px; }
 }
 .var-alert { margin-bottom: 10px; }
 .var-json-tip {
   margin-bottom: 8px;
   font-size: 12px;
-  color: #909399;
-  code { color: #409eff; background: #ecf5ff; padding: 0 4px; border-radius: 3px; }
+  color: var(--color-text-secondary);
+  code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 4px; border-radius: 3px; }
 }
 .var-ref { display: flex; align-items: center; justify-content: center; height: 32px; }
+.var-source { display: flex; align-items: center; height: 32px; }
 /* JSON 视图：编辑器 + 右侧变量引用面板 */
 .var-json-layout { display: flex; gap: 12px; align-items: stretch; }
 .var-json-main { flex: 1; min-width: 0; }
@@ -663,7 +854,7 @@ defineExpose({ reload: load })
   flex: 0 0 240px;
   display: flex;
   flex-direction: column;
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--color-border-light);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -672,9 +863,9 @@ defineExpose({ reload: load })
   align-items: center;
   justify-content: space-between;
   padding: 6px 10px;
-  background: #f5f7fa;
+  background: var(--color-bg-page);
   font-size: 12px;
-  color: #606266;
+  color: var(--color-text-regular);
 }
 .side-list { flex: 1; min-height: 0; overflow: auto; }
 .side-item {
@@ -682,9 +873,10 @@ defineExpose({ reload: load })
   align-items: center;
   gap: 8px;
   padding: 5px 10px;
-  border-bottom: 1px solid #f7f8fa;
+  border-bottom: 1px solid var(--color-border-extra-light);
   cursor: pointer;
-  &:hover { background: #f0f7ff; }
+  transition: background-color var(--duration-fast) var(--ease-standard);
+  &:hover { background: var(--el-color-primary-light-9); }
 }
 .side-path {
   flex: 1;
@@ -693,54 +885,54 @@ defineExpose({ reload: load })
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  color: #303133;
+  color: var(--color-text-primary);
 }
 .side-count {
   flex: 0 0 auto;
   min-width: 22px;
   text-align: center;
   font-size: 11px;
-  color: #409eff;
-  background: #ecf5ff;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
   border-radius: 9px;
   padding: 0 6px;
-  &.is-zero { color: #c0c4cc; background: #f5f7fa; }
+  &.is-zero { color: var(--color-text-placeholder); background: var(--color-bg-page); }
 }
-.side-empty { padding: 20px; text-align: center; color: #909399; font-size: 12px; }
+.side-empty { padding: 20px; text-align: center; color: var(--color-text-secondary); font-size: 12px; }
 .var-table {
-  border: 1px solid #ebeef5;
+  border: 1px solid var(--color-border-light);
   border-radius: 6px;
   overflow: hidden;
 }
 .var-row {
   display: grid;
-  grid-template-columns: minmax(180px, 1.2fr) 1fr 78px 130px;
+  grid-template-columns: minmax(180px, 1.2fr) 1fr 68px 78px 130px;
   gap: 10px;
   align-items: start;
   padding: 6px 10px;
-  border-bottom: 1px solid #f2f3f5;
+  border-bottom: 1px solid var(--color-border-extra-light);
   &:last-child { border-bottom: none; }
-  &.is-error { background: #fef0f0; }
+  &.is-error { background: var(--el-color-danger-light-9); }
 }
 .var-head {
-  background: #f5f7fa;
+  background: var(--color-bg-page);
   font-size: 12px;
   font-weight: 600;
-  color: #606266;
+  color: var(--color-text-regular);
   padding-top: 8px;
   padding-bottom: 8px;
 }
 .var-path-cell { min-width: 0; }
-.var-error { margin-top: 2px; font-size: 11px; color: #f56c6c; line-height: 1.4; }
-.var-type { margin-top: 2px; font-size: 11px; color: #c0c4cc; }
+.var-error { margin-top: 2px; font-size: 11px; color: var(--el-color-danger); line-height: 1.4; }
+.var-type { margin-top: 2px; font-size: 11px; color: var(--color-text-placeholder); }
 .var-actions { display: flex; align-items: center; gap: 2px; height: 32px; }
 .var-body { max-height: 420px; overflow: auto; }
 .var-empty {
   padding: 24px;
   text-align: center;
-  color: #909399;
+  color: var(--color-text-secondary);
   font-size: 12px;
-  code { color: #409eff; background: #ecf5ff; padding: 0 3px; border-radius: 3px; }
+  code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 3px; border-radius: 3px; }
 }
 .env-actions {
   display: flex;
@@ -748,7 +940,7 @@ defineExpose({ reload: load })
   gap: 10px;
   margin-top: 16px;
   padding-top: 14px;
-  border-top: 1px solid #ebeef5;
+  border-top: 1px solid var(--color-border-light);
 }
-.env-id { margin-left: auto; font-size: 12px; color: #c0c4cc; }
+.env-id { margin-left: auto; font-size: 12px; color: var(--color-text-placeholder); }
 </style>

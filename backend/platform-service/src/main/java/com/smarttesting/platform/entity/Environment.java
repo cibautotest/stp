@@ -43,9 +43,17 @@ public class Environment {
     @Schema(description = "Base URL of the system under test (equivalent to variables.baseUrl; variables wins)", maxLength = 255)
     private String baseUrl;
 
+    @Size(max = 64, message = "defaultLoginMethodId length must be at most 64")
+    @Schema(description = "Default login account (login_methods.id, must belong to the same project); cases bound to an account directly override it", maxLength = 64)
+    private String defaultLoginMethodId;
+
     @Size(max = 200000, message = "variables length must be at most 200000")
     @Schema(description = "Environment variables as a nested JSON object; leaves keep their JSON type and are referenced by path (e.g. 贷款[0].主贷人.姓名)", maxLength = 200000)
     private String variables;
+
+    @Size(max = 200000, message = "variableSources length must be at most 200000")
+    @Schema(description = "Variable source marks as a JSON object (variable path → manual / import / plugin); display only", maxLength = 200000)
+    private String variableSources;
 
     @Schema(description = "Created time")
     private LocalDateTime createdAt;

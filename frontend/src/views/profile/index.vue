@@ -193,10 +193,10 @@ onMounted(resetForm)
 }
 
 .settings-panel {
-  background: #fff;
+  background: var(--color-bg-card);
   border-radius: 8px;
   padding: 24px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  border: 1px solid var(--color-border-lighter);
 }
 
 .panel-header {
@@ -205,17 +205,17 @@ onMounted(resetForm)
   justify-content: space-between;
   padding-bottom: 18px;
   margin-bottom: 22px;
-  border-bottom: 1px solid #ebeef5;
+  border-bottom: 1px solid var(--color-border-light);
 
   h2 {
     margin: 0 0 8px;
     font-size: 20px;
-    color: #303133;
+    color: var(--color-text-primary);
   }
 
   p {
     margin: 0;
-    color: #909399;
+    color: var(--color-text-secondary);
     line-height: 1.5;
   }
 }
@@ -227,12 +227,12 @@ onMounted(resetForm)
 .password-panel {
   margin-top: 28px;
   padding-top: 20px;
-  border-top: 1px solid #ebeef5;
+  border-top: 1px solid var(--color-border-light);
 
   h3 {
     margin: 0 0 16px;
     font-size: 18px;
-    color: #303133;
+    color: var(--color-text-primary);
   }
 }
 
@@ -242,7 +242,7 @@ onMounted(resetForm)
 
 .field-hint {
   margin-top: 6px;
-  color: #909399;
+  color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.5;
 }

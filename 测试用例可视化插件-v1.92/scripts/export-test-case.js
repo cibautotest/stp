@@ -162,6 +162,624 @@
     try { return localStorage.getItem('midscene_project_id') || ''; } catch (e) { return ''; }
   }
 
+  // ═══════════════════════════════════════════════════════════
+  //  页面数据（录制时收集当前页面的表单数据）
+  //  存储: midscene_page_data = { "<projectId>": [ { id, namespace, url, fields: [{ name, type, value, varName }], ts } ] }
+  //  每条数据对应步骤日志里的一条「批量填写：…」步骤（pageDataId 关联），取值用 ${分组.变量名} 引用；
+  //  导出时数据随 create-and-execute 的 midsceneJson 写入执行环境，步骤执行时按环境取值。
+  // ═══════════════════════════════════════════════════════════
+  var PAGE_DATA_KEY = 'midscene_page_data';
+  var PD_TYPES = [
+    { type: 'input', label: '输入框' },
+    { type: 'select', label: '下拉框' },
+    { type: 'radio', label: '单选' },
+    { type: 'check', label: '勾选' },
+    { type: 'uncheck', label: '取消勾选' }
+  ];
+  var PD_WORD = { input: '输入', select: '选择', radio: '单选', check: '勾选', uncheck: '取消勾选' };
+  var _pdEditId = null;
+
+  function readPageDataAll() {
+    try { return JSON.parse(localStorage.getItem(PAGE_DATA_KEY) || '{}'); } catch (e) { return {}; }
+  }
+
+  function getPageDataList(projectId) {
+    if (!projectId) return [];
+    return readPageDataAll()[projectId] || [];
+  }
+
+  function writePageDataList(projectId, list) {
+    if (!projectId) return;
+    var all = readPageDataAll();
+    all[projectId] = list;
+    try { localStorage.setItem(PAGE_DATA_KEY, JSON.stringify(all)); } catch (e) {}
+  }
+
+  /** 变量名 / 分组名：去掉路径语法与模板字符串里的特殊字符，空白和连续下划线合并 */
+  function pdKey(raw, fallback) {
+    var k = String(raw || '').replace(/[.\[\]()"'`\\${}\s]/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+    if (!k) k = fallback;
+    if (/^[0-9]/.test(k)) k = 'f_' + k;
+    return k.slice(0, 100);
+  }
+
+  /** 分组名默认取网址路径（稳定，不依赖页面标题）；取不到时用 page */
+  function pdNamespaceFromUrl(url) {
+    try {
+      var path = new URL(url).pathname;
+      var ns = path.split('/').filter(Boolean).join('_').replace(/[^\w\u4e00-\u9fa5]/g, '_');
+      ns = pdKey(ns, '');
+      return ns ? ns.slice(0, 60) : 'page';
+    } catch (e) {
+      return 'page';
+    }
+  }
+
+  function pdUniqueVarName(base, used) {
+    var name = base;
+    var n = 2;
+    while (used[name]) { name = base + '_' + n; n++; }
+    used[name] = true;
+    return name;
+  }
+
+  /**
+   * 在页面内执行：读取当前页面已填写的表单控件。
+   * 会被 chrome.scripting 序列化后在页面里运行，不能引用闭包里的任何变量。
+   */
+  function collectPageFieldsInPage() {
+    var doc = document;
+    var out = [];
+    var seen = {};
+    var radioSeen = {};
+    var show = function (s) {
+      return String(s == null ? '' : s).replace(/\s+/g, ' ').replace(/[*＊:：]\s*$/, '')
+        .replace(/[（(]\s*必填\s*[)）]/g, '').trim();
+    };
+    var visible = function (el) {
+      var r = el.getBoundingClientRect();
+      var st = doc.defaultView.getComputedStyle(el);
+      return r.width >= 1 && r.height >= 1 && st.visibility !== 'hidden' && st.display !== 'none';
+    };
+    var itemLabel = function (el) {
+      var item = el.closest('fieldset, tr, .el-form-item, .ant-form-item, .arco-form-item, .van-cell, .form-group, .form-item, .field, li, dd');
+      if (item) {
+        var lab = item.querySelector('th, dt, legend, .el-form-item__label, .ant-form-item-label, .arco-form-item-label, .van-field__label, .label');
+        if (lab) return show(lab.textContent);
+      }
+      return '';
+    };
+    var nameOf = function (el) {
+      var n = show(el.getAttribute('aria-label')) || show(el.getAttribute('placeholder')) || itemLabel(el);
+      if (!n && el.id) {
+        var l = doc.querySelector('label[for="' + el.id + '"]');
+        if (l) n = show(l.textContent);
+      }
+      if (!n) {
+        var wrap = el.closest('label');
+        if (wrap) n = show(wrap.textContent);
+      }
+      return n || show(el.getAttribute('name')) || '';
+    };
+    var push = function (f) {
+      if (!f.name) return;
+      var k = f.name + '|' + f.type + '|' + f.value;
+      if (seen[k]) return;
+      seen[k] = 1;
+      out.push(f);
+    };
+    var skipType = /^(hidden|file|submit|button|reset|image|range|color|search)$/i;
+    var els = doc.querySelectorAll('input, textarea, select, [role="switch"]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      var tag = el.tagName;
+      var type = (el.getAttribute('type') || '').toLowerCase();
+      var isSwitch = el.getAttribute('role') === 'switch' && tag !== 'INPUT';
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true' || !visible(el)) continue;
+      if (tag === 'SELECT') {
+        var opt = el.selectedOptions && el.selectedOptions[0];
+        push({ name: nameOf(el), type: 'select', value: opt ? opt.textContent.trim() : '' });
+      } else if (type === 'checkbox' || isSwitch) {
+        if (el.checked || el.getAttribute('aria-checked') === 'true') push({ name: nameOf(el), type: 'check', value: '' });
+      } else if (type === 'radio') {
+        if (!el.checked) continue;
+        var gname = itemLabel(el) || show(el.getAttribute('name')) || nameOf(el);
+        if (radioSeen[gname]) continue;
+        radioSeen[gname] = 1;
+        var wrapLabel = el.closest('label');
+        var own = show(el.getAttribute('aria-label')) || (wrapLabel ? show(wrapLabel.textContent) : '') || show(el.value);
+        push({ name: gname, type: 'radio', value: own });
+      } else if (isSwitch) {
+        continue;
+      } else if (tag === 'TEXTAREA' || !skipType.test(type)) {
+        if (!el.value) continue;
+        push({ name: nameOf(el), type: 'input', value: el.value });
+      }
+    }
+    return out;
+  }
+
+  /** 读取当前标签页的表单；callback({ ok, fields, url, error }) */
+  function readCurrentPageFields(callback) {
+    try {
+      chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+        var tab = tabs && tabs[0];
+        if (!tab || !tab.id || !/^https?:/i.test(tab.url || '')) {
+          callback({ ok: false, error: '当前标签页不是可以读取的网页' });
+          return;
+        }
+        chrome.scripting.executeScript({ target: { tabId: tab.id }, func: collectPageFieldsInPage }, function (results) {
+          if (chrome.runtime && chrome.runtime.lastError) {
+            callback({ ok: false, error: chrome.runtime.lastError.message });
+            return;
+          }
+          var fields = results && results[0] ? results[0].result : [];
+          callback({ ok: true, fields: fields || [], url: tab.url });
+        });
+      });
+    } catch (e) {
+      callback({ ok: false, error: e.message || '读取页面失败' });
+    }
+  }
+
+  function pdEl(id) { return document.getElementById(id); }
+
+  function pdSetError(msg) {
+    var el = pdEl('midscene-pd-error');
+    if (el) { el.textContent = msg || ''; el.classList.remove('ok'); }
+  }
+
+  function pdNotice(msg) {
+    var el = pdEl('midscene-pd-error');
+    if (el) { el.textContent = msg || ''; el.classList.add('ok'); }
+  }
+
+  function addPageDataRow(field) {
+    field = field || { name: '', type: 'input', value: '', varName: '' };
+    var tbody = pdEl('midscene-pd-rows');
+    if (!tbody) return;
+    var tr = document.createElement('tr');
+
+    var tdName = document.createElement('td');
+    var nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.className = 'pd-name';
+    nameInput.placeholder = '如 客户名称';
+    nameInput.maxLength = 60;
+    nameInput.value = field.name || '';
+    nameInput.addEventListener('input', function () {
+      if (!nameInput.dataset.varTouched) {
+        var varInput = tr.querySelector('.pd-var');
+        if (varInput && !varInput.dataset.varTouched) varInput.value = pdKey(nameInput.value, '');
+      }
+      updatePageDataJson();
+    });
+    tdName.appendChild(nameInput);
+
+    var tdType = document.createElement('td');
+    var typeSelect = document.createElement('select');
+    typeSelect.className = 'pd-type';
+    PD_TYPES.forEach(function (t) {
+      var opt = document.createElement('option');
+      opt.value = t.type;
+      opt.textContent = t.label;
+      typeSelect.appendChild(opt);
+    });
+    typeSelect.value = PD_WORD[field.type] ? field.type : 'input';
+    typeSelect.addEventListener('change', updatePageDataJson);
+    tdType.appendChild(typeSelect);
+
+    var tdValue = document.createElement('td');
+    var valueInput = document.createElement('input');
+    valueInput.type = 'text';
+    valueInput.className = 'pd-value';
+    valueInput.placeholder = '要填写的值';
+    valueInput.maxLength = 1000;
+    valueInput.value = field.value || '';
+    valueInput.addEventListener('input', updatePageDataJson);
+    tdValue.appendChild(valueInput);
+
+    var tdVar = document.createElement('td');
+    var varInput = document.createElement('input');
+    varInput.type = 'text';
+    varInput.className = 'pd-var';
+    varInput.placeholder = '变量名';
+    varInput.maxLength = 100;
+    varInput.value = field.varName || pdKey(field.name, '');
+    varInput.addEventListener('input', function () { varInput.dataset.varTouched = '1'; updatePageDataJson(); });
+    tdVar.appendChild(varInput);
+
+    var tdDel = document.createElement('td');
+    var delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'pd-del';
+    delBtn.textContent = '删除';
+    delBtn.addEventListener('click', function () {
+      tr.parentNode.removeChild(tr);
+      updatePageDataJson();
+    });
+    tdDel.appendChild(delBtn);
+
+    tr.appendChild(tdName);
+    tr.appendChild(tdType);
+    tr.appendChild(tdValue);
+    tr.appendChild(tdVar);
+    tr.appendChild(tdDel);
+    tbody.appendChild(tr);
+    updatePageDataJson();
+  }
+
+  function pdNamespace() {
+    var el = pdEl('midscene-pd-namespace');
+    return el ? el.value.trim() : '';
+  }
+
+  function readPageDataRows() {
+    var rows = [];
+    var trs = document.querySelectorAll('#midscene-pd-rows tr');
+    trs.forEach(function (tr) {
+      var type = tr.querySelector('.pd-type');
+      rows.push({
+        name: tr.querySelector('.pd-name').value.trim(),
+        type: type ? type.value : 'input',
+        value: tr.querySelector('.pd-value').value.trim(),
+        varName: tr.querySelector('.pd-var').value.trim()
+      });
+    });
+    return rows;
+  }
+
+  /** 一条页面数据 → { 分组: { 变量名: 取值 } } */
+  function pageDataJsonOf(namespace, fields) {
+    var json = {};
+    var group = {};
+    json[namespace] = group;
+    fields.forEach(function (f) { group[f.varName] = f.value; });
+    return json;
+  }
+
+  function updatePageDataJson() {
+    var jsonEl = pdEl('midscene-pd-json');
+    var emptyEl = pdEl('midscene-pd-empty');
+    var rows = readPageDataRows();
+    if (emptyEl) emptyEl.style.display = rows.length ? 'none' : '';
+    if (!jsonEl || jsonEl.dataset.editing === '1') return;
+    var ns = pdNamespace() || 'page';
+    jsonEl.value = JSON.stringify(pageDataJsonOf(ns, rows.filter(function (r) { return r.varName; })), null, 2);
+  }
+
+  /**
+   * 把 JSON 预览框里改过的内容写回字段表；分组名以 JSON 的键为准。
+   * 返回是否应用成功（JSON 有误时在弹窗里提示并返回 false）；成功后预览框恢复跟随字段表实时更新
+   */
+  function applyPageDataJson() {
+    var jsonEl = pdEl('midscene-pd-json');
+    var parsed;
+    try { parsed = JSON.parse(jsonEl.value); } catch (e) { pdSetError('JSON 格式有误：' + e.message); return false; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { pdSetError('JSON 必须是一个对象，形如 {"customer_page": {"name": "张三"}}'); return false; }
+    var keys = Object.keys(parsed);
+    if (keys.length !== 1) { pdSetError('JSON 里只能有一个分组（最外层只有一个键）'); return false; }
+    var group = parsed[keys[0]];
+    if (!group || typeof group !== 'object' || Array.isArray(group)) { pdSetError('分组下的内容必须是对象'); return false; }
+    jsonEl.dataset.editing = '';
+    var existing = {};
+    readPageDataRows().forEach(function (r) { existing[r.varName] = r; });
+    var tbody = pdEl('midscene-pd-rows');
+    tbody.innerHTML = '';
+    Object.keys(group).forEach(function (key) {
+      var old = existing[key];
+      addPageDataRow({ name: old ? old.name : key, type: old ? old.type : 'input', value: String(group[key] == null ? '' : group[key]), varName: key });
+    });
+    var nsEl = pdEl('midscene-pd-namespace');
+    if (nsEl) nsEl.value = keys[0];
+    updatePageDataJson();
+    pdSetError('');
+    return true;
+  }
+
+  function closePageDataDialog() {
+    var overlay = pdEl('midscene-page-data-overlay');
+    if (overlay) overlay.classList.remove('active');
+  }
+
+  /** 打开填写弹窗；entryId 有值时重新编辑已保存的那条 */
+  function openPageDataDialog(entryId) {
+    if (_state !== STATE.READY) { showAuthOverlay(); return; }
+    var tbody = pdEl('midscene-pd-rows');
+    var jsonEl = pdEl('midscene-pd-json');
+    var nsEl = pdEl('midscene-pd-namespace');
+    tbody.innerHTML = '';
+    jsonEl.value = '';
+    jsonEl.dataset.editing = '';
+    pdSetError('');
+    var projectId = getCurrentProjectId();
+    var entry = entryId ? getPageDataList(projectId).find(function (e) { return e.id === entryId; }) : null;
+    _pdEditId = entry ? entry.id : null;
+    if (nsEl) nsEl.value = entry ? entry.namespace : '';
+    if (entry) {
+      entry.fields.forEach(function (f) { addPageDataRow(f); });
+    }
+    var overlay = pdEl('midscene-page-data-overlay');
+    if (overlay) overlay.classList.add('active');
+    updatePageDataJson();
+    if (!entry) {
+      // 新填写：读取当前页面的表单；分组名按当前页面地址带出
+      nsEl.value = pdNamespaceFromUrl(_currentPageUrl);
+      updatePageDataJson();
+      readCurrentPageFields(function (res) {
+        if (!res.ok) {
+          pdSetError(res.error || '读取页面表单失败，可手动添加字段');
+          return;
+        }
+        if (res.url) { nsEl.value = pdNamespaceFromUrl(res.url); }
+        var used = {};
+        res.fields.forEach(function (f) {
+          addPageDataRow({ name: f.name, type: f.type, value: f.value, varName: pdUniqueVarName(pdKey(f.name, 'field'), used) });
+        });
+        if (!res.fields.length) pdSetError('当前页面没有读取到已填写的表单字段，可手动添加');
+      });
+    }
+  }
+
+  /** 页面数据 → 批量填写步骤；取值不写死，用 ${分组.变量名} 引用执行环境里的变量 */
+  function pageDataStepText(namespace, fields) {
+    var parts = fields.map(function (f) {
+      var text = PD_WORD[f.type] + '[' + f.name + ']';
+      var needsValue = f.type === 'input' || f.type === 'select' || f.type === 'radio';
+      return needsValue ? text + '=${' + namespace + '.' + f.varName + '}' : text;
+    });
+    return '批量填写：' + parts.join('；');
+  }
+
+  function savePageDataEntry() {
+    // JSON 预览框里改过内容时先应用回字段表（JSON 有误则停在弹窗里提示），再按字段表保存
+    var jsonEl = pdEl('midscene-pd-json');
+    if (jsonEl && jsonEl.dataset.editing === '1' && !applyPageDataJson()) return;
+    var ns = pdNamespace();
+    if (!ns) { pdSetError('请填写数据分组'); return; }
+    if (/[.\[\]()"'`\\${}\s]/.test(ns)) { pdSetError('数据分组不能包含 . [ ] ( ) 引号、空格或 $ { }'); return; }
+    var fields = readPageDataRows();
+    if (!fields.length) { pdSetError('请至少保留一个字段'); return; }
+    var used = {};
+    for (var i = 0; i < fields.length; i++) {
+      var f = fields[i];
+      var row = '第 ' + (i + 1) + ' 行';
+      if (!f.name) { pdSetError(row + '：请填写字段名'); return; }
+      if (!f.varName) { f.varName = pdKey(f.name, 'field_' + (i + 1)); }
+      if (/[.\[\]()"'`\\${}\s]/.test(f.varName)) { pdSetError(row + '：变量名不能包含 . [ ] ( ) 引号、空格或 $ { }'); return; }
+      if (used[f.varName]) { pdSetError(row + '：变量名「' + f.varName + '」与其它字段重复'); return; }
+      used[f.varName] = true;
+      if ((f.type === 'input' || f.type === 'select' || f.type === 'radio') && !f.value) {
+        pdSetError(row + '：请填写「' + f.name + '」的取值');
+        return;
+      }
+    }
+    var projectId = getCurrentProjectId();
+    if (!projectId) { pdSetError('请先选择项目'); return; }
+    var list = getPageDataList(projectId);
+    var entry = _pdEditId ? list.find(function (e) { return e.id === _pdEditId; }) : null;
+    var isNew = !entry;
+    if (isNew) {
+      entry = { id: 'pd_' + Date.now() + '_' + Math.floor(Math.random() * 1000), url: _currentPageUrl };
+      list.push(entry);
+    }
+    entry.namespace = ns;
+    entry.fields = fields;
+    entry.ts = Date.now();
+    writePageDataList(projectId, list);
+    syncPageDataStep(projectId, entry);
+    renderPageDataList(exportTargetProjectId());
+    // 先在弹窗里提示保存结果，稍后自动关闭（导出弹窗未打开时也能看到）
+    pdNotice(isNew ? '已保存为填写步骤：' + ns + '（' + fields.length + ' 个字段）' : '已更新填写步骤：' + ns);
+    setTimeout(closePageDataDialog, 1200);
+  }
+
+  /** 让步骤日志里与这条页面数据对应的「批量填写」步骤保持同步 */
+  function syncPageDataStep(projectId, entry, remove) {
+    var all = readStepLogAll();
+    var list = all[projectId] || [];
+    var kept = [];
+    var updated = false;
+    list.forEach(function (e) {
+      if (e.pageDataId !== entry.id) { kept.push(e); return; }
+      if (remove) return;
+      e.text = pageDataStepText(entry.namespace, entry.fields);
+      e.status = 'success';
+      updated = true;
+      kept.push(e);
+    });
+    if (!remove && !updated) {
+      kept.push({ text: pageDataStepText(entry.namespace, entry.fields), status: 'success', ts: Date.now(), pageDataId: entry.id });
+    }
+    all[projectId] = kept;
+    writeStepLogAll(all);
+    if (document.getElementById('midscene-modal-overlay').classList.contains('active')) renderStepsFromLog();
+  }
+
+  function deletePageDataEntry(id) {
+    var projectId = exportTargetProjectId();
+    var list = getPageDataList(projectId);
+    var entry = list.find(function (e) { return e.id === id; });
+    if (!entry) return;
+    writePageDataList(projectId, list.filter(function (e) { return e.id !== id; }));
+    syncPageDataStep(projectId, entry, true);
+    renderPageDataList(projectId);
+  }
+
+  /** 导出弹窗当前选中的项目（新建项目时为空） */
+  function exportTargetProjectId() {
+    var selectEl = document.getElementById('midscene-project-select');
+    var v = selectEl ? selectEl.value : '';
+    return v && v !== '__CREATE_NEW__' ? v : getCurrentProjectId();
+  }
+
+  function renderPageDataList(projectId) {
+    var listEl = pdEl('midscene-page-data-list');
+    var section = pdEl('midscene-page-data-section');
+    if (!listEl || !section) return;
+    var list = getPageDataList(projectId);
+    listEl.innerHTML = '';
+    section.style.display = list.length ? 'block' : 'none';
+    list.forEach(function (entry) {
+      var item = document.createElement('div');
+      item.className = 'midscene-pd-item';
+      var text = document.createElement('span');
+      text.className = 'pd-item-text';
+      text.textContent = entry.namespace + '：' + entry.fields.length + ' 个字段（' + entry.fields.map(function (f) { return f.name; }).join('、') + '）';
+      text.title = text.textContent;
+      var editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.textContent = '编辑';
+      editBtn.addEventListener('click', function () { openPageDataDialog(entry.id); });
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'pd-del';
+      delBtn.textContent = '删除';
+      delBtn.addEventListener('click', function () { deletePageDataEntry(entry.id); });
+      item.appendChild(text);
+      item.appendChild(editBtn);
+      item.appendChild(delBtn);
+      listEl.appendChild(item);
+    });
+  }
+
+  var ENV_CREATE_NEW = '__CREATE_NEW_ENV__';
+
+  function loadEnvironmentDropdown(projectId) {
+    var selectEl = pdEl('midscene-environment-select');
+    if (!selectEl) return;
+    selectEl.innerHTML = '<option value="">— 不使用执行环境 —</option>';
+    if (!projectId || !_authToken) { syncEnvironmentVisibility(); return; }
+    var newOpt = document.createElement('option');
+    newOpt.value = ENV_CREATE_NEW;
+    newOpt.textContent = '新建执行环境…';
+    selectEl.appendChild(newOpt);
+    var remembered = '';
+    try {
+      var saved = JSON.parse(localStorage.getItem('midscene_export_env') || '{}');
+      remembered = saved[projectId] || '';
+    } catch (e) {}
+    MidsceneAuth.getEnvironments(_authToken, projectId).then(function (res) {
+      if (!selectEl.isConnected) return;
+      var envs = res && res.success ? res.environments || [] : [];
+      envs.forEach(function (env) {
+        var opt = document.createElement('option');
+        opt.value = env.id;
+        opt.textContent = env.name + (env.baseUrl ? '（' + env.baseUrl + '）' : '');
+        selectEl.insertBefore(opt, selectEl.lastChild);
+      });
+      selectEl.value = remembered;
+      syncEnvironmentVisibility();
+    });
+    syncEnvironmentVisibility();
+  }
+
+  // 选了执行环境：测试网址与登录方式由环境决定（环境地址 + 默认登录账户），这两块不再显示
+  function selectedEnvironmentId() {
+    var selectEl = pdEl('midscene-environment-select');
+    var value = selectEl ? selectEl.value : '';
+    return value === ENV_CREATE_NEW ? '' : value;
+  }
+
+  function syncEnvironmentVisibility() {
+    var selectEl = pdEl('midscene-environment-select');
+    var value = selectEl ? selectEl.value : '';
+    var usesEnv = !!value;
+    var testUrlGroup = pdEl('midscene-test-url-group');
+    var loginSection = pdEl('midscene-login-section');
+    var newEnvGroup = pdEl('midscene-new-environment-group');
+    if (testUrlGroup) testUrlGroup.style.display = usesEnv ? 'none' : '';
+    if (loginSection) loginSection.style.display = usesEnv ? 'none' : '';
+    if (newEnvGroup) {
+      var creating = value === ENV_CREATE_NEW;
+      var wasHidden = newEnvGroup.style.display === 'none';
+      newEnvGroup.style.display = creating ? 'block' : 'none';
+      // 每次切换都刷新默认登录账户选项：登录方式列表可能晚于弹窗打开才加载完
+      if (creating) resetNewEnvironmentForm(wasHidden);
+    }
+  }
+
+  // 新建环境：地址预填测试网址的站点地址，默认登录账户列出项目的登录方式
+  function resetNewEnvironmentForm(prefillUrl) {
+    var urlEl = pdEl('midscene-new-environment-url');
+    // 只用 http(s) 网址预填；插件页等地址不作为环境地址
+    if (prefillUrl && urlEl && !urlEl.value) {
+      try {
+        var pageUrl = new URL(pdEl('midscene-test-url').value.trim());
+        if (pageUrl.protocol === 'http:' || pageUrl.protocol === 'https:') urlEl.value = pageUrl.origin;
+      } catch (e) {}
+    }
+    var loginEl = pdEl('midscene-new-environment-login');
+    if (loginEl) {
+      var selected = loginEl.value;
+      loginEl.innerHTML = '<option value="">— 不登录 —</option>';
+      _loginMethods.forEach(function (m) {
+        var opt = document.createElement('option');
+        opt.value = m.id;
+        opt.textContent = (m.type === 'cas' ? 'CAS：' : '本地：') + (m.username || m.name);
+        loginEl.appendChild(opt);
+      });
+      loginEl.value = _loginMethods.some(function (m) { return m.id === selected; }) ? selected : '';
+    }
+  }
+
+  // 确保执行环境就绪（新建环境：先在平台创建，点「生成用例」时才同步；已选 → 原 id）
+  async function ensureEnvironmentId(projectId) {
+    var selectEl = pdEl('midscene-environment-select');
+    if (!selectEl || selectEl.value !== ENV_CREATE_NEW) {
+      return { ok: true, environmentId: selectEl ? selectEl.value : '' };
+    }
+    var name = pdEl('midscene-new-environment-name').value.trim();
+    var baseUrl = pdEl('midscene-new-environment-url').value.trim();
+    var loginMethodId = pdEl('midscene-new-environment-login').value;
+    var created = await MidsceneAuth.createEnvironment(_authToken, {
+      projectId: projectId,
+      name: name,
+      baseUrl: baseUrl,
+      defaultLoginMethodId: loginMethodId || null
+    });
+    if (!created.success) return { ok: false, error: created.error || '创建执行环境失败' };
+    // 重新加载下拉并选中新建的环境；新建的值不记入「上次选择」
+    try {
+      var saved = JSON.parse(localStorage.getItem('midscene_export_env') || '{}');
+      saved[projectId] = created.environment.id;
+      localStorage.setItem('midscene_export_env', JSON.stringify(saved));
+    } catch (e) {}
+    await loadEnvironmentDropdown(projectId);
+    var fresh = pdEl('midscene-environment-select');
+    if (fresh) fresh.value = created.environment.id;
+    syncEnvironmentVisibility();
+    return { ok: true, environmentId: created.environment.id };
+  }
+
+  function rememberEnvironment(projectId) {
+    var selectEl = pdEl('midscene-environment-select');
+    if (!selectEl || !projectId) return;
+    try {
+      var saved = JSON.parse(localStorage.getItem('midscene_export_env') || '{}');
+      saved[projectId] = selectEl.value || '';
+      localStorage.setItem('midscene_export_env', JSON.stringify(saved));
+    } catch (e) {}
+  }
+
+  /** 勾选步骤里带页面数据的那些 → midsceneJson（{ 分组: { 变量名: 取值 } }） */
+  function collectCheckedPageData(projectId) {
+    var json = {};
+    var entries = getPageDataList(projectId);
+    var checkboxes = document.querySelectorAll('#midscene-steps-container .midscene-step-checkbox');
+    var log = getStepLog(projectId);
+    checkboxes.forEach(function (cb) {
+      if (!cb.checked) return;
+      var entry = log[Number(cb.dataset.index)];
+      var data = entry && entry.pageDataId ? entries.find(function (e) { return e.id === entry.pageDataId; }) : null;
+      if (!data) return;
+      var group = json[data.namespace];
+      if (!group) { group = {}; json[data.namespace] = group; }
+      data.fields.forEach(function (f) { group[f.varName] = f.value; });
+    });
+    return json;
+  }
+
   // ─── 目录选择记忆（按项目维度） ────────────────────────────
   function getRememberedDirectoryId(projectId) {
     try { return localStorage.getItem('midscene_directory_id_' + projectId) || ''; } catch (e) { return ''; }
@@ -522,7 +1140,7 @@
 
     var createOpt = document.createElement('option');
     createOpt.value = '__CREATE_NEW__';
-    createOpt.textContent = '➕ 创建新项目…';
+    createOpt.textContent = '创建项目…';
     selectEl.appendChild(createOpt);
 
     try {
@@ -546,9 +1164,12 @@
         if (newGroup) newGroup.style.display = 'none';
         if (newInput) newInput.value = '';
       }
-      // 项目切换 → 刷新目录下拉 + 登录方式 + 按目标项目重新标注已生成步骤
-      loadDirectoryDropdown(selectEl.value === '__CREATE_NEW__' ? '' : selectEl.value);
-      loadLoginMethods(selectEl.value === '__CREATE_NEW__' ? '' : selectEl.value).then(function () {
+      // 项目切换 → 刷新目录下拉 + 登录方式 + 执行环境 + 页面数据，并按目标项目重新标注已生成步骤
+      var targetPid = selectEl.value === '__CREATE_NEW__' ? '' : selectEl.value;
+      loadDirectoryDropdown(targetPid);
+      loadEnvironmentDropdown(targetPid);
+      renderPageDataList(targetPid);
+      loadLoginMethods(targetPid).then(function () {
         onLoginTypeChange();
       });
       renderStepsFromLog();
@@ -560,6 +1181,8 @@
 
     // 弹窗打开时主动初始化目录下拉（程序赋值 select.value 不会触发 onchange）
     loadDirectoryDropdown(selectEl.value === '__CREATE_NEW__' ? '' : selectEl.value);
+    loadEnvironmentDropdown(selectEl.value === '__CREATE_NEW__' ? '' : selectEl.value);
+    renderPageDataList(selectEl.value === '__CREATE_NEW__' ? '' : selectEl.value);
     // 同步加载登录方式并初始化登录区块
     loadLoginMethods(selectEl.value === '__CREATE_NEW__' ? '' : selectEl.value).then(function () {
       initLoginTypeBlock();
@@ -588,7 +1211,7 @@
     // 底部固定"创建目录"选项
     var createOpt = document.createElement('option');
     createOpt.value = '__CREATE_NEW_DIR__';
-    createOpt.textContent = '➕ 创建目录…';
+    createOpt.textContent = '创建目录…';
     selectEl.appendChild(createOpt);
 
     // 恢复上次选择
@@ -810,7 +1433,7 @@
     });
     var newOpt = document.createElement('option');
     newOpt.value = '__NEW__';
-    newOpt.textContent = '➕ 新建登录账号…';
+    newOpt.textContent = '新建登录账号…';
     selectEl.appendChild(newOpt);
 
     // 恢复上次角色
@@ -837,10 +1460,10 @@
         hint.style.display = 'block';
         if (m.cacheStatus === 'cached') {
           hint.className = 'midscene-login-cache-hint cached';
-          hint.textContent = '✅ 已执行过，有缓存（登录阶段将直接命中缓存，速度更快）';
+          hint.textContent = '已执行过，有缓存（登录阶段将直接命中缓存，速度更快）';
         } else {
           hint.className = 'midscene-login-cache-hint uncached';
-          hint.textContent = '⚠️ 未缓存（首次执行将由 AI 生成登录缓存，之后提速）';
+          hint.textContent = '未缓存（首次执行将由 AI 生成登录缓存，之后提速）';
         }
       } else if (hint) {
         hint.style.display = 'none';
@@ -853,6 +1476,8 @@
     if (!projectId) return;
     var result = await MidsceneAuth.getLoginMethods(_authToken, projectId);
     if (result.success) _loginMethods = result.methods || [];
+    // 登录方式加载完后再刷新一次：新建执行环境的「默认登录账户」下拉依赖这份列表
+    syncEnvironmentVisibility();
   }
 
   function initLoginTypeBlock() {
@@ -946,6 +1571,15 @@
     hideBanner();
     var caseNameInput = document.getElementById('midscene-case-name');
     if (caseNameInput) caseNameInput.value = '';
+    setAdvancedOpen(false);
+  }
+
+  // 「高级」折叠（定位精度）：每次打开弹窗默认收起
+  function setAdvancedOpen(open) {
+    var toggle = document.getElementById('midscene-advanced-toggle');
+    var body = document.getElementById('midscene-advanced-body');
+    if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (body) body.style.display = open ? 'block' : 'none';
   }
 
   function hideModal() {
@@ -971,6 +1605,18 @@
     });
   }
 
+  // 对话区里响应含失败标记的用户气泡文本（按用户气泡切分响应区段）
+  function collectFailedBubbleTexts() {
+    var failed = [];
+    var bubbles = document.querySelectorAll('#root .user-message-bubble');
+    Array.prototype.forEach.call(bubbles, function (bubble) {
+      if (MidsceneStepStatus.hasFailedMarker(collectAssistantText(bubble))) {
+        failed.push(MidsceneStepStatus.normalizeStepText(bubble.textContent));
+      }
+    });
+    return failed;
+  }
+
   // 从步骤日志渲染列表（按弹窗选中项目标注已生成指纹）
   function renderStepsFromLog() {
     var currentPid = getCurrentProjectId();
@@ -978,11 +1624,57 @@
     var selectedPid = selectEl && selectEl.value && selectEl.value !== '__CREATE_NEW__'
         ? selectEl.value : currentPid;
     var log = getStepLog(currentPid);
-    console.log('[STP-DIAG] renderStepsFromLog 当前项目:', currentPid, '弹窗项目:', selectedPid, '日志条数:', log.length);
-    var steps = annotateExported(log.map(function (e) {
+    // 步骤文本或对话区响应里出现 Task failed 的步骤一定是失败的，纠正录制时可能误判的状态并写回日志
+    var corrected = MidsceneStepStatus.correctFailedSteps(log, collectFailedBubbleTexts());
+    var changed = corrected.some(function (e, i) { return e.status !== log[i].status; });
+    if (changed) {
+      var all = readStepLogAll();
+      all[currentPid] = corrected;
+      writeStepLogAll(all);
+    }
+    console.log('[STP-DIAG] renderStepsFromLog 当前项目:', currentPid, '弹窗项目:', selectedPid, '日志条数:', log.length, '纠正为失败:', changed ? corrected.filter(function (e, i) { return e.status !== log[i].status; }).length : 0);
+    var steps = annotateExported(corrected.map(function (e) {
       return { text: e.text, status: e.status, exported: null };
     }), selectedPid);
     renderStepList(steps);
+  }
+
+  // ─── 确认弹窗（替代浏览器原生 confirm，Promise 化） ────────────
+  // MV3 扩展页内禁用内联事件，按钮在 waitForElements 里用 bindOnce 绑定；
+  // 关闭按钮 / 遮罩点击 / Esc 一律按「取消」处理。
+  var _confirmResolve = null;
+
+  /**
+   * @param {object} [options] { title, message, confirmText, cancelText, danger }
+   * @returns {Promise<boolean>} true=用户确认
+   */
+  function stpConfirm(options) {
+    options = options || {};
+    var overlay = document.getElementById('midscene-confirm-overlay');
+    if (!overlay) return Promise.resolve(window.confirm(options.message || '确定执行该操作吗？'));
+    // 上一个确认框还没关闭时再弹新的：旧的按取消收敛，避免 Promise 悬挂
+    if (_confirmResolve) closeConfirm(false);
+    document.getElementById('midscene-confirm-title').textContent = options.title || '确认操作';
+    document.getElementById('midscene-confirm-message').textContent = options.message || '';
+    document.getElementById('midscene-confirm-ok').textContent = options.confirmText || '确定';
+    document.getElementById('midscene-confirm-cancel').textContent = options.cancelText || '取消';
+    overlay.classList.toggle('danger', options.danger !== false);
+    overlay.classList.add('active');
+    // 危险操作默认聚焦「取消」，回车不会误触；普通操作聚焦「确定」
+    var focusTarget = options.danger === false
+      ? document.getElementById('midscene-confirm-ok')
+      : document.getElementById('midscene-confirm-cancel');
+    if (focusTarget) focusTarget.focus();
+    return new Promise(function (resolve) { _confirmResolve = resolve; });
+  }
+
+  function closeConfirm(result) {
+    var overlay = document.getElementById('midscene-confirm-overlay');
+    if (!overlay || !overlay.classList.contains('active')) return;
+    overlay.classList.remove('active');
+    var resolve = _confirmResolve;
+    _confirmResolve = null;
+    if (resolve) resolve(!!result);
   }
 
   // ─── 清空：只删除「历史录制的步骤」（所有项目的步骤日志 + 已生成用例指纹） ──
@@ -991,15 +1683,22 @@
   //       也不调用 localStorage.clear()，避免用户清步骤后被踢回登录页。
   // 注意：入口在侧边栏顶部工具栏，与"当前项目"无关，因此按全项目维度清空；
   // 只清 DOM 不写回 localStorage 的话，重开面板历史会复活，所以必须落盘清空。
-  function handleClearHistory() {
-    if (!confirm('确定清除历史录制的步骤吗？\n（清除所有项目的步骤日志与"已生成用例"标记；登录信息、平台地址、项目选择均保留，平台已同步的用例不受影响）')) return;
+  async function handleClearHistory() {
+    var ok = await stpConfirm({
+      title: '清除历史步骤',
+      message: '将清除所有项目的步骤日志与"已生成用例"标记，且无法恢复。\n登录信息、平台地址、项目选择均保留，已同步到平台的用例不受影响。',
+      confirmText: '清除'
+    });
+    if (!ok) return;
     // 1) 步骤日志（全项目维度）
     writeStepLogAll({});
     // 2) 已生成用例指纹（全项目维度）
     try {
       localStorage.setItem(EXPORTED_KEY, '{}');
     } catch (e) {}
-    // 3) 重设执行结果监听基线：页面中已有的对话/失败文本不当作新步骤被重新记录
+    // 3) 录制时收集的页面数据（与步骤日志一起清除）
+    try { localStorage.removeItem(PAGE_DATA_KEY); } catch (e) {}
+    // 4) 重设执行结果监听基线：页面中已有的对话/失败文本不当作新步骤被重新记录
     var bubbles = document.querySelectorAll('.user-message-bubble');
     _lastSeenBubbleText = bubbles.length
         ? (bubbles[bubbles.length - 1].textContent || '').trim() : '';
@@ -1007,8 +1706,9 @@
     _lastSettleText = '';
     _stableCount = 0;
     if (_settleTimer) { clearTimeout(_settleTimer); _settleTimer = null; }
-    // 4) 同步清空导出弹窗中的步骤列表与计数
+    // 5) 同步清空导出弹窗中的步骤列表、页面数据清单与计数
     renderStepList([]);
+    renderPageDataList(exportTargetProjectId());
     console.log('[STP-DIAG] 已清除历史录制步骤（登录信息与平台地址保留）');
   }
 
@@ -1040,9 +1740,21 @@
         if (!newDirName) errors.push('请输入新目录名称');
       }
     }
+    // 选了执行环境：测试网址与登录方式由环境决定，不在这里校验
+    var envSelect = document.getElementById('midscene-environment-select');
+    var envValue = envSelect ? envSelect.value : '';
+    var usesEnv = !!envValue;
+    if (envValue === '__CREATE_NEW_ENV__') {
+      var envName = document.getElementById('midscene-new-environment-name').value.trim();
+      var envUrl = document.getElementById('midscene-new-environment-url').value.trim();
+      if (!envName) errors.push('请输入环境名称');
+      if (!envUrl) errors.push('请输入环境地址');
+    }
     // 登录方式必选
     var loginType = getSelectedLoginType();
-    if (!loginType) {
+    if (usesEnv) {
+      // 由环境的默认登录账户决定登录方式
+    } else if (!loginType) {
       errors.push('请选择登录方式');
     } else if (loginType !== 'none') {
       var roleSelect = document.getElementById('midscene-login-role-select');
@@ -1059,8 +1771,13 @@
       }
     }
     if (!caseName) errors.push('请输入用例名称');
-    if (!testUrl) errors.push('请输入测试网址');
+    if (!testUrl && !usesEnv) errors.push('请输入测试网址');
     if (checkedCount === 0) errors.push('请至少选择一个测试步骤');
+    // 带了页面数据的步骤必须选执行环境：数据要写进该环境的变量里，步骤里的占位符才有取值
+    var hasPageData = Object.keys(collectCheckedPageData(getCurrentProjectId())).length > 0;
+    if (hasPageData && (!envSelect || !envSelect.value)) {
+      errors.push('勾选的步骤里有页面数据，请选择执行环境');
+    }
 
     return { valid: errors.length === 0, errors: errors };
   }
@@ -1177,6 +1894,24 @@
   }
 
   /**
+   * 导出弹窗里的 Midscene 调优项：
+   * - 深度定位：勾选返回 true，否则 false（默认勾选）
+   * - 重规划次数：1–50 的整数才返回，留空 / 越界返回 0（调用方不下发）
+   */
+  function readDeepLocate() {
+    var el = document.getElementById('midscene-deep-locate');
+    return !!(el && el.checked);
+  }
+
+  function readReplanLimit() {
+    var el = document.getElementById('midscene-replan-limit');
+    if (!el) return 0;
+    var n = Number(String(el.value || '').trim());
+    if (!isFinite(n) || Math.floor(n) !== n || n < 1 || n > 50) return 0;
+    return n;
+  }
+
+  /**
    * 一键同步平台（一步式）：
    * 确保 projectId 与 directoryId 就绪（必要时创建），拼接 NLP 调用
    * POST /api/platform/execute/create-and-execute
@@ -1196,6 +1931,8 @@
     }
 
     var stepActions = collectCheckedStepTexts();
+    // 勾选步骤里带的页面数据（步骤日志与页面数据都按当前项目保存，导出到别的项目时一并带上）
+    var midsceneJsonByStep = collectCheckedPageData(getCurrentProjectId());
 
     // 登录已抽象为登录角色（loginMethodId）传递，网址走独立字段 targetUrl——
     // 不拼进 NLP 文本（与平台逻辑一致：NLP 只承载业务步骤）
@@ -1242,12 +1979,26 @@
       }
       var directoryId = dirResult.directoryId;
 
-      // 确保登录方式就绪（新建角色场景：先创建）
-      var loginResult = await ensureLoginMethodId(projectId);
-      if (!loginResult.ok) {
-        throw new Error(loginResult.error);
+      // 确保执行环境就绪（新建环境：先在平台创建）
+      var envResult = await ensureEnvironmentId(projectId);
+      if (!envResult.ok) {
+        throw new Error(envResult.error);
       }
-      var loginMethodId = loginResult.loginMethodId;
+      var environmentId = envResult.environmentId;
+
+      // 确保登录方式就绪（新建角色场景：先创建）。
+      // 选了执行环境时不指定登录方式，由平台取环境的默认登录账户
+      var loginMethodId = '';
+      if (!environmentId) {
+        var loginResult = await ensureLoginMethodId(projectId);
+        if (!loginResult.ok) {
+          throw new Error(loginResult.error);
+        }
+        loginMethodId = loginResult.loginMethodId;
+      }
+
+      // 页面数据：勾选步骤里带的页面数据 → midsceneJson，由平台写入所选执行环境
+      var midsceneJson = Object.keys(midsceneJsonByStep).length ? midsceneJsonByStep : undefined;
 
       var resp = await fetch(platformUrl + '/api/platform/execute/create-and-execute', {
         method: 'POST',
@@ -1261,7 +2012,13 @@
           loginMethodId: loginMethodId || undefined,
           name: caseName,
           nlp: nlpText,
-          targetUrl: testUrl || undefined
+          // 选了执行环境时不传测试网址，由平台按环境地址处理
+          targetUrl: (environmentId ? '' : testUrl) || undefined,
+          environmentId: environmentId || undefined,
+          midsceneJson: midsceneJson,
+          // Midscene 调优：不勾选 / 留空时不下发，平台与执行机按默认处理
+          deepLocate: readDeepLocate() || undefined,
+          replanningCycleLimit: readReplanLimit() || undefined
         })
       });
 
@@ -1278,24 +2035,29 @@
 
       var result = await resp.json();
       saveFormValues();
+      rememberEnvironment(projectId);
 
       // 记录已生成步骤指纹（无论执行是否成功，用例均已创建）
       recordExportedSteps(projectId, stepActions, caseName, result.caseId || '');
       markStepsAsExportedInModal(caseName, stepActions);
+
+      var conflicts = Array.isArray(result.pageDataConflicts) ? result.pageDataConflicts : [];
+      var conflictTip = conflicts.length ? '；环境里已有取值的字段保留了原值：' + conflicts.join('、') : '';
 
       if (result.success === false) {
         return {
           success: true,
           warning: true,
           caseName: caseName,
-          message: '用例「' + caseName + '」已创建，执行服务离线无法执行'
+          message: '用例「' + caseName + '」已创建，执行服务离线无法执行' + conflictTip
         };
       }
 
       return {
         success: true,
         caseName: caseName,
-        message: '用例「' + caseName + '」已创建并开始执行'
+        warning: conflicts.length > 0,
+        message: '用例「' + caseName + '」已创建并开始执行' + conflictTip
       };
 
     } catch (e) {
@@ -1351,72 +2113,6 @@
     });
   }
 
-  // ─── 随机数生成 ────────────────────────────────────────────
-  function openRandomDialog() {
-    var overlay = document.getElementById('midscene-random-overlay');
-    if (overlay) overlay.classList.add('active');
-    var digitsEl = document.getElementById('midscene-random-digits');
-    if (digitsEl) digitsEl.focus();
-    generateRandomPreview();
-  }
-
-  function closeRandomDialog() {
-    var overlay = document.getElementById('midscene-random-overlay');
-    if (overlay) overlay.classList.remove('active');
-  }
-
-  function generateRandomPreview() {
-    var digitsEl = document.getElementById('midscene-random-digits');
-    var resultEl = document.getElementById('midscene-random-result');
-    if (!digitsEl || !resultEl) return '';
-    var digits = parseInt(digitsEl.value, 10);
-    if (!digits || digits < 1) digits = 11;
-    if (digits > 32) digits = 32;
-    var num = '';
-    for (var i = 0; i < digits; i++) {
-      num += i === 0 ? String(1 + Math.floor(Math.random() * 9)) : String(Math.floor(Math.random() * 10));
-    }
-    resultEl.textContent = num;
-    return num;
-  }
-
-  // 将文本插入聊天输入框（兼容 React 受控组件）
-  function insertIntoChatInput(text) {
-    var el = document.querySelector('#root textarea') || document.querySelector('textarea');
-    if (el && el.tagName === 'TEXTAREA') {
-      var cur = el.value;
-      var pos = (typeof el.selectionStart === 'number') ? el.selectionStart : cur.length;
-      var newText = cur.slice(0, pos) + text + cur.slice(pos);
-      var setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
-      setter.call(el, newText);
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.focus();
-      return true;
-    }
-    el = document.querySelector('#root [contenteditable="true"]') || document.querySelector('[contenteditable="true"]');
-    if (el && el.isContentEditable) {
-      el.focus();
-      document.execCommand('insertText', false, text);
-      return true;
-    }
-    return false;
-  }
-
-  function handleRandomGenerate() {
-    var num = generateRandomPreview();
-    if (!num) return;
-    var inserted = insertIntoChatInput(num);
-    if (inserted) {
-      closeRandomDialog();
-    } else {
-      try {
-        navigator.clipboard.writeText(num).catch(function () {});
-      } catch (e) {}
-      var resultEl = document.getElementById('midscene-random-result');
-      if (resultEl) resultEl.textContent = num + '（未找到输入框，已复制到剪贴板，请手动粘贴）';
-    }
-  }
-
   // ─── Project cache helpers ─────────────────────────────────
   function saveProjectToCache(projectId, projectName) {
     try {
@@ -1442,8 +2138,12 @@
     updateExportBtnState();
   }
 
-  function handleLogout() {
-    if (!confirm('确定要退出登录吗？')) return;
+  async function handleLogout() {
+    var ok = await stpConfirm({
+      title: '退出登录',
+      message: '确定要退出当前账号吗？退出后需要重新登录才能继续导出用例。'
+    });
+    if (!ok) return;
     clearAuthData();
     hideProjectDialog();
     showAuthOverlay();
@@ -1649,6 +2349,7 @@
     if (userEl && _currentUser) {
       userEl.textContent = '当前用户：' + (_currentUser.displayName || _currentUser.username);
     }
+    setProjectDialogError('');
 
     var newInput = document.getElementById('midscene-proj-dialog-new-input');
     if (newInput) newInput.value = '';
@@ -1661,6 +2362,14 @@
   function hideProjectDialog() {
     var overlay = document.getElementById('midscene-project-dialog-overlay');
     if (overlay) overlay.classList.remove('active');
+  }
+
+  /** 项目弹窗内就地报错（创建项目失败等）；text 为空则清除 */
+  function setProjectDialogError(text) {
+    var errorEl = document.getElementById('midscene-proj-dialog-error');
+    if (!errorEl) return;
+    errorEl.textContent = text || '';
+    errorEl.classList.toggle('show', !!text);
   }
 
   async function loadProjectDialogProjects() {
@@ -1696,10 +2405,11 @@
 
     var createOpt = document.createElement('option');
     createOpt.value = '__CREATE_NEW__';
-    createOpt.textContent = '➕ 创建新项目…';
+    createOpt.textContent = '创建项目…';
     selectEl.appendChild(createOpt);
 
     selectEl.onchange = function () {
+      setProjectDialogError('');
       var wrap = document.getElementById('midscene-proj-dialog-new-wrap');
       var newInput = document.getElementById('midscene-proj-dialog-new-input');
       if (selectEl.value === '__CREATE_NEW__') {
@@ -1741,7 +2451,8 @@
 
       var result = await MidsceneAuth.createProject(_authToken, newName);
       if (!result.success) {
-        alert(result.error || '创建项目失败');
+        // 原生 alert 会阻塞整个面板且样式与平台不一致：改为弹窗内就地报错
+        setProjectDialogError(result.error || '创建项目失败');
         return;
       }
       projectId = result.project.id;
@@ -1767,6 +2478,13 @@
 
   function updateExportBtnState() {
     var btn = document.getElementById('midscene-export-btn');
+    var pdBtn = document.getElementById('midscene-page-data-btn');
+    if (pdBtn) {
+      pdBtn.disabled = _state !== STATE.READY;
+      pdBtn.title = _state === STATE.READY
+        ? '读取当前页面已填写的表单数据，保存为一条「批量填写」步骤；执行时一次填完这些字段'
+        : '请先登录并选择项目';
+    }
     if (!btn) return;
     if (_state === STATE.READY) {
       btn.disabled = false;
@@ -1948,30 +2666,66 @@
         window.__stpKeydownBound = true;
         document.addEventListener('keydown', function (e) {
           if (e.key === 'Escape') {
+            // 确认弹窗层级最高：它开着时 Esc 只关它，不连带关掉下面的弹窗
+            if (document.getElementById('midscene-confirm-overlay').classList.contains('active')) {
+              closeConfirm(false);
+              return;
+            }
             var modalActive = document.getElementById('midscene-modal-overlay').classList.contains('active');
             if (modalActive) hideModal();
-            var randomActive = document.getElementById('midscene-random-overlay').classList.contains('active');
-            if (randomActive) closeRandomDialog();
+            var pdActive = document.getElementById('midscene-page-data-overlay').classList.contains('active');
+            if (pdActive) closePageDataDialog();
             var urlActive = document.getElementById('midscene-urlconfig-overlay').classList.contains('active');
             if (urlActive) closeUrlConfigDialog();
           }
         });
       }
 
+      // 确认弹窗事件（确定 / 取消 / 关闭 / 点遮罩）
+      bindOnce(document.getElementById('midscene-confirm-ok'), 'stpConfirmOk', 'click', function () { closeConfirm(true); });
+      bindOnce(document.getElementById('midscene-confirm-cancel'), 'stpConfirmCancel', 'click', function () { closeConfirm(false); });
+      bindOnce(document.getElementById('midscene-confirm-close'), 'stpConfirmClose', 'click', function () { closeConfirm(false); });
+      bindOnce(document.getElementById('midscene-confirm-overlay'), 'stpConfirmOverlay', 'click', function (e) {
+        if (e.target === this) closeConfirm(false);
+      });
+
+      // 弹窗右上角关闭 = 取消（登录遮罩是阻断式的，没有关闭按钮）
+      bindOnce(document.getElementById('midscene-urlconfig-close'), 'stpUrlClose', 'click', closeUrlConfigDialog);
+      bindOnce(document.getElementById('midscene-proj-dialog-close'), 'stpProjClose', 'click', function () {
+        hideProjectDialog();
+        showAuthOverlay();
+      });
+
       // Logout button
       bindOnce(document.getElementById('midscene-logout-btn'), 'stpLogout', 'click', handleLogout);
 
-      // Random number button + dialog
-      bindOnce(document.getElementById('midscene-random-btn'), 'stpRandom', 'click', openRandomDialog);
-      bindOnce(document.getElementById('midscene-random-generate'), 'stpRandomGen', 'click', handleRandomGenerate);
-      bindOnce(document.getElementById('midscene-random-cancel'), 'stpRandomCancel', 'click', closeRandomDialog);
-      var randomDigitsEl = document.getElementById('midscene-random-digits');
-      bindOnce(randomDigitsEl, 'stpRandomInput', 'input', generateRandomPreview);
-      bindOnce(randomDigitsEl, 'stpRandomKey', 'keydown', function (e) {
-        if (e.key === 'Enter') handleRandomGenerate();
+      // 批量填写数据：工具栏入口 + 弹窗内各按钮（JSON 在保存时自动应用，不再单独提供「应用 JSON」）
+      bindOnce(document.getElementById('midscene-environment-select'), 'stpEnvSelect', 'change', function () { syncEnvironmentVisibility(); });
+      bindOnce(document.getElementById('midscene-advanced-toggle'), 'stpAdvancedToggle', 'click', function () {
+        setAdvancedOpen(this.getAttribute('aria-expanded') !== 'true');
       });
-      bindOnce(document.getElementById('midscene-random-overlay'), 'stpRandomOverlay', 'click', function (e) {
-        if (e.target === this) closeRandomDialog();
+      bindOnce(document.getElementById('midscene-page-data-btn'), 'stpPdOpen', 'click', function () { openPageDataDialog(); });
+      bindOnce(document.getElementById('midscene-pd-close'), 'stpPdClose', 'click', closePageDataDialog);
+      bindOnce(document.getElementById('midscene-pd-cancel'), 'stpPdCancel', 'click', closePageDataDialog);
+      bindOnce(document.getElementById('midscene-pd-save'), 'stpPdSave', 'click', savePageDataEntry);
+      bindOnce(document.getElementById('midscene-pd-read'), 'stpPdRead', 'click', function () {
+        readCurrentPageFields(function (res) {
+          if (!res.ok) { pdSetError(res.error || '读取页面表单失败'); return; }
+          var nsEl = pdEl('midscene-pd-namespace');
+          if (res.url && nsEl && !_pdEditId) nsEl.value = pdNamespaceFromUrl(res.url);
+          var used = {};
+          readPageDataRows().forEach(function (r) { used[r.varName] = true; });
+          res.fields.forEach(function (f) {
+            addPageDataRow({ name: f.name, type: f.type, value: f.value, varName: pdUniqueVarName(pdKey(f.name, 'field'), used) });
+          });
+          pdSetError(res.fields.length ? '' : '当前页面没有读取到已填写的表单字段，可手动添加');
+        });
+      });
+      bindOnce(document.getElementById('midscene-pd-add'), 'stpPdAdd', 'click', function () { addPageDataRow(); });
+      bindOnce(document.getElementById('midscene-pd-json'), 'stpPdJson', 'input', function () { this.dataset.editing = '1'; });
+      bindOnce(document.getElementById('midscene-pd-namespace'), 'stpPdNs', 'input', updatePageDataJson);
+      bindOnce(document.getElementById('midscene-page-data-overlay'), 'stpPdOverlay', 'click', function (e) {
+        if (e.target === this) closePageDataDialog();
       });
 
       // 平台地址配置弹窗事件

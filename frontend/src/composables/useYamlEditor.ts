@@ -33,6 +33,14 @@ export const FLOW_CATEGORIES: Record<string, { title: string; desc: string; type
   scroll:   { title: '滚动',     desc: '拖动或滚动页面',         types: ['aiScroll'] },
 }
 
+/** 表单态的 YAML 脚本结构（web/agent 头信息 + tasks） */
+export interface YamlConfig {
+  type: string
+  url: string
+  timeout?: number
+  tasks: TaskItem[]
+}
+
 // YAML编辑器核心逻辑
 export const useYamlEditor = () => {
   const yamlContent = ref('')

@@ -25,6 +25,16 @@ class NlpStandardizationPlaceholderTest {
     }
 
     @Test
+    @DisplayName("本地降级：非标准的上传写法也改成「上传文件 <路径> 到<控件>」")
+    void localNormalizesUpload() {
+        String out = service.markDynamicLocally("选择文件 C:\\test\\demo.pdf 并点击上传按钮，点击提交");
+        assertThat(out.split("\n")).containsExactly("上传文件 C:\\test\\demo.pdf 到上传按钮", "点击提交");
+        // 路径里的占位符原样保留
+        assertThat(service.markDynamicLocally("把 ${uploadFile} 上传到附件区"))
+                .isEqualTo("上传文件 ${uploadFile} 到附件区");
+    }
+
+    @Test
     @DisplayName("本地降级：含动态标签的行整行保留，占位符不受影响")
     void dynamicTagWithPlaceholder() {
         // 既有行为：带【动态】标签的行不再按逗号拆分，整行原样保留

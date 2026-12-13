@@ -54,7 +54,9 @@ spring:
       min-evictable-idle-time-millis: 300000
       validation-query: SELECT 1
       test-while-idle: true
-      test-on-borrow: false
+      # 每次取连接前校验：本机 MySQL 跑在 Docker 里，空闲连接会被端口转发悄悄断开，
+      # 只靠空闲检测会漏掉，表现为服务运行一段时间后突然无法登录 / 查询报错
+      test-on-borrow: true
       test-on-return: false
 
 mybatis-plus:

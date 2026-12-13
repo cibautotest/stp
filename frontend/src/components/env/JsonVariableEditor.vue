@@ -16,7 +16,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { EditorView, basicSetup } from 'codemirror'
 import { EditorState } from '@codemirror/state'
 import { json, jsonParseLinter } from '@codemirror/lang-json'
@@ -46,7 +46,8 @@ const emit = defineEmits<{
 
 const containerRef = ref<HTMLElement>()
 const error = ref<string | null>(null)
-const parsed = ref<JsonValue | null>(null)
+// 递归类型 JsonValue 经 ref 深度解包会触发 TS2589，这里只在整体替换时更新，使用 shallowRef
+const parsed = shallowRef<JsonValue | null>(null)
 let view: EditorView | null = null
 
 const summary = computed(() => {
@@ -140,10 +141,10 @@ onBeforeUnmount(() => {
 
 <style scoped lang="scss">
 .json-var-editor {
-  border: 1px solid #dcdfe6;
+  border: 1px solid var(--color-border-base);
   border-radius: 6px;
   overflow: hidden;
-  background: #fff;
+  background: var(--color-bg-card);
 }
 .jve-toolbar {
   display: flex;
@@ -151,16 +152,16 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
   padding: 6px 10px;
-  border-bottom: 1px solid #ebeef5;
-  background: #fafbfc;
+  border-bottom: 1px solid var(--color-border-lighter);
+  background: var(--color-bg-card);
 }
 .jve-status {
   font-size: 12px;
-  color: #909399;
+  color: var(--color-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  &.is-error { color: #f56c6c; }
+  &.is-error { color: var(--color-danger); }
 }
 .jve-actions { display: flex; gap: 4px; flex: 0 0 auto; }
 .jve-container {

@@ -33,6 +33,11 @@ export default defineConfig({
       '/reports': {
         target: 'http://localhost:8080',
         changeOrigin: true
+      },
+      // 执行引擎的 SSE 实时进度（运行日志面板使用）；网关把 /sse/** 直连执行机
+      '/sse': {
+        target: 'http://localhost:8080',
+        changeOrigin: true
       }
     }
   },
