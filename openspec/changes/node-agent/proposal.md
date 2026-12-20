@@ -6,7 +6,7 @@
 
 ## 变更内容 (What Changes)
 
-- 新增组件 `node-agent/`（Node + TypeScript，与执行引擎同一技术栈）：
+- 新增组件 `node-agent/`（Java 11 + Maven，与平台后端同一语言和构建工具）：
   - **常驻模式**（默认）：心跳、长轮询领作业、拉镜像、起停容器、上报作业事件；
   - **一次性模式** `run-job`：按给定作业文件和镜像跑一个引擎容器后退出，用于联调与排障。
 - agent 通过 Docker CLI 操作容器（挂载 `/var/run/docker.sock`），作业容器统一带标签 `stp.job.id`，agent 重启后按标签重新认领。
@@ -32,7 +32,7 @@
 
 ## 影响
 
-- **新增目录**：`node-agent/`（源码、`Dockerfile`、`package.json`、Vitest 测试）。
+- **新增目录**：`node-agent/`（源码、`Dockerfile`、`pom.xml`、JUnit 5 测试）。
 - **后端**：`ExecutionNode` 实体、Mapper、`ExecutionNodeService`、`ExecutionNodeController`（管理接口）、`InternalNodeController`（内部接口）、`SecurityConfig` 白名单、迁移 SQL。
 - **接口**：新增 3 个节点内部端点（免登录，节点凭证校验）与一组 sysadmin 管理端点。
-- **运行环境**：节点需 Linux 加 Docker；agent 容器需挂载 Docker 套接字与作业根目录。
+- **运行环境**：节点需 Docker；当前在 Windows（Docker Desktop）上验证，之后迁入内网红帽 7 x86_64（Docker CE、内网制品库、HTTP 访问平台）。agent 容器需挂载 Docker 套接字与作业根目录；宿主机路径与容器内路径不一致时（Windows）通过环境变量指定宿主机路径。

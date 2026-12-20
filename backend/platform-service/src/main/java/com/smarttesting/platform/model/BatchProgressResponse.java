@@ -33,6 +33,9 @@ public class BatchProgressResponse {
     @Schema(description = "运行中数")
     private Integer running;
 
+    @Schema(description = "等待数（平台节点链路排队中：等待执行节点或等待同作业内的前序用例）")
+    private Integer waiting;
+
     @Schema(description = "批次状态: RUNNING/COMPLETED")
     private String status;
 
@@ -55,7 +58,7 @@ public class BatchProgressResponse {
         @Schema(description = "executionId")
         private String executionId;
 
-        @Schema(description = "执行状态: RUNNING/SUCCESS/FAILED")
+        @Schema(description = "执行状态: PENDING(排队中)/RUNNING/SUCCESS/FAILED")
         private String status;
     }
 }

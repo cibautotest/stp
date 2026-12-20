@@ -11,6 +11,11 @@ import { getConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { ApiExchangeProducer } from '../observability/kafka.js';
 import { renderTaskInput, cacheIdFor } from './placeholder.js';
+import { uploadCacheFile } from './cache-upload.js';
+import { applyExecutionModel } from './execution-model.js';
+import { buildStepPlan } from './step-plan.js';
+import { StepReporter } from './step-reporter.js';
+import { StepTracker, type StepContext } from './step-tracker.js';
 
 export class Worker {
   private runner = new YamlRunner();
@@ -41,15 +46,19 @@ export class Worker {
       trafficTaggingEnabled,
       kafkaConfig,
       loginMethod,
+      executionModel,
       targetUrl,
       params,
       cacheKey,
       deepLocate,
       replanningCycleLimit,
+      reportId,
     } = task;
 
     const isHeadless = headless ?? getConfig().BROWSER_HEADLESS;
     logger.info({ executionId, name }, 'Worker started');
+    // 平台下发了执行模型时先写入模型环境变量，之后创建的 Agent 才会使用它
+    applyExecutionModel(executionModel);
 
     const record = this.store.get(executionId);
     if (!record) {
@@ -57,9 +66,15 @@ export class Worker {
       return;
     }
 
+    // 取消控制器：真正接入取消链路（register 后 /execute/:id/cancel 才能中断运行中的任务）
+    if (typeof this.cancelManager.register === 'function') {
+      this.cancelManager.register(executionId, new AbortController());
+    }
     record.status = 'running';
     record.startedAt = new Date().toISOString();
+    record.reportFileName = reportFileName;
     this.store.save(record);
+    await this.notifyPlatformStarted(task);
 
     const startTime = Date.now();
     let executionProducer: ApiExchangeProducer | undefined;
@@ -72,15 +87,28 @@ export class Worker {
       logger.warn({ executionId, caseId, unresolved: rendered.unresolved }, '未解析占位符（按原文执行）');
     }
 
+    const effectiveMode = executionMode ?? 'NLP';
+    // 步骤执行记录：开始执行时一次性上报步骤计划，之后每步结束上报状态 + 截图（best-effort，不阻塞失败处理）
+    const stepPlan = buildStepPlan({
+      mode: effectiveMode,
+      nlp: rendered.nlp,
+      yamlScript: rendered.yamlScript,
+      script: rendered.script,
+      loginMethod: rendered.loginMethod,
+    });
+    const stepReporter = new StepReporter(executionId, task.reportId);
+    const stepTracker = new StepTracker(stepReporter);
+    const stepContext: StepContext = { tracker: stepTracker, plan: stepPlan };
+    await stepReporter.reportPlan(stepPlan.steps);
+
     try {
       executionProducer = await ApiExchangeProducer.create(this.kafkaConfigForExecution(kafkaConfig, executionId));
-      const effectiveMode = executionMode ?? 'NLP';
       const result = await this.withTimeout(
         effectiveMode === 'CODE'
-          ? this.codeRunner.run(executionId, caseId, name, rendered.script, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, screenshotMode, cacheKey)
+          ? this.codeRunner.run(executionId, caseId, name, rendered.script, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, screenshotMode, cacheKey, stepContext)
           : effectiveMode === 'YAML'
-            ? this.runner.run(executionId, caseId, rendered.yamlScript, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit })
-            : this.runner.runNlp(executionId, caseId, rendered.nlp, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit }),
+            ? this.runner.run(executionId, caseId, rendered.yamlScript, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit }, stepContext)
+            : this.runner.runNlp(executionId, caseId, rendered.nlp, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit }, stepContext),
         timeout,
       );
       await executionProducer?.stop();
@@ -100,6 +128,7 @@ export class Worker {
       }
 
       result.reportUrl = reportUrl;
+      await stepReporter.reportSnapshot();
       await this.notifyPlatform(task, result.status === 'completed' ? 'SUCCESS' : 'FAILED', reportUrl, duration, result);
 
       const updated = this.store.get(executionId)!;
@@ -132,6 +161,7 @@ export class Worker {
       const reportUrl = await this.uploadReportIfPresent(executionId, reportFileName);
       await this.uploadCacheIfPresent(caseId, cacheKey);
       const cancelled = this.cancelManager.isCancelled(executionId);
+      await stepReporter.reportSnapshot();
       await this.notifyPlatform(task, cancelled ? 'CANCELLED' : 'FAILED', reportUrl, duration, null, message);
 
       const updated = this.store.get(executionId)!;
@@ -156,6 +186,9 @@ export class Worker {
           reportUrl: reportUrl ?? undefined,
         });
       }
+    } finally {
+      // 取消控制器生命周期由 Worker 管理（确保 catch 中 isCancelled 判定有效）
+      this.cancelManager.remove(executionId);
     }
   }
 
@@ -164,27 +197,8 @@ export class Worker {
    * 带 cacheKey 时由平台写入 (caseId, cacheKey) 分片；不带时覆盖用例单一缓存（现状）。失败只告警。
    */
   private async uploadCacheIfPresent(caseId: string, cacheKey?: string): Promise<void> {
-    const cacheId = cacheIdFor(caseId, cacheKey);
-    const file = `${process.cwd()}/midscene_run/cache/${cacheId}.cache.yaml`;
-    try {
-      const fs = await import('node:fs/promises');
-      const content = await fs.readFile(file);
-      const config = getConfig();
-      const url = Worker.cacheUploadUrl(
-        config.PLATFORM_REPORT_UPLOAD_URL.replace(/\/internal\/reports$/, '/internal/caches'), caseId, cacheKey,
-      );
-      const response = await fetch(url, {
-        method: 'PUT',
-        headers: {
-          'content-type': 'text/plain; charset=utf-8',
-          'x-report-upload-token': config.REPORT_UPLOAD_TOKEN,
-        },
-        body: content,
-      });
-      if (!response.ok) throw new Error(`cache upload HTTP ${response.status}`);
-    } catch (err) {
-      logger.warn({ caseId, err }, 'cache upload failed');
-    }
+    const file = `${process.cwd()}/midscene_run/cache/${cacheIdFor(caseId, cacheKey)}.cache.yaml`;
+    await uploadCacheFile('caches', caseId, file, cacheKey);
   }
 
   /**
@@ -262,6 +276,29 @@ export class Worker {
     }
   }
 
+  private async notifyPlatformStarted(task: QueueTask): Promise<void> {
+    const config = getConfig();
+    const callbackUrl = (config.PLATFORM_STARTED_CALLBACK_URL
+      || config.PLATFORM_CALLBACK_URL.replace(/\/execution-result$/, '/execution-started')).trim();
+    if (!callbackUrl) return;
+    try {
+      const response = await fetch(callbackUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          caseId: task.caseId,
+          executionId: task.executionId,
+          reportId: task.reportId,
+        }),
+      });
+      if (!response.ok) {
+        logger.warn({ executionId: task.executionId, status: response.status }, 'Execution started callback HTTP error');
+      }
+    } catch (err) {
+      logger.warn({ executionId: task.executionId, err }, 'Execution started callback to platform failed');
+    }
+  }
+
   private async notifyPlatform(
     task: QueueTask,
     status: 'SUCCESS' | 'FAILED' | 'CANCELLED',
@@ -280,6 +317,7 @@ export class Worker {
         body: JSON.stringify({
           caseId: task.caseId,
           executionId: task.executionId,
+          reportId: task.reportId,
           status,
           error,
           reportUrl,

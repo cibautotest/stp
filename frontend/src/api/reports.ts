@@ -1,5 +1,5 @@
 import request from './axios'
-import type { PageResult, Report } from '@/types'
+import type { PageResult, PlanReport, Report } from '@/types'
 
 export interface ApiExchange {
   id?: number; reportId?: number; requestId: string; executionId: string; traceId: string; method: string; url: string;
@@ -85,15 +85,62 @@ export interface RootCauseAnalysis {
   errorExchanges: ApiExchange[]
 }
 
-/**
- * 分页查询报告列表
- */
-export const getReports = (params: {
+// ── 执行记录（步骤级进度与截图） ──
+
+export interface ReportStepView {
+  index: number
+  label: string
+  phase: 'login' | 'business'
+  status: 'pending' | 'running' | 'success' | 'error'
+  durationMs?: number | null
+  errorMessage?: string | null
+  screenshotUrl?: string | null
+  screenshotUpdatedAt?: number | null
+}
+
+export interface ReportStepsResponse {
+  reportId: number
+  reportName?: string | null
+  status: string
+  finished: boolean
+  steps: ReportStepView[]
+}
+
+/** 按报告 ID 获取报告详情（用于从执行记录跳转报告详情） */
+export const getReportDetail = (id: number | string) => {
+  return request.get<Report>(`/platform/reports/${encodeURIComponent(String(id))}/detail`)
+}
+
+/** 报告步骤列表（含报告状态；前端执行记录面板轮询此接口） */
+export const getReportSteps = (reportId: number | string) => {
+  return request.get<ReportStepsResponse>(`/platform/reports/${encodeURIComponent(String(reportId))}/steps`)
+}
+
+/** 停止报告对应的执行任务（节点作业取消 / 本地执行机转发取消） */
+export const cancelReport = (reportId: number | string) => {
+  return request.post<{ success: boolean }>(`/platform/reports/${encodeURIComponent(String(reportId))}/cancel`)
+}
+
+export interface ReportQueryParams {
   page?: number
   size?: number
   projectId?: string
   directoryId?: string
-}) => {
+  environmentId?: string
+  executorId?: number
+  triggerType?: string
+  status?: string
+}
+
+export interface ReportFilterOptions {
+  users: { id: number; name: string }[]
+  environments: { id: string; name: string }[]
+}
+
+/**
+ * 分页查询用例报告列表
+ */
+export const getReports = (params: ReportQueryParams) => {
   return request.get<PageResult<Report>>('/platform/reports', { params })
 }
 
@@ -109,6 +156,42 @@ export const getReport = (id: number) => {
  */
 export const deleteReport = (id: number) => {
   return request.delete<{ success: boolean }>(`/platform/reports/${id}`)
+}
+
+/** 报告改名 */
+export const renameReport = (id: number, name: string) => {
+  return request.patch<Report>(`/platform/reports/${id}/name`, { name })
+}
+
+/** 用例报告筛选项（执行人 / 环境） */
+export const getReportFilterOptions = (projectId?: string) => {
+  return request.get<ReportFilterOptions>('/platform/reports/filter-options', { params: { projectId } })
+}
+
+// ── 测试计划报告 ──
+
+export const getPlanReports = (params: ReportQueryParams) => {
+  return request.get<PageResult<PlanReport>>('/platform/plan-reports', { params })
+}
+
+export const getPlanReport = (id: number) => {
+  return request.get<PlanReport>(`/platform/plan-reports/${id}`)
+}
+
+export const getPlanReportCases = (id: number, params: { page?: number; size?: number } = {}) => {
+  return request.get<PageResult<Report>>(`/platform/plan-reports/${id}/cases`, { params })
+}
+
+export const renamePlanReport = (id: number, name: string) => {
+  return request.patch<PlanReport>(`/platform/plan-reports/${id}/name`, { name })
+}
+
+export const deletePlanReport = (id: number) => {
+  return request.delete<{ success: boolean }>(`/platform/plan-reports/${id}`)
+}
+
+export const cancelPlanReport = (id: number) => {
+  return request.post<PlanReport>(`/platform/plan-reports/${id}/cancel`)
 }
 
 export const getApiExchanges = (reportId: number) => request.get<ApiExchange[]>(`/platform/reports/id/${encodeURIComponent(reportId)}/api-exchanges`)

@@ -58,7 +58,7 @@ public class ScheduledTaskTriggerService {
     private ProjectMapper projectMapper;
 
     @Resource
-    private ExecuteServiceUrlResolver executeServiceUrlResolver;
+    private ExecutionDispatcher executionDispatcher;
 
     @Resource
     private CaseExecutionService caseExecutionService;
@@ -68,6 +68,12 @@ public class ScheduledTaskTriggerService {
 
     @Resource
     private ScheduledTaskQuartzSyncService scheduledTaskQuartzSyncService;
+
+    @Resource
+    private PlanExecutionService planExecutionService;
+
+    @Resource
+    private ExecutionReportService executionReportService;
 
     /**
      * 触发一次定时任务。
@@ -106,11 +112,24 @@ public class ScheduledTaskTriggerService {
             return failBeforeSubmit(task, triggerSource, resolution.status, resolution.note());
         }
 
-        // 4. 解析执行机（创建者优先，失败回退项目级）
+        // 4. 校验执行环境（本地执行机：解析地址；平台节点：已发布镜像与模型）
         try {
-            resolveExecuteServiceUrl(task);
+            String planDispatchMode = null;
+            if ("PLAN".equals(resolution.targetType) && resolution.plan != null) {
+                com.smarttesting.platform.model.CaseExecutionConfig planConfig =
+                        com.smarttesting.platform.model.CaseExecutionConfig.parse(resolution.plan.getExecutionConfig());
+                if (planConfig != null) {
+                    planDispatchMode = com.smarttesting.platform.model.CaseExecutionConfig
+                            .effective(resolution.plan.getExecutionConfig(), false).getDispatchMode();
+                }
+            }
+            if (planDispatchMode != null) {
+                executionDispatcher.assertExecutable(task.getOwnerUserId(), task.getProjectId(), planDispatchMode);
+            } else {
+                executionDispatcher.assertExecutable(task.getOwnerUserId(), task.getProjectId());
+            }
         } catch (RuntimeException e) {
-            return failBeforeSubmit(task, triggerSource, "FAILED", "未配置执行机：" + e.getMessage());
+            return failBeforeSubmit(task, triggerSource, "FAILED", "执行环境未就绪：" + e.getMessage());
         }
 
         // 5. 建运行实例并提交批次
@@ -127,23 +146,73 @@ public class ScheduledTaskTriggerService {
         run.setErrorMessage(resolution.note());
         scheduledTaskRunMapper.insert(run);
 
+        // 定时任务（含立即执行）统一记为 scheduled 执行方式
+        String reportTrigger = com.smarttesting.platform.util.ReportConstants.TRIGGER_SCHEDULED;
         int submitted = 0;
         String firstSubmitError = null;
-        for (String caseId : resolution.caseIds) {
+        com.smarttesting.platform.entity.Report batchReport = null;
+        if ("PLAN".equals(resolution.targetType) && resolution.plan != null) {
+            com.smarttesting.platform.entity.PlanReport planReport;
             try {
-                caseExecutionService.execute(caseId, null, batchId, Boolean.TRUE, task.getOwnerUserId(), null,
-                        CaseExecutionService.ExecutionOptions.of(task.getEnvironmentId(), null));
-                submitted++;
-            } catch (Exception e) {
-                log.error("[ScheduledTask] Submit case {} failed for task {}", caseId, taskId, e);
-                if (firstSubmitError == null) {
-                    firstSubmitError = e.getMessage();
+                planReport = planExecutionService.preparePlanExecution(
+                        resolution.plan, batchId, task.getOwnerUserId(), task.getEnvironmentId(), reportTrigger, resolution.caseIds);
+            } catch (RuntimeException e) {
+                finishFailed(run, task, "准备计划执行失败：" + e.getMessage());
+                return run;
+            }
+            try {
+                List<com.smarttesting.platform.entity.Report> caseReports =
+                        executionReportService.listByPlanReportId(planReport.getId());
+                String planExecutionConfig = resolution.plan.getExecutionConfig();
+                String effectiveEnv = planReport.getEnvironmentId() != null
+                        ? planReport.getEnvironmentId() : task.getEnvironmentId();
+                for (com.smarttesting.platform.entity.Report report : caseReports) {
+                    try {
+                        caseExecutionService.executeWithReport(report.getCaseId(), null, batchId, Boolean.TRUE,
+                                task.getOwnerUserId(), null,
+                                CaseExecutionService.ExecutionOptions.of(effectiveEnv, null),
+                                task.getPlanId(), caseReports.size(), report.getId(), planReport.getId(),
+                                reportTrigger, planExecutionConfig);
+                        submitted++;
+                    } catch (Exception e) {
+                        log.error("[ScheduledTask] Submit case {} failed for task {}", report.getCaseId(), taskId, e);
+                        if (firstSubmitError == null) firstSubmitError = e.getMessage();
+                        executionReportService.completeReport(String.valueOf(report.getId()), null,
+                                com.smarttesting.platform.util.ReportConstants.STATUS_ERROR, null, null,
+                                "提交执行失败：" + e.getMessage(), null, LocalDateTime.now());
+                        executionDispatcher.recordSubmitFailure(report.getCaseId(), task.getProjectId(), batchId, e.getMessage());
+                    }
                 }
+            } finally {
+                executionDispatcher.sealBatch(batchId);
+            }
+        } else {
+            batchReport = executionReportService.createBatchReport(task.getProjectId(), batchId, task.getOwnerUserId(),
+                    reportTrigger, task.getEnvironmentId(), null);
+            try {
+                for (String caseId : resolution.caseIds) {
+                    try {
+                        caseExecutionService.executeWithReport(caseId, null, batchId, Boolean.TRUE,
+                                task.getOwnerUserId(), null,
+                                CaseExecutionService.ExecutionOptions.of(task.getEnvironmentId(), null),
+                                null, null, null, null, reportTrigger);
+                        submitted++;
+                    } catch (Exception e) {
+                        log.error("[ScheduledTask] Submit case {} failed for task {}", caseId, taskId, e);
+                        if (firstSubmitError == null) firstSubmitError = e.getMessage();
+                    }
+                }
+            } finally {
+                executionDispatcher.sealBatch(batchId);
             }
         }
 
         if (submitted == 0) {
             String message = "全部用例提交失败：" + (firstSubmitError == null ? "未知原因" : firstSubmitError);
+            if (batchReport != null && batchReport.getId() != null) {
+                executionReportService.completeReport(String.valueOf(batchReport.getId()), null,
+                        com.smarttesting.platform.util.ReportConstants.STATUS_ERROR, null, null, message, null, LocalDateTime.now());
+            }
             finishFailed(run, task, message);
             return run;
         }
@@ -182,16 +251,16 @@ public class ScheduledTaskTriggerService {
         if ("PLAN".equals(targetType)) {
             TestPlan plan = task.getPlanId() == null ? null : testPlanMapper.selectById(task.getPlanId());
             if (plan == null) {
-                return new CaseResolution("PLAN", List.of(), "测试计划已删除", "FAILED");
+                return new CaseResolution("PLAN", List.of(), "测试计划已删除", "FAILED", null);
             }
-            return pruneDeleted(testPlanCaseMapper.selectCaseIdsByPlanId(task.getPlanId()), "PLAN");
+            return pruneDeleted(testPlanCaseMapper.selectCaseIdsByPlanId(task.getPlanId()), "PLAN", plan);
         }
-        return pruneDeleted(scheduledTaskCaseMapper.selectCaseIdsByTaskId(task.getId()), "CASE");
+        return pruneDeleted(scheduledTaskCaseMapper.selectCaseIdsByTaskId(task.getId()), "CASE", null);
     }
 
-    private CaseResolution pruneDeleted(List<String> caseIds, String targetType) {
+    private CaseResolution pruneDeleted(List<String> caseIds, String targetType, TestPlan plan) {
         if (caseIds == null || caseIds.isEmpty()) {
-            return new CaseResolution(targetType, List.of(), "任务内暂无用例", "NO_CASES");
+            return new CaseResolution(targetType, List.of(), "任务内暂无用例", "NO_CASES", plan);
         }
         Set<String> uniqueIds = new LinkedHashSet<>(caseIds);
         List<TestCase> existing = testCaseMapper.selectBatchIds(uniqueIds);
@@ -200,21 +269,9 @@ public class ScheduledTaskTriggerService {
         int pruned = uniqueIds.size() - effective.size();
         String note = pruned > 0 ? "已剔除 " + pruned + " 条已删除用例" : null;
         if (effective.isEmpty()) {
-            return new CaseResolution(targetType, List.of(), note, "NO_CASES");
+            return new CaseResolution(targetType, List.of(), note, "NO_CASES", plan);
         }
-        return new CaseResolution(targetType, new ArrayList<>(effective), note, null);
-    }
-
-    private String resolveExecuteServiceUrl(ScheduledTask task) {
-        try {
-            return executeServiceUrlResolver.resolve(task.getOwnerUserId(), task.getProjectId());
-        } catch (RuntimeException first) {
-            if (task.getOwnerUserId() == null) {
-                throw first;
-            }
-            log.info("[ScheduledTask] Owner {} has no execute service, fallback to project level", task.getOwnerUserId());
-            return executeServiceUrlResolver.resolve(null, task.getProjectId());
-        }
+        return new CaseResolution(targetType, new ArrayList<>(effective), note, null, plan);
     }
 
     private ScheduledTaskRun recordSkipped(ScheduledTask task, String triggerSource, String runningBatchId) {
@@ -299,12 +356,14 @@ public class ScheduledTaskTriggerService {
         private final List<String> caseIds;
         private final String note;
         private final String status;
+        private final TestPlan plan;
 
-        private CaseResolution(String targetType, List<String> caseIds, String note, String status) {
+        private CaseResolution(String targetType, List<String> caseIds, String note, String status, TestPlan plan) {
             this.targetType = targetType;
             this.caseIds = caseIds;
             this.note = note;
             this.status = status;
+            this.plan = plan;
         }
 
         private String note() {

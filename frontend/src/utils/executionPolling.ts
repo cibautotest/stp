@@ -16,6 +16,8 @@ export interface ExecutionStatus {
   reportUrl?: string
   error?: string
   queuePosition?: number
+  /** 排队原因（平台节点链路排队中时由平台给出） */
+  reason?: string
 }
 
 export type PollOutcome =
@@ -30,7 +32,8 @@ export type PollOutcome =
   | { kind: 'aborted'; polls: number }
 
 export const POLL_INTERVAL_MS = 3000
-export const MAX_POLLS = 100
+/** 轮询上限：600 次 × 3 秒 = 30 分钟，覆盖平台节点的排队与容器冷启动 */
+export const MAX_POLLS = 600
 export const MAX_CONSECUTIVE_FAILURES = 3
 
 export function describePollTimeout(polls: number, intervalMs: number): string {

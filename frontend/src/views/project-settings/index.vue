@@ -26,7 +26,18 @@
               <div class="hint">开启后，该项目执行时会采集浏览器 fetch/XHR 请求与响应报文，并由执行机发送到 Kafka。</div>
             </el-form-item>
 
-            <el-form-item label="执行机地址">
+            <el-form-item label="执行方式">
+              <el-radio-group v-model="executionMode">
+                <el-radio label="PLATFORM">平台节点</el-radio>
+                <el-radio label="LOCAL">本地执行机</el-radio>
+              </el-radio-group>
+              <div class="hint">
+                平台节点：用例由平台排入作业队列，交给管理员接入的执行节点在一次性容器中执行（固定无头模式，不读取 AI 配置里的浏览器设置，也不使用本机文件）。
+                本地执行机：由项目配置的执行机地址执行，需要自行部署执行引擎。项目执行方式优先于个人设置里的执行机地址：选择平台节点时不会使用个人执行机，选择本地执行机时才按个人设置优先解析执行机地址。
+              </div>
+            </el-form-item>
+
+            <el-form-item v-if="executionMode === 'LOCAL'" label="执行机地址">
               <el-input v-model="executeServiceUrl" placeholder="例如：http://execute.example.com:3001" clearable />
               <div class="hint">该地址作为项目默认配置；用户配置了自己的执行机时会优先使用用户配置。</div>
             </el-form-item>
@@ -80,6 +91,7 @@ const currentProject = computed(() => projectStore.currentProject)
 const projectId = computed(() => currentProject.value?.id || '')
 const activeTab = ref('execution')
 const executeServiceUrl = ref('')
+const executionMode = ref<'PLATFORM' | 'LOCAL'>('PLATFORM')
 const skywalkingGraphqlUrl = ref('')
 const trafficTaggingEnabled = ref(false)
 const apiExchangeKafkaEnabled = ref(false)
@@ -97,6 +109,7 @@ const syncToStore = (latest: Project) => {
 
 const selectProject = () => {
   executeServiceUrl.value = currentProject.value?.executeServiceUrl || ''
+  executionMode.value = currentProject.value?.executionMode === 'LOCAL' ? 'LOCAL' : 'PLATFORM'
   skywalkingGraphqlUrl.value = currentProject.value?.skywalkingGraphqlUrl || ''
   trafficTaggingEnabled.value = !!currentProject.value?.trafficTaggingEnabled
   apiExchangeKafkaEnabled.value = !!currentProject.value?.apiExchangeKafkaEnabled
@@ -121,6 +134,7 @@ const save = async () => {
     const payload: Project = {
       ...target,
       executeServiceUrl: executeServiceUrl.value.trim(),
+      executionMode: executionMode.value,
       skywalkingGraphqlUrl: skywalkingGraphqlUrl.value.trim(),
       trafficTaggingEnabled: trafficTaggingEnabled.value,
       apiExchangeKafkaEnabled: apiExchangeKafkaEnabled.value

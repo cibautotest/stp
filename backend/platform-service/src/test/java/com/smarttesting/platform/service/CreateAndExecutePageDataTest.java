@@ -38,13 +38,11 @@ class CreateAndExecutePageDataTest {
     @Mock
     private TestCaseService testCaseService;
     @Mock
-    private ExecuteServiceGateway executeServiceGateway;
-    @Mock
-    private ExecuteServiceUrlResolver executeServiceUrlResolver;
-    @Mock
-    private ExecutionRecordMapper executionRecordMapper;
+    private ExecutionDispatcher executionDispatcher;
     @Mock
     private ProjectExecutionSettingsService projectExecutionSettingsService;
+    @Mock
+    private AiConfigService aiConfigService;
     @Mock
     private LoginMethodService loginMethodService;
     @Mock
@@ -53,6 +51,8 @@ class CreateAndExecutePageDataTest {
     private CaseExecutionService caseExecutionService;
     @Mock
     private EnvironmentMapper environmentMapper;
+    @Mock
+    private ExecutionReportService executionReportService;
 
     @InjectMocks
     private EnvironmentService environmentService;
@@ -92,10 +92,7 @@ class CreateAndExecutePageDataTest {
     void pageDataWrittenIntoEnvironment() {
         when(environmentMapper.selectById("e1")).thenReturn(environment());
         when(nlpStandardizationService.standardize(anyString())).thenReturn(null);
-        when(executeServiceUrlResolver.resolve(any(), anyString())).thenReturn("http://localhost:3001");
-        ExecuteResponse exec = new ExecuteResponse();
-        exec.setExecutionId("x1");
-        when(executeServiceGateway.asyncExecute(anyString(), any())).thenReturn(exec);
+        when(executionDispatcher.dispatch(any())).thenReturn("x1");
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("name", "张三");
         fields.put("phone", "13800138000");
@@ -131,10 +128,7 @@ class CreateAndExecutePageDataTest {
     @DisplayName("没有页面数据：不触碰环境")
     void noPageDataLeavesEnvironmentAlone() {
         when(nlpStandardizationService.standardize(anyString())).thenReturn(null);
-        when(executeServiceUrlResolver.resolve(any(), anyString())).thenReturn("http://localhost:3001");
-        ExecuteResponse exec = new ExecuteResponse();
-        exec.setExecutionId("x1");
-        when(executeServiceGateway.asyncExecute(anyString(), any())).thenReturn(exec);
+        when(executionDispatcher.dispatch(any())).thenReturn("x1");
 
         CreateAndExecuteResponse response = createAndExecuteService.createAndExecute(request(null, null), null);
 

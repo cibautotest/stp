@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -61,6 +62,11 @@ public class LoginMethod {
     @Size(max = 16, message = "cacheStatus length must be at most 16")
     @Schema(description = "Cache status: uncached / cached", allowableValues = {"uncached", "cached"}, maxLength = 16)
     private String cacheStatus;
+
+    @Schema(description = "Login cache content (Midscene cache YAML); written only by the internal upload API, never returned by business APIs",
+            hidden = true)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String cacheContent;
 
     @Schema(description = "Unified login stage enabled: 1 enabled / 0 disabled (login handled by the case script itself)",
             allowableValues = {"0", "1"})

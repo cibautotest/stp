@@ -1,0 +1,12 @@
+node_modules
+dist
+.env
+.env.*
+reports
+midscene_run
+logs
+tests
+test
+Dockerfile
+.dockerignore
+*.md

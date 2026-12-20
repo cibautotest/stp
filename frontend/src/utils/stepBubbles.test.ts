@@ -7,6 +7,7 @@ import {
   nlpToSteps,
   resultToSteps,
   moveStep,
+  dropStep,
   normalizeInstruction,
   parseFormFill,
   formFillRows,
@@ -169,6 +170,33 @@ describe('moveStep', () => {
     expect(ids(moveStep(list, 0, -1))).toEqual(['a', 'b', 'c'])
     expect(ids(moveStep(list, 2, 3))).toEqual(['a', 'b', 'c'])
     expect(ids(moveStep(list, 1, 1))).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('dropStep（拖拽调整顺序）', () => {
+  const ids = (steps: { id: string }[]) => steps.map(s => s.id)
+  const list = ['a', 'b', 'c', 'd'].map(id => ({ id }))
+
+  it('往下拖：放到目标前 / 后', () => {
+    expect(ids(dropStep(list, 0, 2, 'before'))).toEqual(['b', 'a', 'c', 'd'])
+    expect(ids(dropStep(list, 0, 2, 'after'))).toEqual(['b', 'c', 'a', 'd'])
+  })
+
+  it('往上拖：放到目标前 / 后', () => {
+    expect(ids(dropStep(list, 3, 1, 'before'))).toEqual(['a', 'd', 'b', 'c'])
+    expect(ids(dropStep(list, 3, 1, 'after'))).toEqual(['a', 'b', 'd', 'c'])
+  })
+
+  it('拖到原位或原位前/后不改变顺序，且不改原数组', () => {
+    expect(ids(dropStep(list, 1, 1, 'before'))).toEqual(['a', 'b', 'c', 'd'])
+    expect(ids(dropStep(list, 0, 1, 'before'))).toEqual(['a', 'b', 'c', 'd'])
+    expect(ids(dropStep(list, 1, 0, 'after'))).toEqual(['a', 'b', 'c', 'd'])
+    expect(ids(list)).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('越界时返回等价数组', () => {
+    expect(ids(dropStep(list, -1, 1, 'before'))).toEqual(['a', 'b', 'c', 'd'])
+    expect(ids(dropStep(list, 0, 4, 'after'))).toEqual(['a', 'b', 'c', 'd'])
   })
 })
 

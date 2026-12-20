@@ -46,6 +46,22 @@ public class AiConfig {
     @Schema(description = "CODE execution screenshot mode: ERROR (failed/AI-fallback steps only, default) or ALL (every step)", allowableValues = {"ERROR", "ALL"})
     private String codeScreenshotMode;
 
+    @Size(max = 255, message = "execBaseUrl length must be at most 255")
+    @Schema(description = "Execution model API base URL (carried to the execute engine); blank = execution model not configured", maxLength = 255)
+    private String execBaseUrl;
+
+    @Size(max = 512, message = "execApiKey length must be at most 512")
+    @Schema(description = "Execution model API key (masked on read, kept when omitted on save)", maxLength = 512)
+    private String execApiKey;
+
+    @Size(max = 100, message = "execModelName length must be at most 100")
+    @Schema(description = "Execution model name; empty string on save clears the whole execution model group", maxLength = 100)
+    private String execModelName;
+
+    @Size(max = 50, message = "execModelFamily length must be at most 50")
+    @Schema(description = "Execution model family (Midscene family id, e.g. qwen3-vl)", maxLength = 50)
+    private String execModelFamily;
+
     @TableField(fill = FieldFill.INSERT)
     @Schema(description = "Created time")
     private LocalDateTime createdAt;

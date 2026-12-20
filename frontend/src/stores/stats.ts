@@ -25,7 +25,12 @@ export const useConfigStore = defineStore('config', () => {
           modelName: (res as any).modelName || '',
           modelFamily: (res as any).modelFamily || '',
           browserMode: (res as any).browserHeadless === false ? 'headful' : 'headless',
-          codeScreenshotMode: (res as any).codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR'
+          codeScreenshotMode: (res as any).codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR',
+          execBaseUrl: (res as any).execBaseUrl || '',
+          // 后端返回的是脱敏占位（****xxxx），不能回传；留空=不修改
+          execApiKey: (res as any).execApiKey || '',
+          execModelName: (res as any).execModelName || '',
+          execModelFamily: (res as any).execModelFamily || ''
         }
       }
     } catch (error) {
@@ -43,7 +48,12 @@ export const useConfigStore = defineStore('config', () => {
         modelName: config.modelName,
         modelFamily: config.modelFamily,
         browserHeadless: config.browserMode === 'headless',
-        codeScreenshotMode: config.codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR'
+        codeScreenshotMode: config.codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR',
+        execBaseUrl: config.execBaseUrl?.trim() ?? '',
+        execApiKey: config.execApiKey?.trim() ?? '',
+        // 模型名称留空即清除执行模型（后端按空串识别）
+        execModelName: config.execModelName?.trim() ?? '',
+        execModelFamily: config.execModelFamily?.trim() ?? ''
       })
       aiConfig.value = { ...config }
       return true

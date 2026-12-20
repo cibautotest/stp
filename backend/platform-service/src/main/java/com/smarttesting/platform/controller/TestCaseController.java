@@ -81,9 +81,13 @@ public class TestCaseController {
                         .orElse("general") : "general";
 
         if (projectId != null && !projectId.isBlank()) {
-            return ResponseEntity.ok(testCaseService.listByProjectId(projectId, userId, role));
+            List<TestCase> cases = testCaseService.listByProjectId(projectId, userId, role);
+            testCaseService.fillLastReportStatus(cases);
+            return ResponseEntity.ok(cases);
         }
-        return ResponseEntity.ok(testCaseService.listWithAuth(userId, role));
+        List<TestCase> cases = testCaseService.listWithAuth(userId, role);
+        testCaseService.fillLastReportStatus(cases);
+        return ResponseEntity.ok(cases);
     }
 
     @Operation(summary = "Get test case detail")
@@ -93,6 +97,7 @@ public class TestCaseController {
         if (testCase == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
+        testCaseService.fillLastReportStatus(testCase);
         return ResponseEntity.ok(testCase);
     }
 
@@ -232,6 +237,7 @@ public class TestCaseController {
         if (testCase.getNlp() != null) existing.setNlp(testCase.getNlp());
         if (testCase.getYamlFlow() != null) existing.setYamlFlow(testCase.getYamlFlow());
         if (testCase.getExecutionMode() != null) existing.setExecutionMode(testCase.getExecutionMode());
+        if (testCase.getExecutionConfig() != null) existing.setExecutionConfig(testCase.getExecutionConfig());
         if (testCase.getScript() != null) existing.setScript(testCase.getScript());
         if (testCase.getUrl() != null) existing.setUrl(testCase.getUrl());
         if (testCase.getStatus() != null) existing.setStatus(testCase.getStatus());

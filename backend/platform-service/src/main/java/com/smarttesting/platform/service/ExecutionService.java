@@ -3,12 +3,9 @@ package com.smarttesting.platform.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smarttesting.platform.entity.AiConfig;
-import com.smarttesting.platform.entity.ExecutionRecord;
 import com.smarttesting.platform.entity.TestCase;
-import com.smarttesting.platform.mapper.ExecutionRecordMapper;
 import com.smarttesting.platform.util.CaseContentDigest;
 import com.smarttesting.platform.model.ExecuteRequest;
-import com.smarttesting.platform.model.ExecuteResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -29,13 +26,7 @@ public class ExecutionService {
     private static final Logger log = LoggerFactory.getLogger(ExecutionService.class);
 
     @Resource
-    private ExecuteServiceGateway executeServiceGateway;
-
-    @Resource
-    private ExecuteServiceUrlResolver executeServiceUrlResolver;
-
-    @Resource
-    private ExecutionRecordMapper executionRecordMapper;
+    private ExecutionDispatcher executionDispatcher;
 
     @Resource
     private TestCaseService testCaseService;
@@ -82,21 +73,21 @@ public class ExecutionService {
         if (aiConfig != null) {
             request.setHeadless(aiConfig.getBrowserHeadless());
         }
+        // 执行模型：平台配置了才下发，未配置时执行端沿用自身配置
+        request.setExecutionModel(aiConfigService.resolveExecutionModel());
         projectExecutionSettingsService.apply(testCase.getProjectId(), request);
 
         // 异步提交到 Execute Service
         try {
             log.info("[Execute] Submitting task for case: {}", caseId);
-            String executeServiceUrl = executeServiceUrlResolver.resolve(null, testCase.getProjectId());
-            ExecuteResponse response = executeServiceGateway.asyncExecute(executeServiceUrl, request);
-
-            // 创建执行记录（记录下发时的用例内容哈希，供录制脚本 STALE 竞态判定）
-            createExecutionRecord(caseId, response.getExecutionId(), executeServiceUrl, CaseContentDigest.digest(testCase));
+            String executionId = executionDispatcher.dispatch(ExecutionDispatcher.DispatchCommand
+                    .of(request, null, testCase.getProjectId(), caseId, ExecutionDispatcher.TRIGGER_SINGLE)
+                    .record(CaseContentDigest.digest(testCase), null));
 
             Map<String, Object> result = new HashMap<>();
             result.put("caseId", caseId);
-            result.put("executionId", response.getExecutionId());
-            result.put("status", response.getStatus());
+            result.put("executionId", executionId);
+            result.put("status", "queued");
             return result;
         } catch (Exception e) {
             log.error("[Execute] Failed to submit task to Execute service", e);
@@ -104,19 +95,6 @@ public class ExecutionService {
             testCaseService.updateById(testCase);
             throw new RuntimeException("Execute service is unavailable", e);
         }
-    }
-
-    private void createExecutionRecord(String caseId, String executionId, String executeServiceUrl, String dispatchedContentHash) {
-        ExecutionRecord record = new ExecutionRecord();
-        record.setCaseId(caseId);
-        record.setExecutionId(executionId);
-        record.setExecuteServiceUrl(executeServiceUrl);
-        record.setDispatchedContentHash(dispatchedContentHash);
-        record.setStatus("RUNNING");
-        record.setCreatedAt(LocalDateTime.now());
-        record.setUpdatedAt(LocalDateTime.now());
-        executionRecordMapper.insert(record);
-        log.info("[Execute] ExecutionRecord created: caseId={}, executionId={}", caseId, executionId);
     }
 
     private String extractName(TestCase testCase) {

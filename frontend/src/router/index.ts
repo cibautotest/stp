@@ -50,6 +50,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '测试计划', icon: 'List' }
   },
   {
+    path: '/plans/:id',
+    name: 'PlanDetail',
+    component: () => import('@/views/plans/detail.vue'),
+    meta: { title: '测试计划详情', hidden: true }
+  },
+  {
     path: '/schedule-tasks',
     name: 'ScheduleTasks',
     component: () => import('@/views/schedule-tasks/index.vue'),
@@ -68,6 +74,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '参数配置', icon: 'Setting', requiresAuth: true, role: 'sysadmin' }
   },
   {
+    path: '/nodes',
+    name: 'Nodes',
+    component: () => import('@/views/nodes/index.vue'),
+    meta: { title: '执行节点', icon: 'Cpu', requiresAuth: true, role: 'sysadmin' }
+  },
+  {
     path: '/users',
     name: 'Users',
     component: () => import('@/views/users/index.vue'),
@@ -75,9 +87,19 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/reports',
-    name: 'Reports',
+    redirect: '/reports/cases'
+  },
+  {
+    path: '/reports/cases',
+    name: 'CaseReports',
     component: () => import('@/views/reports/index.vue'),
-    meta: { title: '报告中心', icon: 'Tickets' }
+    meta: { title: '测试用例报告', icon: 'Tickets' }
+  },
+  {
+    path: '/reports/plans',
+    name: 'PlanReports',
+    component: () => import('@/views/reports/plans.vue'),
+    meta: { title: '测试计划报告', icon: 'DataAnalysis' }
   },
   {
     path: '/fault-simulation',

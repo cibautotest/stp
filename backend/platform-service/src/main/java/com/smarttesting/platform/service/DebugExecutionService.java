@@ -4,6 +4,8 @@ import com.smarttesting.platform.entity.Environment;
 import com.smarttesting.platform.model.DebugExecuteRequest;
 import com.smarttesting.platform.model.ExecuteRequest;
 import com.smarttesting.platform.model.ExecuteResponse;
+import com.smarttesting.platform.entity.ExecutionRecord;
+import com.smarttesting.platform.mapper.ExecutionRecordMapper;
 import com.smarttesting.platform.util.PlaceholderScanner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,9 +27,11 @@ public class DebugExecutionService {
     @Resource private ProjectExecutionSettingsService projectExecutionSettingsService;
     @Resource private EnvironmentService environmentService;
     @Resource private ParameterService parameterService;
+    @Resource private ExecutionDispatcher executionDispatcher;
+    @Resource private ExecutionRecordMapper executionRecordMapper;
+    @Resource private ExecutionJobStateService executionJobStateService;
 
     public ExecuteResponse execute(DebugExecuteRequest request, Long userId) {
-        String executeServiceUrl = executeServiceUrlResolver.resolve(userId, request.getProjectId());
         ExecuteRequest executeRequest = new ExecuteRequest();
         executeRequest.setId("debug-" + java.util.UUID.randomUUID());
         executeRequest.setName(request.getName() == null || request.getName().isBlank() ? "未保存用例调试" : request.getName());
@@ -43,10 +47,16 @@ public class DebugExecutionService {
         projectExecutionSettingsService.apply(request.getProjectId(), executeRequest);
         // 参数与环境：草稿无声明参数，占位符取 执行传入 > 环境变量；调试不落库、不写执行记录
         applyParameters(request, executeRequest);
-        ExecuteResponse response = executeServiceGateway.asyncExecute(executeServiceUrl, executeRequest);
-        if (response == null || response.getExecutionId() == null) throw new RuntimeException("执行机返回无效响应");
-        executionServiceUrls.put(response.getExecutionId(), executeServiceUrl);
-        return response;
+        // 统一派发：平台节点链路写账本并排队等节点领取；本地执行机链路沿用旧行为（不写账本，地址记在内存里）
+        boolean platform = executionDispatcher.resolveRoute(userId, request.getProjectId()) == ExecutionDispatcher.Route.PLATFORM;
+        String executionId = executionDispatcher.dispatch(ExecutionDispatcher.DispatchCommand
+                .of(executeRequest, userId, request.getProjectId(), executeRequest.getId(), ExecutionDispatcher.TRIGGER_DEBUG)
+                .record(null, null)
+                .withoutReport());
+        if (!platform) {
+            executionServiceUrls.put(executionId, executeServiceUrlResolver.resolve(userId, request.getProjectId()));
+        }
+        return new ExecuteResponse(executionId, "queued");
     }
 
     /** 草稿含占位符时解析参数并下发；环境 = 请求指定（须属于项目）→ 项目当前环境 */
@@ -71,6 +81,11 @@ public class DebugExecutionService {
     }
 
     public boolean cancel(String executionId) {
+        // 平台节点链路：取消整个作业（排队中的立即取消，运行中的经心跳下发到节点）
+        ExecutionRecord record = executionRecordMapper.selectByExecutionId(executionId);
+        if (record != null && record.getJobId() != null) {
+            return executionJobStateService.cancel(record.getJobId()) != null;
+        }
         String executeServiceUrl = executionServiceUrls.get(executionId);
         if (executeServiceUrl == null) throw new IllegalArgumentException("调试任务不存在或已过期");
         Object response = executeServiceGateway.cancel(executeServiceUrl, executionId);

@@ -197,3 +197,14 @@ export function moveStep<T>(steps: T[], from: number, to: number): T[] {
   next.splice(to, 0, moved)
   return next
 }
+
+export type DropPosition = 'before' | 'after'
+
+/** 拖拽放置：把 from 处的步骤插到 over 处的前/后，返回新数组 */
+export function dropStep<T>(steps: T[], from: number, over: number, position: DropPosition): T[] {
+  if (from === over || from < 0 || over < 0 || from >= steps.length || over >= steps.length) return [...steps]
+  const to = position === 'before'
+    ? (over > from ? over - 1 : over)
+    : (over > from ? over : over + 1)
+  return moveStep(steps, from, to)
+}

@@ -57,11 +57,20 @@
     </div>
 
     <div class="ops">
-      <!-- 执行方式（自然语言 / YAML / 代码）与有头 / 无头统一在执行确认框里选择 -->
-      <el-tooltip content="核对环境、登录账户、参数取值，并选择有头 / 无头与执行方式后执行" placement="top" :show-after="300">
-        <el-button type="primary" :loading="running" @click="emit('execute')">
+      <!-- 执行配置：用例级保存执行参数，点击执行直接按配置执行 -->
+      <el-tooltip content="配置该用例的执行方式、登录账户、执行模式、浏览器与定位精度；保存后点击执行直接按此配置执行" placement="top" :show-after="300">
+        <el-button @click="emit('config')">执行配置</el-button>
+      </el-tooltip>
+      <el-tooltip :content="running ? '用例正在执行中' : '按已保存的执行配置直接执行'" placement="top" :show-after="300">
+        <el-button type="primary" :loading="running" :disabled="running" @click="emit('execute')">
           {{ running ? '执行中' : '执行' }}
         </el-button>
+      </el-tooltip>
+      <el-tooltip v-if="running" content="停止当前执行任务" placement="top" :show-after="300">
+        <el-button type="danger" plain @click="emit('stop')">停止</el-button>
+      </el-tooltip>
+      <el-tooltip v-if="hasRecentReport" content="查看最近一次执行的步骤与截图" placement="top" :show-after="300">
+        <el-button @click="emit('view-steps')">查看测试记录</el-button>
       </el-tooltip>
       <el-tooltip content="查看测试地址、测试描述、脚本按当前环境替换占位符后的内容" placement="top" :show-after="300">
         <el-button @click="emit('preview')">替换预览</el-button>
@@ -100,6 +109,7 @@ const props = withDefaults(defineProps<{
   saving?: boolean
   dirty?: boolean
   reportAvailable?: boolean
+  hasRecentReport?: boolean
 }>(), {
   loginLabel: '免登录',
   loginCacheStatus: '',
@@ -108,12 +118,16 @@ const props = withDefaults(defineProps<{
   saving: false,
   dirty: false,
   reportAvailable: false,
+  hasRecentReport: false,
 })
 
 const emit = defineEmits<{
   (e: 'back'): void
   (e: 'save'): void
   (e: 'execute'): void
+  (e: 'stop'): void
+  (e: 'view-steps'): void
+  (e: 'config'): void
   (e: 'preview'): void
   (e: 'view-cache'): void
   (e: 'view-report'): void

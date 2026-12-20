@@ -38,6 +38,10 @@ public class TestPlan {
     @Schema(description = "Plan description", maxLength = 1000)
     private String description;
 
+    @Size(max = 20000, message = "executionConfig length must be at most 20000")
+    @Schema(description = "计划执行配置 JSON（字段同用例执行配置；存在时覆盖计划内用例自己的配置）", maxLength = 20000)
+    private String executionConfig;
+
     @Pattern(regexp = "ACTIVE|ARCHIVED|active|archived", message = "status must be ACTIVE or ARCHIVED")
     @Schema(description = "Status", example = "ACTIVE", allowableValues = {"ACTIVE", "ARCHIVED"})
     private String status;
@@ -67,4 +71,7 @@ public class TestPlan {
     @Size(max = 128, message = "lastBatchId length must be at most 128")
     @Schema(description = "Last batch ID", maxLength = 128)
     private String lastBatchId;
+
+    @Schema(description = "最新计划报告ID（plan_reports.id）")
+    private Long lastReportId;
 }

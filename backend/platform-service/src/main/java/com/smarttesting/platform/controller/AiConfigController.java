@@ -40,6 +40,11 @@ public class AiConfigController {
         masked.setBrowserHeadless(config.getBrowserHeadless());
         masked.setCodeScreenshotMode(config.getCodeScreenshotMode());
         masked.setApiKey(maskApiKey(config.getApiKey()));
+        // 执行模型：密钥与生成模型密钥一样脱敏
+        masked.setExecBaseUrl(config.getExecBaseUrl());
+        masked.setExecApiKey(maskApiKey(config.getExecApiKey()));
+        masked.setExecModelName(config.getExecModelName());
+        masked.setExecModelFamily(config.getExecModelFamily());
         return ResponseEntity.ok(masked);
     }
 
@@ -60,6 +65,46 @@ public class AiConfigController {
         return key;
     }
 
+    /**
+     * 按本次保存的请求决定执行模型四个字段的落库值，并把它们写到 config 上。
+     * execModelName 为 null → 本次不修改执行模型（四个字段置 null，按主键更新时会被跳过）；
+     * execModelName 为空串 → 清除整组执行模型；
+     * execModelName 非空 → 更新，execApiKey 缺省时沿用旧值；新旧密钥都没有时返回错误信息（此时返回 null 表示没有错误）。
+     */
+    static String resolveExecModel(AiConfig config, AiConfig current) {
+        String name = config.getExecModelName();
+        if (name == null) {
+            config.setExecBaseUrl(null);
+            config.setExecApiKey(null);
+            config.setExecModelFamily(null);
+            return null;
+        }
+        name = name.trim();
+        if (name.isEmpty()) {
+            config.setExecBaseUrl("");
+            config.setExecApiKey("");
+            config.setExecModelName("");
+            config.setExecModelFamily("");
+            return null;
+        }
+        String currentKey = current != null ? current.getExecApiKey() : null;
+        String key = resolveApiKey(config.getExecApiKey(), currentKey);
+        if (key == null || key.isBlank()) {
+            return "缺少执行模型密钥";
+        }
+        config.setExecModelName(name);
+        config.setExecApiKey(key);
+        config.setExecBaseUrl(trimToNull(config.getExecBaseUrl()));
+        config.setExecModelFamily(trimToNull(config.getExecModelFamily()));
+        return null;
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     @Operation(summary = "Save AI config")
     @PostMapping("/config")
     public ResponseEntity<?> saveConfig(@Parameter(description = "AI config payload") @Valid @RequestBody AiConfig config) {
@@ -70,6 +115,10 @@ public class AiConfigController {
     @PutMapping("/config")
     public ResponseEntity<?> updateConfig(@Parameter(description = "AI config payload") @Valid @RequestBody AiConfig config) {
         AiConfig current = aiConfigService.getCurrentConfig();
+        String execModelError = resolveExecModel(config, current);
+        if (execModelError != null) {
+            return ResponseEntity.badRequest().body(Map.of("error", execModelError));
+        }
         if (current != null) {
             config.setId(current.getId());
             config.setApiKey(resolveApiKey(config.getApiKey(), current.getApiKey()));

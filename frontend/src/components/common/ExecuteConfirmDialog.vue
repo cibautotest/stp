@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="执行确认"
+    :title="configMode ? '执行配置' : '执行确认'"
     width="760px"
     :close-on-click-modal="false"
     @update:model-value="(v: boolean) => emit('update:modelValue', v)"
@@ -9,8 +9,8 @@
   >
     <template #header>
       <div class="ec-header">
-        <h3 class="ec-title">执行确认</h3>
-        <span class="ec-subtitle">核对以下设置后执行；执行方式、浏览器与定位精度的选择只对本次执行生效</span>
+        <h3 class="ec-title">{{ configMode ? '执行配置' : '执行确认' }}</h3>
+        <span class="ec-subtitle">{{ dialogSubtitle }}</span>
       </div>
     </template>
     <div v-loading="loading">
@@ -18,7 +18,7 @@
       <section class="ec-section">
       <!-- 用例行：用例名、执行环境，最右边是浏览器（有头 / 无头）；说明文字收进字段名旁的问号 -->
       <div class="ec-row ec-row-case">
-        <span class="ec-label">用例</span>
+        <span class="ec-label">{{ configScope === 'plan' ? '计划' : '用例' }}</span>
         <span class="ec-c1 ec-case-name">{{ caseName || caseId }}</span>
         <div class="ec-c2 ec-side">
           <span class="ec-inline-label">
@@ -27,7 +27,18 @@
               <el-icon class="tip-icon"><QuestionFilled /></el-icon>
             </el-tooltip>
           </span>
-          <el-tag v-if="environmentName" type="primary" effect="plain" size="small">{{ environmentName }}</el-tag>
+          <el-select
+            v-if="configScope === 'plan'"
+            v-model="environmentSelected"
+            clearable
+            filterable
+            placeholder="跟随用例环境"
+            class="ec-env-select"
+            @change="onEnvironmentChange"
+          >
+            <el-option v-for="env in environments || []" :key="env.id" :label="env.name" :value="env.id" />
+          </el-select>
+          <el-tag v-else-if="environmentName" type="primary" effect="plain" size="small">{{ environmentName }}</el-tag>
           <span v-else class="ec-muted">未设置</span>
         </div>
         <div class="ec-c3 ec-side">
@@ -71,14 +82,40 @@
         </el-collapse-transition>
       </template>
       </section>
-      <!-- 分区二：执行方式，默认取用例自身的执行模式，选择只对本次执行生效 -->
+      <!-- 分区二：执行方式（配置模式：平台节点 / 本地执行机）→ 执行模式（自然语言 / YAML / 代码） -->
       <section class="ec-section">
+      <template v-if="configMode">
+        <div class="ec-row">
+          <span class="ec-label">
+            执行方式
+            <el-tooltip content="平台节点：由平台排入作业队列，交给执行节点在一次性容器中执行（固定无头，不读取本机文件）；本地执行机：由执行机地址执行，需要自行部署执行引擎" placement="top">
+              <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+            </el-tooltip>
+          </span>
+          <el-radio-group v-model="dispatchModeSelected" class="ec-main">
+            <el-radio-button label="PLATFORM">平台节点</el-radio-button>
+            <el-radio-button label="LOCAL">本地执行机</el-radio-button>
+          </el-radio-group>
+        </div>
+      </template>
       <div class="ec-row">
-        <span class="ec-label">执行方式</span>
+        <span class="ec-label">{{ configMode ? '执行模式' : '执行方式' }}</span>
         <el-radio-group v-model="modeSelected" class="ec-main">
           <el-tooltip v-for="o in modeOptions" :key="o.mode" :content="o.reason" :disabled="o.available" placement="top">
             <el-radio-button :label="o.mode" :disabled="!o.available">{{ o.label }}</el-radio-button>
           </el-tooltip>
+        </el-radio-group>
+      </div>
+      <div v-if="configMode && configScope === 'plan'" class="ec-row">
+        <span class="ec-label">
+          执行顺序
+          <el-tooltip content="串行（默认）：上一个用例执行完成后才执行下一个；并行：多个用例同时执行" placement="top">
+            <el-icon class="tip-icon"><QuestionFilled /></el-icon>
+          </el-tooltip>
+        </span>
+        <el-radio-group v-model="executionConcurrencySelected" class="ec-main">
+          <el-radio-button label="SERIAL">串行</el-radio-button>
+          <el-radio-button label="PARALLEL">并行</el-radio-button>
         </el-radio-group>
       </div>
       <div v-if="disabledModeReason" class="ec-row ec-reason">
@@ -111,7 +148,7 @@
         <div class="ec-c1 ec-tuning">
           <span class="ec-tuning-item">
             <span class="ec-tuning-text">深度定位</span>
-            <el-switch v-model="deepLocate" aria-label="深度定位" />
+            <el-switch v-model="deepLocateSelected" aria-label="深度定位" />
           </span>
           <span class="ec-tuning-item ec-tuning-limit">
             重规划次数
@@ -167,7 +204,7 @@
     </div>
     <template #footer>
       <el-button @click="emit('update:modelValue', false)">取消</el-button>
-      <el-button type="primary" :loading="loading || creatingAccount" @click="confirm">确认执行</el-button>
+      <el-button type="primary" :loading="loading || creatingAccount" @click="confirm">{{ configMode ? '保存配置' : '确认执行' }}</el-button>
     </template>
   </el-dialog>
 </template>
@@ -202,6 +239,10 @@ export interface ExecuteConfirmPayload {
   deepLocate?: true
   /** Midscene 每步重规划次数上限（1–50）；留空时不带该字段 */
   replanningCycleLimit?: number
+  /** 配置模式下选择的执行方式（平台节点 / 本地执行机） */
+  dispatchMode?: 'PLATFORM' | 'LOCAL'
+  /** 配置模式（计划）下选择的执行顺序 */
+  executionConcurrency?: 'SERIAL' | 'PARALLEL'
 }
 
 /**
@@ -244,6 +285,26 @@ const props = defineProps<{
   codeModeAvailable?: boolean
   /** 是否允许把所选执行方式写回为用例默认（显示"设为该用例的默认执行方式"） */
   canRememberMode?: boolean
+  /** 配置模式：保存用例级执行配置（标题/按钮、显示执行方式选择，不显示"设为默认执行方式"） */
+  configMode?: boolean
+  /** 配置作用域：case（默认，单用例）/ plan（测试计划，保存后覆盖计划内用例配置） */
+  configScope?: 'case' | 'plan'
+  /** 配置模式（计划）下的可选执行环境列表 */
+  environments?: { id: string; name: string }[]
+  /** 配置模式（计划）下初始选中的执行环境 ID */
+  selectedEnvironmentId?: string | null
+  /** 配置模式（计划）下初始执行顺序 */
+  executionConcurrency?: 'SERIAL' | 'PARALLEL'
+  /** 配置模式下初始选中的登录账户 id（空串 = 不登录）；未传时沿用执行确认框规则 */
+  selectedLoginMethodId?: string | null
+  /** 配置模式下初始深度定位（默认开启） */
+  deepLocate?: boolean
+  /** 配置模式下初始重规划次数；空 = 默认 */
+  replanningCycleLimit?: number | null
+  /** 配置模式下初始执行方式（平台节点 / 本地执行机） */
+  dispatchMode?: 'PLATFORM' | 'LOCAL'
+  /** 配置模式下参数覆盖初始值（占位符名称 → 取值） */
+  paramOverrides?: Record<string, string>
 }>()
 const emit = defineEmits<{
   (e: 'update:modelValue', v: boolean): void
@@ -252,6 +313,13 @@ const emit = defineEmits<{
 
 const loading = ref(false)
 const resolution = ref<PlaceholderResolution | null>(null)
+const dialogSubtitle = computed(() => {
+  if (props.configMode && props.configScope === 'plan') {
+    return '配置并保存后，执行本计划将按此配置覆盖计划内用例自己的执行配置；清除配置后则沿用各用例自身配置'
+  }
+  if (props.configMode) return '配置并保存后，点击「执行」将直接按此配置执行；仅对本用例生效'
+  return '核对以下设置后执行；执行方式、浏览器与定位精度的选择只对本次执行生效'
+})
 /** 参数表的一行；header 非空表示组标题行（跨三列，不可编辑） */
 interface ParamRow { name: string; source: PlaceholderSource | 'unresolved'; resolved?: string; value: string; header?: string }
 const rows = ref<ParamRow[]>([])
@@ -261,6 +329,8 @@ const spanMethod = ({ row, columnIndex }: { row: ParamRow; columnIndex: number }
 const unresolved = ref<string[]>([])
 const environmentName = ref<string | null>(null)
 const localEnvId = ref<string | null>(null)
+const environmentSelected = ref('')
+const executionConcurrencySelected = ref<'SERIAL' | 'PARALLEL'>('SERIAL')
 
 // ── 登录账户 ──
 const loginSelected = ref('')
@@ -270,7 +340,7 @@ const newAccount = ref<NewAccountFormData>(emptyNewAccountForm())
 const creatingAccount = ref(false)
 
 // ── Midscene 调优（深度定位 / 重规划次数）：每次打开都回到默认（深度定位开启 / 重规划次数留空） ──
-const deepLocate = ref(true)
+const deepLocateSelected = ref(true)
 const replanLimit = ref<number | null>(null)
 // 「高级」分区（定位精度、参数）默认折叠，每次打开都收起
 const advancedOpen = ref(false)
@@ -281,6 +351,7 @@ const loginOptionLabel = (m: LoginMethod) =>
 // ── 执行方式 / 有头无头 ──
 const modeSelected = ref<ExecutionMode>('NLP')
 const headlessSelected = ref(true)
+const dispatchModeSelected = ref<'PLATFORM' | 'LOCAL'>('PLATFORM')
 const rememberMode = ref(false)
 const availability = computed<ModeAvailability>(() => ({
   yaml: props.yamlAvailable !== false,
@@ -291,7 +362,7 @@ const disabledModeReason = computed(() =>
   modeOptions.value.filter(o => !o.available).map(o => `${o.label}：${o.reason}`).join('；'))
 /** 用例当前保存的执行方式（CODE 脚本不可用时按 NLP 看，与详情页的取值一致由调用方保证） */
 const savedMode = computed<ExecutionMode>(() => (props.executionMode === 'YAML' || props.executionMode === 'CODE' ? props.executionMode : 'NLP'))
-const rememberModeVisible = computed(() => props.canRememberMode === true && modeSelected.value !== savedMode.value)
+const rememberModeVisible = computed(() => !props.configMode && props.canRememberMode === true && modeSelected.value !== savedMode.value)
 
 const sourceType = (s: PlaceholderSource | 'unresolved') => s === 'env' ? 'primary' : s === 'override' ? 'success' : s === 'case' ? 'info' : 'warning'
 const sourceLabel = (s: PlaceholderSource | 'unresolved') => s === 'env' ? '环境变量' : s === 'override' ? '执行传入' : s === 'case' ? '用例变量' : '取不到值'
@@ -306,6 +377,7 @@ const load = async () => {
   if (!props.projectId) return
   loading.value = true
   try {
+    const overrides = props.configMode ? props.paramOverrides : undefined
     const res = await resolvePlaceholders({
       projectId: props.projectId,
       environmentId: localEnvId.value || undefined,
@@ -321,7 +393,8 @@ const load = async () => {
       const source = res.sources?.[name] || 'unresolved'
       const group = groupOf(name, source)
       if (!grouped.has(group)) grouped.set(group, [])
-      grouped.get(group)!.push({ name, source, resolved: res.values?.[name], value: '' })
+      const rawValue = overrides?.[name]
+      grouped.get(group)!.push({ name, source, resolved: res.values?.[name], value: typeof rawValue === 'string' ? rawValue : '' })
     }
     const out: ParamRow[] = []
     for (const group of GROUP_ORDER) {
@@ -338,23 +411,44 @@ const load = async () => {
   }
 }
 
+const onEnvironmentChange = () => {
+  if (props.configScope !== 'plan') return
+  localEnvId.value = environmentSelected.value || null
+  load()
+}
+
 const onOpen = () => {
   // 环境取用例自己的设置（用例字段）
   localEnvId.value = props.environmentId || null
   rows.value = []
   unresolved.value = []
-  // 账户默认用当前生效的那个（用例绑定 > 环境默认）；
-  // "不登录"用哨兵值：空字符串会被下拉当成未选择而显示占位文字
-  loginSelected.value = props.caseLoginMethodId || props.environmentDefaultLoginId || NO_LOGIN_ACCOUNT
   newAccount.value = emptyNewAccountForm()
-  deepLocate.value = true
-  replanLimit.value = null
   advancedOpen.value = false
-  // 执行方式默认用用例自己保存的（不可用时回退），浏览器默认跟全局配置；每次打开都不勾"设为默认"
-  const run = resolveRunOptions(props.executionMode, props.headless === false ? 'headful' : 'headless', availability.value)
-  modeSelected.value = run.executionMode
-  headlessSelected.value = run.headless
   rememberMode.value = false
+  if (props.configMode) {
+    // 配置模式：以用例保存的执行配置为初值；无配置时沿用默认配置
+    environmentSelected.value = props.selectedEnvironmentId || props.environmentId || ''
+    if (props.configScope === 'plan') localEnvId.value = environmentSelected.value || null
+    executionConcurrencySelected.value = props.executionConcurrency === 'PARALLEL' ? 'PARALLEL' : 'SERIAL'
+    loginSelected.value = props.selectedLoginMethodId ? props.selectedLoginMethodId : NO_LOGIN_ACCOUNT
+    deepLocateSelected.value = props.deepLocate !== false
+    replanLimit.value = typeof props.replanningCycleLimit === 'number' ? props.replanningCycleLimit : null
+    dispatchModeSelected.value = props.dispatchMode === 'LOCAL' ? 'LOCAL' : 'PLATFORM'
+    const matched = modeOptionState(availability.value).find(o => o.mode === (props.executionMode || 'NLP').toUpperCase())
+    modeSelected.value = matched && matched.available ? matched.mode : 'NLP'
+    headlessSelected.value = typeof props.headless === 'boolean' ? props.headless : false
+  } else {
+    // 账户默认用当前生效的那个（用例绑定 > 环境默认）；
+    // "不登录"用哨兵值：空字符串会被下拉当成未选择而显示占位文字
+    loginSelected.value = props.caseLoginMethodId || props.environmentDefaultLoginId || NO_LOGIN_ACCOUNT
+    deepLocateSelected.value = true
+    replanLimit.value = null
+    dispatchModeSelected.value = 'PLATFORM'
+    // 执行方式默认用用例自己保存的（不可用时回退），浏览器默认跟全局配置；每次打开都不勾"设为默认"
+    const run = resolveRunOptions(props.executionMode, props.headless === false ? 'headful' : 'headless', availability.value)
+    modeSelected.value = run.executionMode
+    headlessSelected.value = run.headless
+  }
   load()
 }
 watch(() => props.modelValue, (v) => { if (v) onOpen() }, { immediate: true })
@@ -379,21 +473,23 @@ const confirm = async () => {
     }
   }
   // 选了"不登录"就没有登录网址做入口：未选执行环境时必须有用例自己的目标网址；
-  // 选了环境则由后端按环境地址兜底
-  if (showLogin.value && !loginId && !props.environmentId && props.targetUrl !== undefined && props.targetUrl !== null
+  // 选了环境则由后端按环境地址兜底（配置模式允许先保存配置，执行时再校验）
+  if (!props.configMode && showLogin.value && !loginId && !props.environmentId && props.targetUrl !== undefined && props.targetUrl !== null
       && !props.targetUrl.trim()) {
     ElMessage.warning('选择"不登录"时必须有目标网址，或为用例选择执行环境')
     return
   }
   // 不带环境 ID：后端按用例字段解析，环境已删除时自动按"无环境"执行而不是 400
   emit('confirm', {
-    environmentId: null,
+    environmentId: props.configScope === 'plan' ? (environmentSelected.value || null) : null,
     params: buildParamOverrides(rows.value),
     executionMode: modeSelected.value,
     headless: headlessSelected.value,
-    ...(props.canRememberMode === true ? { rememberMode: rememberMode.value } : {}),
+    ...(props.canRememberMode === true && !props.configMode ? { rememberMode: rememberMode.value } : {}),
     ...(showLogin.value ? { loginMethodId: loginId } : {}),
-    ...agentTuningPayload({ deepLocate: deepLocate.value, replanningCycleLimit: replanLimit.value }),
+    ...(props.configMode ? { dispatchMode: dispatchModeSelected.value } : {}),
+    ...(props.configMode && props.configScope === 'plan' ? { executionConcurrency: executionConcurrencySelected.value } : {}),
+    ...agentTuningPayload({ deepLocate: deepLocateSelected.value, replanningCycleLimit: replanLimit.value }),
   })
   emit('update:modelValue', false)
 }
@@ -416,6 +512,7 @@ const confirm = async () => {
   color: var(--color-text-primary);
 }
 .ec-subtitle { font-size: 12px; color: var(--color-text-secondary); }
+.ec-env-select { width: 200px; }
 // 分区之间留出间距并用细分隔线区分
 .ec-section + .ec-section {
   margin-top: 20px;

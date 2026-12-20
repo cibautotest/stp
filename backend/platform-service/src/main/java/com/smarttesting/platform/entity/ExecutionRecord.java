@@ -40,7 +40,13 @@ public class ExecutionRecord {
     @Schema(description = "本次执行最终解析出的参数值快照（JSON 对象）")
     private String paramsSnapshot;
 
-    @Schema(description = "执行状态: PENDING/RUNNING/SUCCESS/FAILED")
+    @Schema(description = "平台节点链路所属的作业ID（本地执行机链路为空）")
+    private String jobId;
+
+    @Schema(description = "实际执行该用例的执行节点ID")
+    private String nodeId;
+
+    @Schema(description = "执行状态: PENDING(已入队未开始)/RUNNING/SUCCESS/FAILED")
     private String status;
 
     @Schema(description = "执行耗时（毫秒）")

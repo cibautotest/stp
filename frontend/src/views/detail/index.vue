@@ -9,9 +9,13 @@
       :saving="saving"
       :dirty="dirty"
       :report-available="reportAvailable"
+      :has-recent-report="hasRecentReport"
       @back="goBack"
       @save="handleSave()"
-      @execute="openConfirm"
+      @execute="handleExecute"
+      @stop="handleStop"
+      @view-steps="openStepsDrawer"
+      @config="openExecutionConfig"
       @preview="previewVisible = true"
       @view-cache="viewCache"
       @view-report="goReport"
@@ -136,9 +140,10 @@
         @save-script="saveScript"
       />
 
-    <!-- 单条执行确认：环境名 + 登录账户 + 执行方式 + 有头/无头 + 未解析提示 + 可编辑参数表 -->
+    <!-- 用例级执行配置：保存后点击执行直接按此配置执行，不再每次弹框 -->
     <ExecuteConfirmDialog
-      v-model="confirmVisible"
+      v-model="executionConfigVisible"
+      config-mode
       :case-id="detail.id || ''"
       :case-name="detail.name"
       :project-id="detail.projectId"
@@ -147,15 +152,19 @@
       :texts="confirmTexts"
       :login-methods="confirmLoginCandidates"
       :case-login-method-id="detail.loginMethodId"
+      :selected-login-method-id="effectiveExecutionConfig.loginMethodId"
       :environment-default-login-id="caseEnv?.defaultLoginMethodId"
       :environment-base-url="caseEnv?.baseUrl"
       :target-url="noLoginEntryUrl"
-      :execution-mode="executionMode"
-      :headless="configStore.aiConfig.browserMode === 'headless'"
+      :execution-mode="effectiveExecutionConfig.executionMode"
+      :headless="effectiveExecutionConfig.headless"
+      :deep-locate="effectiveExecutionConfig.deepLocate"
+      :replanning-cycle-limit="effectiveExecutionConfig.replanningCycleLimit"
+      :dispatch-mode="effectiveExecutionConfig.dispatchMode"
+      :param-overrides="effectiveExecutionConfig.params"
       :yaml-available="!!yamlContent.trim()"
       :code-mode-available="codeModeAvailable"
-      can-remember-mode
-      @confirm="doExecute"
+      @confirm="saveExecutionConfig"
     />
 
     <!-- 替换预览：由顶部"替换预览"按钮打开，按当前环境解析结果展示占位符替换后的内容 -->
@@ -197,9 +206,6 @@
     />
     </div>
 
-    <!-- 运行日志：提交 → 引擎实时进度 → 结论；默认收起，执行时自动展开 -->
-    <ExecutionTerminal :logs="runLogs" :status="runStatus" />
-
     <!-- 缓存查看（无缓存时不打开，由 viewCache 决定） -->
     <CacheDialog
       v-model="cacheDialog"
@@ -209,6 +215,23 @@
       :shards="cacheShards"
       :shard-labels="shardLabels"
     />
+
+    <!-- 执行记录抽屉（步骤状态 + 截图；提交执行后自动打开一次，之后可通过「查看测试记录」再次打开） -->
+    <el-drawer
+      v-model="stepsDrawerVisible"
+      :title="stepsDrawerTitle"
+      size="72%"
+      append-to-body
+      destroy-on-close
+      class="case-steps-drawer"
+    >
+      <ExecutionStepsPanel
+        v-if="stepsDrawerReportId"
+        :report-id="stepsDrawerReportId"
+        show-report-link
+        @finished="onStepsDrawerFinished"
+      />
+    </el-drawer>
 
     <!-- 登录方式管理：绑定已有登录方式，或展开表单新建 / 修改（字段行与创建页「新建登录账号」共用同一套样式） -->
     <el-dialog v-model="loginDialog" title="登录方式管理" width="640px" class="login-dialog" :close-on-click-modal="false">
@@ -331,33 +354,35 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { MagicStick, Plus, Refresh, Switch } from '@element-plus/icons-vue'
-import { CaseMetaBar, ScriptPanel, CacheDialog } from '@/components/detail'
-import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, ResolvedPreview, NlpOptimizeWorkbench, NlpParameterizeWorkbench, ExecutionTerminal, StepBubbles } from '@/components/common'
+import { CaseMetaBar, ScriptPanel, CacheDialog, ExecutionStepsPanel } from '@/components/detail'
+import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, ResolvedPreview, NlpOptimizeWorkbench, NlpParameterizeWorkbench, StepBubbles } from '@/components/common'
 import { PlaceholderEditor } from '@/components/code'
 import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
 import { usePlaceholderSuggestions } from '@/composables/usePlaceholderSuggestions'
-import { useExecutionPoller } from '@/composables/useExecutionPoller'
-import { useExecutionRunLog } from '@/composables/useExecutionRunLog'
 import {
   caseVariablesTree, isTestUrlAcceptable, placeholderNames as placeholderNamesOf,
   scanPlaceholders, stripLineComments, variableSourceOf,
 } from '@/utils/placeholder'
 import { countLeaves } from '@/utils/variableTree'
 import CaseVariablesEditor from '@/components/common/CaseVariablesEditor.vue'
-import { candidateAccounts, loginDecision } from '@/utils/loginAccount'
+import { candidateAccounts } from '@/utils/loginAccount'
 import type { ExecuteConfirmPayload } from '@/components/common/ExecuteConfirmDialog.vue'
+import { parseCaseExecutionConfig, serializeCaseExecutionConfig } from '@/utils/caseExecutionConfig'
+import { modeOptionState } from '@/utils/executionOptions'
+import type { CaseExecutionConfig } from '@/types'
 import { confirmSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
 import { loadCaseSteps, saveCaseSteps, stepsFromText } from '@/utils/caseStepsStorage'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
 import { reportOptimizeAdoption } from '@/api/nlp'
-import { useCaseStore, useConfigStore } from '@/stores'
+import { useCaseStore, useConfigStore, useAuthStore } from '@/stores'
 import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
 import { getCase, getCaseCaches, updateCase, streamNlpToYaml, getEnvironments } from '@/api'
-import { getLoginMethods, createLoginMethod, updateLoginMethod, deleteLoginMethod, getExecutionStatus, type LoginMethod, type LoginMethodType } from '@/api/cases'
+import { getLoginMethods, createLoginMethod, updateLoginMethod, deleteLoginMethod, type LoginMethod, type LoginMethodType } from '@/api/cases'
+import { cancelReport, getReportSteps } from '@/api/reports'
 import type { CaseCacheShard, Environment, TestCase } from '@/types'
 
 /**
@@ -371,6 +396,7 @@ const route = useRoute()
 const router = useRouter()
 const caseStore = useCaseStore()
 const configStore = useConfigStore()
+const authStore = useAuthStore()
 
 const detail = ref<TestCase>({})
 const nlpText = ref('')
@@ -383,6 +409,91 @@ const saving = ref(false)
 const executing = ref(false)
 const savingScript = ref(false)
 const generatingScript = ref(false)
+
+// ── 执行记录（最近报告状态恢复 / 停止 / 抽屉） ──
+const hasRecentReport = computed(() => Boolean(detail.value.lastReportId))
+const stepsDrawerVisible = ref(false)
+const stepsDrawerReportId = ref<number | null>(null)
+const stepsDrawerTitle = computed(() => (detail.value.name ? `执行记录 - ${detail.value.name}` : '执行记录'))
+const isActiveReportStatus = (status?: string | null) => !!status && ['pending', 'starting', 'running'].includes(status)
+let reportWatchTimer: number | null = null
+let reportWatchSeq = 0
+
+const clearReportWatch = () => {
+  if (reportWatchTimer != null) {
+    window.clearTimeout(reportWatchTimer)
+    reportWatchTimer = null
+  }
+  reportWatchSeq++
+}
+
+const openStepsDrawer = () => {
+  if (!detail.value.lastReportId) return
+  stepsDrawerReportId.value = detail.value.lastReportId
+  stepsDrawerVisible.value = true
+}
+
+/** 抽屉内报告到终态时刷新用例状态（最后报告状态、执行结果等） */
+const onStepsDrawerFinished = () => {
+  void refreshExecutionResult()
+}
+
+/**
+ * 页面重新进入时的“执行中”恢复：按最近报告状态轮询；
+ * 报告进入终态后复位按钮并刷新用例状态。
+ */
+const startReportWatch = (reportId: number) => {
+  clearReportWatch()
+  const seq = reportWatchSeq
+  const tick = async () => {
+    if (seq !== reportWatchSeq) return
+    try {
+      const res = await getReportSteps(reportId)
+      if (seq !== reportWatchSeq) return
+      detail.value = { ...detail.value, lastReportStatus: res.status }
+      const active = isActiveReportStatus(res.status)
+      executing.value = active
+      if (!active) {
+        clearReportWatch()
+        await refreshExecutionResult()
+        if (res.status === 'success') ElMessage.success('执行完成')
+        else if (res.status === 'error') ElMessage.error('执行失败')
+        else if (res.status === 'cancel') ElMessage.info('执行已取消')
+        return
+      }
+    } catch {
+      if (seq !== reportWatchSeq) return
+    }
+    reportWatchTimer = window.setTimeout(() => { void tick() }, 1000)
+  }
+  void tick()
+}
+
+/** 停止当前用例的执行（批量任务会停止整个批量执行单元） */
+const handleStop = async () => {
+  const reportId = detail.value.lastReportId
+  if (!reportId) return
+  try {
+    await ElMessageBox.confirm(
+      '确定停止该用例的执行吗？如该用例属于批量执行，将结束整个批量任务。',
+      '停止执行',
+      { type: 'warning', confirmButtonText: '停止', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  try {
+    await cancelReport(reportId)
+    clearReportWatch()
+    executing.value = false
+    detail.value = { ...detail.value, lastReportStatus: 'cancel' }
+    ElMessage.success('已停止执行')
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '停止执行失败')
+  } finally {
+    await refreshExecutionResult()
+  }
+}
 
 // ── 占位符与环境 ──
 /** 用例自己的执行环境（草稿，保存后写入 test_cases.environment_id）；null = 不使用环境 */
@@ -412,7 +523,7 @@ const caseVarCount = computed(() => countLeaves(caseVariablesTree(caseVariablesD
 /** 执行确认弹窗参与解析的文本（以界面当前内容为准，与执行时自动保存的内容一致） */
 // 录制脚本只扫描代码：整行注释里的示例占位符（如头部说明里的 ${name}）不是用例引用的参数
 const confirmTexts = computed(() => [nlpText.value, yamlContent.value, stripLineComments(scriptDraft.value), testUrl.value])
-const confirmVisible = ref(false)
+const executionConfigVisible = ref(false)
 /** 替换预览弹窗（顶部"替换预览"按钮打开）：测试地址 / 描述 / YAML / 录制脚本按当前环境解析结果展示 */
 const previewVisible = ref(false)
 const previewHasPlaceholder = computed(() => placeholderNamesOf([testUrl.value, nlpText.value, yamlContent.value, scriptDraft.value]).length > 0)
@@ -502,10 +613,6 @@ watch(nlpText, () => {
   void nextTick(() => { syncing = false })
 })
 
-// ── 运行日志：过程日志来自引擎实时进度流，结论来自状态轮询 ──
-const { logs: runLogs, status: runStatus, live: runLive, streamEnded: runStreamEnded, add: addRunLog, start: startRunLog, finish: finishRunLog, follow: followRunLog } = useExecutionRunLog()
-
-
 // ── 缓存查看 ──
 const cacheDialog = ref(false)
 const cacheText = ref('')
@@ -525,6 +632,16 @@ const cleanNlp = (nlp: string) => (nlp || '').replace(/\s*\|\s*YAML已更新[：
 const normalizedSavedNlp = computed(() => cleanNlp(detail.value.nlp || ''))
 const scriptStatus = computed(() => (detail.value.scriptStatus || 'NONE') as 'NONE' | 'RECORDED' | 'STALE')
 const codeModeAvailable = computed(() => scriptStatus.value === 'RECORDED')
+/** 用户是否配置了个人执行机地址：存量用例无执行配置时，有则默认本地执行，否则默认平台节点 */
+const hasUserExecuteServiceUrl = computed(() => !!authStore.user?.executeServiceUrl?.trim())
+/** 用例生效执行配置：已保存配置优先，存量无配置给默认值（不登录 / NLP / 有头 / 深度定位 / 执行方式默认规则） */
+const effectiveExecutionConfig = computed<CaseExecutionConfig>(() => {
+  const config = parseCaseExecutionConfig(detail.value.executionConfig, hasUserExecuteServiceUrl.value)
+  const matched = modeOptionState({ yaml: !!yamlContent.value.trim(), code: codeModeAvailable.value })
+    .find(o => o.mode === config.executionMode)
+  if (!matched || !matched.available) config.executionMode = 'NLP'
+  return config
+})
 const scriptDirty = computed(() => scriptDraft.value !== (detail.value.script || ''))
 const nlpLineCount = computed(() => nlpText.value.split('\n').length)
 const reportAvailable = computed(() => Boolean(detail.value.htmlReportPath))
@@ -584,6 +701,10 @@ const fetchCaseDetail = async () => {
   try {
     const res = await getCase(id) as unknown as TestCase
     detail.value = res || {}
+    // 恢复“执行中”状态：以最近报告状态为准（离开页面重新进入仍能正确展示停止/执行中）
+    executing.value = isActiveReportStatus(res?.lastReportStatus)
+    if (executing.value && res?.lastReportId) startReportWatch(res.lastReportId)
+    else clearReportWatch()
     nlpText.value = cleanNlp(res?.nlp || '')
     initSteps()
     yamlContent.value = res?.yamlFlow || extractYamlFromScript(res?.script || '')
@@ -617,6 +738,8 @@ const refreshExecutionResult = async () => {
       status: res.status,
       executedAt: res.executedAt,
       htmlReportPath: res.htmlReportPath,
+      lastReportId: res.lastReportId,
+      lastReportStatus: res.lastReportStatus,
       scriptStatus: res.scriptStatus,
       scriptRecordedAt: res.scriptRecordedAt,
     }
@@ -624,70 +747,61 @@ const refreshExecutionResult = async () => {
   } catch { /* 刷新失败不阻断 */ }
 }
 
-// ── 执行状态轮询：规则统一在 utils/executionPolling，组件卸载时自动中止 ──
-const executionPoller = useExecutionPoller(getExecutionStatus)
+/** 打开执行配置弹窗：以当前生效配置为初值，保存后写入用例执行配置字段 */
+const openExecutionConfig = () => {
+  if (!detail.value.id) { ElMessage.warning('缺少用例 ID'); return }
+  executionConfigVisible.value = true
+}
 
-const startPolling = async (executionId: string) => {
-  const outcome = await executionPoller.run(executionId, {
-    // 实时进度连不上时，用轮询到的状态补过程日志
-    onUpdate: (status) => {
-      if (runLive.value) return
-      if (status.status === 'queued') addRunLog('任务排队中…')
-      else if (status.status === 'running') addRunLog('执行机正在执行…')
-    },
-  })
-  if (outcome.kind === 'aborted') return
-  executing.value = false
-  await refreshExecutionResult()
-  // 实时流已经记过终态时，这里不再重复补结论行（提示与状态照常更新）
-  const logged = runStreamEnded.value
-  switch (outcome.kind) {
-    case 'completed':
-      if (!logged) {
-        addRunLog('执行完成', 'success')
-        if (outcome.reportUrl) addRunLog(`HTML 报告: ${outcome.reportUrl}`)
-      }
-      finishRunLog('success')
-      ElMessage.success('执行完成')
-      break
-    case 'failed':
-      if (!logged) {
-        addRunLog(`执行失败: ${outcome.error || '执行机返回失败'}`, 'error')
-        if (outcome.reportUrl) addRunLog(`HTML 报告: ${outcome.reportUrl}`)
-      }
-      finishRunLog('failed')
-      ElMessage.error(outcome.error || '执行失败')
-      break
-    case 'cancelled':
-      if (!logged) addRunLog(`执行已取消: ${outcome.error || '执行机返回已取消'}`, 'warning')
-      finishRunLog('failed')
-      ElMessage.error(outcome.error || '执行已取消')
-      break
-    case 'timeout':
-      if (!logged) addRunLog('执行超时，请稍后到报告中心查看结果', 'error')
-      finishRunLog('failed')
-      ElMessage.warning(`${outcome.error}，请稍后在报告中心查看结果`)
-      break
-    default:
-      // expired：任务不存在或已过期；network_error：连续查询失败
-      if (!logged) addRunLog(`执行失败: ${outcome.error}`, 'error')
-      finishRunLog('failed')
-      ElMessage.error(outcome.error)
+/** 保存执行配置到用例（execution_config），同时同步旧的执行模式 / 登录绑定字段 */
+const saveExecutionConfig = async (payload: ExecuteConfirmPayload) => {
+  const id = detail.value.id
+  if (!id) { ElMessage.warning('缺少用例 ID'); return }
+  const current = effectiveExecutionConfig.value
+  const config: CaseExecutionConfig = {
+    dispatchMode: payload.dispatchMode || current.dispatchMode,
+    loginMethodId: payload.loginMethodId ?? current.loginMethodId,
+    executionMode: payload.executionMode,
+    headless: payload.headless,
+    deepLocate: payload.deepLocate === true,
+    replanningCycleLimit: payload.replanningCycleLimit ?? null,
+    params: payload.params || {},
+  }
+  const serialized = serializeCaseExecutionConfig(config)
+  try {
+    const updated = await updateCase(String(id), {
+      executionConfig: serialized,
+      executionMode: config.executionMode,
+      loginMethodId: config.loginMethodId,
+    }) as unknown as TestCase
+    detail.value = {
+      ...detail.value,
+      ...(updated || {}),
+      executionConfig: updated?.executionConfig ?? serialized,
+      executionMode: config.executionMode,
+      loginMethodId: updated?.loginMethodId ?? config.loginMethodId,
+    }
+    executionMode.value = config.executionMode
+    await reloadLoginMethods()
+    ElMessage.success('执行配置已保存')
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '保存执行配置失败')
   }
 }
 
-/** 执行前校验：测试地址（执行方式 / 录制脚本可用性由执行确认框按可用性禁用）；通过后弹出执行确认框 */
-const openConfirm = () => {
+/** 执行前校验：测试地址；通过后直接按已保存的执行配置执行 */
+const handleExecute = async () => {
+  if (executing.value) return
   if (!detail.value.id) { ElMessage.warning('缺少用例 ID'); return }
   if (!requireUrl()) return
-  confirmVisible.value = true
+  await doExecute(effectiveExecutionConfig.value)
 }
 
 /**
- * 执行确认后发起执行：未保存的改动先落库，保证执行内容与界面一致；
- * 执行方式与有头 / 无头取弹窗里的选择，只对本次生效（勾了"设为默认"才把执行方式写回用例）。
+ * 按用例执行配置发起执行：未保存的改动先落库，保证执行内容与界面一致；
+ * 登录账户 / 执行模式 / 有头无头 / 定位精度 / 执行方式 / 参数覆盖均取配置。
  */
-const doExecute = async (payload: ExecuteConfirmPayload) => {
+const doExecute = async (config: CaseExecutionConfig) => {
   const id = detail.value.id
   if (!id) { ElMessage.warning('缺少用例 ID'); return }
   if (dirty.value) {
@@ -695,58 +809,37 @@ const doExecute = async (payload: ExecuteConfirmPayload) => {
     if (!saved) return
   }
 
-  // 勾了"设为该用例的默认执行方式"：写回用例，之后打开弹窗默认选中它
-  const mode = payload.executionMode || executionMode.value
-  if (payload.rememberMode && mode !== (detail.value.executionMode || 'NLP')) {
-    try {
-      await updateCase(String(id), { executionMode: mode }) as unknown as TestCase
-      executionMode.value = mode
-      detail.value = { ...detail.value, executionMode: mode }
-      ElMessage.success(`已将该用例的默认执行方式设为${mode === 'YAML' ? 'YAML 脚本执行' : mode === 'CODE' ? '代码脚本执行' : '自然语言执行'}`)
-    } catch (e: any) {
-      ElMessage.error(e?.response?.data?.error || e?.message || '更新执行方式失败')
-      return
-    }
-  }
-
-  // 换登录账户（含在弹窗里新建的账户）：直接写回用例绑定，之后随时可以再改
-  if (payload.loginMethodId !== undefined) {
-    const decision = loginDecision({
-      selected: payload.loginMethodId,
-      caseLoginMethodId: detail.value.loginMethodId,
-      environmentDefaultLoginId: caseEnv.value?.defaultLoginMethodId,
-    })
-    // 做不到用户的选择（例如环境有默认账户时选"不登录"）：说明原因并中止，不按别的账户执行
-    if (decision.warning) { ElMessage.warning(decision.warning); return }
-    if (decision.persist !== null) {
-      try {
-        const updated = await updateCase(String(id), { loginMethodId: decision.persist }) as unknown as TestCase
-        detail.value = { ...detail.value, ...(updated || {}), loginMethodId: updated?.loginMethodId ?? decision.persist }
-        await reloadLoginMethods()
-        ElMessage.success('已更新该用例的登录账户')
-      } catch (e: any) {
-        ElMessage.error(e?.response?.data?.error || e?.message || '更新登录账户失败')
-        return
-      }
-    }
-  }
-
   executing.value = true
   try {
-    const headless = payload.headless ?? configStore.aiConfig.browserMode === 'headless'
+    const mode = config.executionMode
     const customYaml = mode === 'YAML' ? yamlContent.value : undefined
-    const res = await caseStore.runCase(String(id), customYaml, headless, mode, payload) as any
+    const options = {
+      loginMethodId: config.loginMethodId,
+      params: Object.keys(config.params || {}).length ? config.params : undefined,
+      deepLocate: config.deepLocate,
+      replanningCycleLimit: config.replanningCycleLimit ?? undefined,
+      dispatchMode: config.dispatchMode,
+    }
+    const res = await caseStore.runCase(String(id), customYaml, config.headless, mode, options) as any
     const executionId = res?.executionId
     if (!executionId) {
       executing.value = false
       ElMessage.error(res?.errorDetail || res?.response?.data?.error || '执行提交失败')
       return
     }
-    // 运行日志：先记录提交，再接引擎实时进度；结论由状态轮询给出
-    startRunLog()
-    addRunLog(`执行任务已提交，任务 ID: ${executionId}`)
-    void followRunLog(executionId)
-    startPolling(executionId)
+    clearReportWatch()
+    const reportId = res?.reportId ? Number(res.reportId) : null
+    detail.value = { ...detail.value, lastReportId: reportId ?? detail.value.lastReportId ?? null, lastReportStatus: 'running' }
+    // 提交成功后默认打开一次执行记录抽屉（关闭后不重复弹出，可通过「查看测试记录」再次打开）
+    if (reportId) {
+      stepsDrawerReportId.value = reportId
+      stepsDrawerVisible.value = true
+      // 以报告步骤接口轮询执行状态：终态后复位按钮、刷新用例并提示结果
+      startReportWatch(reportId)
+    } else {
+      executing.value = false
+      await refreshExecutionResult()
+    }
   } catch (e: any) {
     executing.value = false
     ElMessage.error(e?.message || '执行失败')
@@ -981,7 +1074,7 @@ const bindableLoginMethods = computed(() => loginMethods.value.filter(m => m.typ
 const confirmLoginCandidates = computed(() => candidateAccounts(
   loginMethods.value,
   caseEnv.value?.defaultLoginMethodId,
-  detail.value.loginMethodId || caseEnv.value?.defaultLoginMethodId,
+  effectiveExecutionConfig.value.loginMethodId || detail.value.loginMethodId || caseEnv.value?.defaultLoginMethodId,
 ))
 /** 选"不登录"时的入口：用例测试地址，其次 YAML 里的 web.url（与后端取目标网址的顺序一致）；都没有则弹窗拦截 */
 const noLoginEntryUrl = computed(() => testUrl.value.trim()
@@ -1147,6 +1240,10 @@ onMounted(async () => {
   await configStore.fetchAIConfig()
   await caseStore.fetchCases()
   await fetchCaseDetail()
+})
+
+onBeforeUnmount(() => {
+  clearReportWatch()
 })
 </script>
 

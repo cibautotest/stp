@@ -1,6 +1,6 @@
 // ── 队列任务 ──
 
-import type { KafkaConfig, LoginMethodPayload } from '../models/test-case.js';
+import type { ExecutionModel, KafkaConfig, LoginMethodPayload } from '../models/test-case.js';
 
 export interface QueueTask {
   executionId: string;
@@ -20,6 +20,8 @@ export interface QueueTask {
   trafficTaggingEnabled?: boolean;
   kafkaConfig?: KafkaConfig;
   loginMethod?: LoginMethodPayload;
+  /** 平台下发的执行模型；未配置时为空 */
+  executionModel?: ExecutionModel | null;
   targetUrl?: string;
   /** Midscene 深度定位 / 重规划次数（请求透传，缺省按默认） */
   deepLocate?: boolean | null;
@@ -28,6 +30,12 @@ export interface QueueTask {
   params?: Record<string, string>;
   /** 缓存分片标识；缺省沿用 caseId */
   cacheKey?: string;
+  /** 平台预创建的报告 ID */
+  reportId?: string;
+  /** 计划内执行顺序：SERIAL / PARALLEL */
+  executionConcurrency?: 'SERIAL' | 'PARALLEL';
+  /** 串行分组键：同组用例串行执行 */
+  serialGroupKey?: string;
 }
 
 // ── 队列接口 ──

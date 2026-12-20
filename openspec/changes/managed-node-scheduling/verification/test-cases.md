@@ -1,6 +1,8 @@
 # 验收用例：managed-node-scheduling
 
-> 单测代码位置：后端 `platform-service/src/test/java/com/smarttesting/platform/service/`（`ExecutionDispatcherTest`、`JobQueueServiceTest`、`ExecutionReconcilerTest`、`BatchFinalizationServiceTest`、`EngineImageServiceTest`）；前端 `frontend/src/utils/`（`execution-status.test.ts`）。
+> 单测代码位置：后端 `platform-service/src/test/java/com/smarttesting/platform/service/`（`ExecutionDispatcherTest`、`JobQueueServiceTest`、`ExecutionJobStateServiceTest`、`ExecutionReconcilerTest`、`BatchFinalizationServiceTest`、`EngineImageServiceTest`、`ExecutionCallbackLedgerTest`）；前端 `frontend/src/utils/`（`execution-status.test.ts`、`executionPolling.test.ts`）；执行引擎 `execute-service/test/`（`merge-report-name.test.ts`、`orchestrator-report-name.test.ts`，A10 修复的回归测试）。
+>
+> 验收结果见 `report.md`，证据见 `evidence.md`（2026-12-14：U1–U10、A1–A12 全部通过）。
 
 ## 单元测试（red-green）
 

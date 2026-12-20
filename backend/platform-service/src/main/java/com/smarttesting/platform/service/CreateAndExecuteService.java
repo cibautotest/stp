@@ -1,15 +1,12 @@
 package com.smarttesting.platform.service;
 
 import com.smarttesting.platform.entity.Environment;
-import com.smarttesting.platform.entity.ExecutionRecord;
 import com.smarttesting.platform.entity.LoginMethod;
 import com.smarttesting.platform.entity.TestCase;
-import com.smarttesting.platform.mapper.ExecutionRecordMapper;
 import com.smarttesting.platform.util.CaseContentDigest;
 import com.smarttesting.platform.model.CreateAndExecuteRequest;
 import com.smarttesting.platform.model.CreateAndExecuteResponse;
 import com.smarttesting.platform.model.ExecuteRequest;
-import com.smarttesting.platform.model.ExecuteResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -33,13 +30,10 @@ public class CreateAndExecuteService {
     private TestCaseService testCaseService;
 
     @Resource
-    private ExecuteServiceGateway executeServiceGateway;
+    private AiConfigService aiConfigService;
 
     @Resource
-    private ExecuteServiceUrlResolver executeServiceUrlResolver;
-
-    @Resource
-    private ExecutionRecordMapper executionRecordMapper;
+    private ExecutionDispatcher executionDispatcher;
 
     @Resource
     private ProjectExecutionSettingsService projectExecutionSettingsService;
@@ -55,6 +49,9 @@ public class CreateAndExecuteService {
 
     @Resource
     private EnvironmentService environmentService;
+
+    @Resource
+    private ExecutionReportService executionReportService;
 
     /**
      * 创建用例并触发异步执行
@@ -109,6 +106,8 @@ public class CreateAndExecuteService {
         // Midscene 调优（插件导出弹窗可选）：不传时保持为空，执行机按默认处理
         executeRequest.setDeepLocate(request.getDeepLocate());
         executeRequest.setReplanningCycleLimit(request.getReplanningCycleLimit());
+        // 执行模型：平台配置了才下发，未配置时执行端沿用自身配置
+        executeRequest.setExecutionModel(aiConfigService.resolveExecutionModel());
         // yamlScript: 优先使用 customYaml（已转好的 YAML），fallback 到 NLP 原始文本
         executeRequest.setNlp(request.getNlp());
         String mode = "YAML".equalsIgnoreCase(request.getExecutionMode()) ? "YAML" : "NLP";
@@ -140,6 +139,8 @@ public class CreateAndExecuteService {
                 payload.setPassword(lm.getPassword());
                 payload.setStepsNlp(lm.getStepsNlp());
                 payload.setYamlScript(lm.getYamlScript());
+                // 平台保存的登录缓存随请求下发；平台没有时不带
+                payload.setCacheContent(lm.getCacheContent());
                 executeRequest.setLoginMethod(payload);
                 log.info("[CreateAndExecute] Login method injected: id={}, type={}, role={}", lm.getId(), lm.getType(), lm.getRoleName());
             }
@@ -151,14 +152,15 @@ public class CreateAndExecuteService {
 
         String executionId = null;
         String execError = null;
-        String executeServiceUrl = null;
         try {
-            log.info("[CreateAndExecute] Calling execute asyncExecute for case: {}", caseId);
-            executeServiceUrl = executeServiceUrlResolver.resolve(userId, request.getProjectId());
-            ExecuteResponse response = executeServiceGateway.asyncExecute(executeServiceUrl, executeRequest);
-            executionId = response != null ? response.getExecutionId() : null;
+            log.info("[CreateAndExecute] Dispatching case: {}", caseId);
+            executionId = executionDispatcher.dispatch(ExecutionDispatcher.DispatchCommand
+                    .of(executeRequest, userId, request.getProjectId(), caseId, ExecutionDispatcher.TRIGGER_CREATE_AND_EXECUTE)
+                    .record(CaseContentDigest.digest(testCase), parameterContext)
+                    .reportEnvironmentId(request.getEnvironmentId())
+                    .reportTriggerType(com.smarttesting.platform.util.ReportConstants.TRIGGER_MANUAL));
         } catch (Exception e) {
-            log.error("[CreateAndExecute] Execute asyncExecute call failed for case: {}", caseId, e);
+            log.error("[CreateAndExecute] Dispatch failed for case: {}", caseId, e);
             execError = "Failed to submit execution to execute service: " + e.getMessage();
         }
 
@@ -179,15 +181,14 @@ public class CreateAndExecuteService {
             return result;
         }
 
-        // 创建执行记录（记录下发时的用例内容哈希，供录制脚本 STALE 竞态判定）
-        createExecutionRecord(caseId, executionId, executeServiceUrl, CaseContentDigest.digest(testCase), parameterContext);
-
         log.info("[CreateAndExecute] Execution submitted: caseId={}, executionId={}", caseId, executionId);
 
         // Step 3: 返回成功结果
         CreateAndExecuteResponse result = new CreateAndExecuteResponse();
         result.setCaseId(caseId);
         result.setExecutionId(executionId);
+        com.smarttesting.platform.entity.Report report = executionReportService.findByExecutionId(executionId);
+        result.setReportId(report == null ? null : report.getId());
         result.setSuccess(true);
         result.setPageDataConflicts(pageDataConflicts);
         return result;
@@ -211,24 +212,6 @@ public class CreateAndExecuteService {
         }
         log.info("[CreateAndExecute] Page data imported: environment={}, groups={}", environment.getId(), request.getMidsceneJson().keySet());
         return conflicts;
-    }
-
-    private void createExecutionRecord(String caseId, String executionId, String executeServiceUrl, String dispatchedContentHash,
-                                       CaseExecutionService.ParameterContext parameterContext) {
-        ExecutionRecord record = new ExecutionRecord();
-        record.setCaseId(caseId);
-        record.setExecutionId(executionId);
-        record.setExecuteServiceUrl(executeServiceUrl);
-        record.setDispatchedContentHash(dispatchedContentHash);
-        record.setStatus("RUNNING");
-        if (parameterContext != null) {
-            record.setEnvironmentId(parameterContext.getEnvironmentId());
-            record.setParamsSnapshot(parameterContext.toSnapshotJson());
-        }
-        record.setCreatedAt(LocalDateTime.now());
-        record.setUpdatedAt(LocalDateTime.now());
-        executionRecordMapper.insert(record);
-        log.info("[CreateAndExecute] ExecutionRecord created: caseId={}, executionId={}", caseId, executionId);
     }
 
     /**

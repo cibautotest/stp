@@ -37,6 +37,9 @@
         <span class="stat-item running">
           <el-icon><Loading /></el-icon> 执行中 {{ progress?.running || 0 }}
         </span>
+        <span v-if="progress?.waiting" class="stat-item waiting">
+          <el-icon><Clock /></el-icon> 等待中 {{ progress.waiting }}
+        </span>
       </div>
 
       <div class="case-list">
@@ -48,14 +51,15 @@
         >
           <el-icon v-if="c.status === 'SUCCESS'" class="case-icon success"><CircleCheck /></el-icon>
           <el-icon v-else-if="c.status === 'FAILED'" class="case-icon failed"><CircleClose /></el-icon>
+          <el-icon v-else-if="c.status === 'PENDING'" class="case-icon waiting"><Clock /></el-icon>
           <el-icon v-else class="case-icon running"><Loading /></el-icon>
           <span class="case-name" :title="c.caseName || c.caseId">{{ c.caseName || c.caseId }}</span>
           <el-tag
-            :type="c.status === 'SUCCESS' ? 'success' : c.status === 'FAILED' ? 'danger' : 'warning'"
+            :type="c.status === 'SUCCESS' ? 'success' : c.status === 'FAILED' ? 'danger' : c.status === 'PENDING' ? 'info' : 'warning'"
             size="small"
             class="case-tag"
           >
-            {{ c.status === 'SUCCESS' ? '成功' : c.status === 'FAILED' ? '失败' : '执行中' }}
+            {{ c.status === 'SUCCESS' ? '成功' : c.status === 'FAILED' ? '失败' : c.status === 'PENDING' ? '等待中' : '执行中' }}
           </el-tag>
         </div>
       </div>
@@ -77,7 +81,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onUnmounted, watch } from 'vue'
-import { CircleCheck, CircleClose, Loading, Document } from '@element-plus/icons-vue'
+import { CircleCheck, CircleClose, Clock, Loading, Document } from '@element-plus/icons-vue'
 import { getBatchProgress } from '@/api/cases'
 import type { BatchProgress } from '@/types'
 
@@ -184,6 +188,7 @@ onUnmounted(() => {
       &.success { color: var(--el-color-success); }
       &.failed { color: var(--el-color-danger); }
       &.running { color: var(--el-color-warning); }
+      &.waiting { color: var(--el-color-info); }
     }
   }
   .case-list {
@@ -199,6 +204,7 @@ onUnmounted(() => {
       border-bottom: 1px solid var(--color-border-extra-light);
       &:last-child { border-bottom: none; }
       &.running { background: var(--el-color-warning-light-9); }
+      &.waiting { background: var(--el-color-info-light-9); }
       &.failed { background: var(--el-color-danger-light-9); }
       &.success { background: var(--el-color-success-light-9); }
       .case-icon { font-size: 16px; flex-shrink: 0; }

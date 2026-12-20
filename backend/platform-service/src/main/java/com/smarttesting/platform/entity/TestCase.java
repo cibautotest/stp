@@ -78,6 +78,10 @@ public class TestCase {
     @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML", "CODE"})
     private String executionMode;
 
+    @Size(max = 20000, message = "executionConfig length must be at most 20000")
+    @Schema(description = "Per-case execution configuration JSON (dispatchMode/loginMethodId/executionMode/headless/deepLocate/replanningCycleLimit/params); null = defaults", maxLength = 20000)
+    private String executionConfig;
+
     @Size(max = 200000, message = "script length must be at most 200000")
     @Schema(description = "Recorded Playwright TypeScript script (async function run(stp)), only for CODE mode", maxLength = 200000)
     private String script;
@@ -126,6 +130,13 @@ public class TestCase {
     @Size(max = 1000, message = "fullReportPath length must be at most 1000")
     @Schema(description = "Full report path", maxLength = 1000)
     private String fullReportPath;
+
+    @Schema(description = "最近一次手动/创建即执行/批量执行报告ID（测试计划内报告不写入）")
+    private Long lastReportId;
+
+    @TableField(exist = false)
+    @Schema(description = "最近报告状态（查询时补充）")
+    private String lastReportStatus;
 
     @Size(max = 500000, message = "cacheContent length must be at most 500000")
     @Schema(description = "Midscene UI cache content", maxLength = 500000)

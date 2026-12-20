@@ -1,5 +1,6 @@
 package com.smarttesting.platform.service;
 
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.smarttesting.platform.entity.LoginMethod;
 import com.smarttesting.platform.entity.TestCase;
@@ -16,8 +17,11 @@ public class LoginMethodService extends ServiceImpl<LoginMethodMapper, LoginMeth
     @Resource private EnvironmentService environmentService;
 
     public List<LoginMethod> listByProject(String projectId) {
-        return lambdaQuery().eq(LoginMethod::getProjectId, projectId)
+        List<LoginMethod> methods = lambdaQuery().eq(LoginMethod::getProjectId, projectId)
                 .orderByAsc(LoginMethod::getCreatedAt).list();
+        // 缓存内容只在执行时下发给执行端，业务接口不返回
+        methods.forEach(method -> method.setCacheContent(null));
+        return methods;
     }
 
     public void createMethod(LoginMethod method) {
@@ -34,6 +38,8 @@ public class LoginMethodService extends ServiceImpl<LoginMethodMapper, LoginMeth
         if (method.getEnabled() == null) {
             method.setEnabled(1);
         }
+        // 缓存内容只能由执行端通过内部回传接口写入，创建时忽略客户端传入的值
+        method.setCacheContent(null);
         method.setCreatedAt(LocalDateTime.now());
         method.setUpdatedAt(LocalDateTime.now());
         save(method);
@@ -49,12 +55,29 @@ public class LoginMethodService extends ServiceImpl<LoginMethodMapper, LoginMeth
             method.setProjectId(existing.getProjectId());
         }
         // enabled 未提交（null）时保持原值：updateById 默认忽略 null 字段
-        // 登录核心信息变更 → 旧缓存（login_{id}）必然失效，重置为 uncached（执行时重新登录生成缓存）
-        if (hasLoginContentChanged(existing, method)) {
+        // 登录核心信息变更 → 旧缓存（login_{id}）必然失效：状态重置为 uncached，并清空平台保存的缓存内容
+        boolean loginContentChanged = hasLoginContentChanged(existing, method);
+        if (loginContentChanged) {
             method.setCacheStatus("uncached");
         }
+        // 更新请求中携带的缓存内容一律忽略（只能由执行端回传写入）
+        method.setCacheContent(null);
         method.setUpdatedAt(LocalDateTime.now());
-        updateById(method);
+        if (loginContentChanged) {
+            // 按主键更新会跳过 null 字段，清空缓存内容需要在更新语句里显式置空（写法与 EnvironmentService 清空默认账户一致）
+            baseMapper.update(method, new UpdateWrapper<LoginMethod>()
+                    .eq("id", method.getId())
+                    .set("cache_content", null));
+        } else {
+            updateById(method);
+        }
+    }
+
+    /** 覆盖登录缓存内容（仅由执行引擎通过内部回传接口调用） */
+    public void updateCacheContent(String id, String cacheContent) {
+        baseMapper.update(null, new UpdateWrapper<LoginMethod>()
+                .eq("id", id)
+                .set("cache_content", cacheContent));
     }
 
     /**

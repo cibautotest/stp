@@ -38,10 +38,9 @@ class CaseExecutionParameterTest {
     @Mock private TestCaseService testCaseService;
     @Mock private LoginMethodService loginMethodService;
     @Mock private ProjectExecutionSettingsService projectExecutionSettingsService;
+    @Mock private AiConfigService aiConfigService;
     @Mock private EnvironmentService environmentService;
-    @Mock private ExecuteServiceUrlResolver executeServiceUrlResolver;
-    @Mock private ExecuteServiceGateway executeServiceGateway;
-    @Mock private ExecutionRecordMapper executionRecordMapper;
+    @Mock private ExecutionDispatcher executionDispatcher;
     @Spy private ParameterService parameterService = new ParameterService();
 
     @InjectMocks
@@ -222,17 +221,16 @@ class CaseExecutionParameterTest {
         t.setEnvironmentId("e1");
         when(testCaseService.getById("c1")).thenReturn(t);
         when(environmentService.resolveForCase("p1", null, "e1")).thenReturn(env("e1", "{\"custName\":\"李四\"}"));
-        when(executeServiceUrlResolver.resolve(null, "p1")).thenReturn("http://engine:3001");
-        ExecuteResponse resp = new ExecuteResponse();
-        resp.setExecutionId("ex1");
-        when(executeServiceGateway.asyncExecute(anyString(), any())).thenReturn(resp);
+        when(executionDispatcher.dispatch(any())).thenReturn("ex1");
 
         service.execute("c1", null, null, null, null, "NLP", new CaseExecutionService.ExecutionOptions(null, mapOf("custName", "王五")));
 
-        ArgumentCaptor<ExecutionRecord> captor = ArgumentCaptor.forClass(ExecutionRecord.class);
-        verify(executionRecordMapper).insert(captor.capture());
-        assertThat(captor.getValue().getEnvironmentId()).isEqualTo("e1");
-        assertThat(captor.getValue().getParamsSnapshot()).contains("\"custName\":\"王五\"");
+        // 环境与参数快照随派发命令交给账本写入
+        ArgumentCaptor<ExecutionDispatcher.DispatchCommand> captor = ArgumentCaptor.forClass(ExecutionDispatcher.DispatchCommand.class);
+        verify(executionDispatcher).dispatch(captor.capture());
+        assertThat(captor.getValue().getParameterContext().getEnvironmentId()).isEqualTo("e1");
+        assertThat(captor.getValue().getParameterContext().toSnapshotJson()).contains("\"custName\":\"王五\"");
+        assertThat(captor.getValue().getTriggerType()).isEqualTo(ExecutionDispatcher.TRIGGER_SINGLE);
     }
 
     @Test
@@ -240,21 +238,20 @@ class CaseExecutionParameterTest {
     void agentTuningPassedToEngine() {
         TestCase t = tc("c1", "点击登录");
         when(testCaseService.getById("c1")).thenReturn(t);
-        when(executeServiceUrlResolver.resolve(null, "p1")).thenReturn("http://engine:3001");
-        ExecuteResponse resp = new ExecuteResponse();
-        resp.setExecutionId("ex1");
-        when(executeServiceGateway.asyncExecute(anyString(), any())).thenReturn(resp);
+        when(executionDispatcher.dispatch(any())).thenReturn("ex1");
 
         service.execute("c1", null, null, null, null, "NLP",
                 CaseExecutionService.ExecutionOptions.of(null, null, null, true, 5));
         service.execute("c1", null, null, null, null, "NLP", null);
 
-        ArgumentCaptor<ExecuteRequest> captor = ArgumentCaptor.forClass(ExecuteRequest.class);
-        verify(executeServiceGateway, org.mockito.Mockito.times(2)).asyncExecute(anyString(), captor.capture());
-        assertThat(captor.getAllValues().get(0).getDeepLocate()).isTrue();
-        assertThat(captor.getAllValues().get(0).getReplanningCycleLimit()).isEqualTo(5);
-        assertThat(captor.getAllValues().get(1).getDeepLocate()).isNull();
-        assertThat(captor.getAllValues().get(1).getReplanningCycleLimit()).isNull();
+        ArgumentCaptor<ExecutionDispatcher.DispatchCommand> captor = ArgumentCaptor.forClass(ExecutionDispatcher.DispatchCommand.class);
+        verify(executionDispatcher, org.mockito.Mockito.times(2)).dispatch(captor.capture());
+        ExecuteRequest tuned = captor.getAllValues().get(0).getRequest();
+        assertThat(tuned.getDeepLocate()).isTrue();
+        assertThat(tuned.getReplanningCycleLimit()).isEqualTo(5);
+        ExecuteRequest plain = captor.getAllValues().get(1).getRequest();
+        assertThat(plain.getDeepLocate()).isNull();
+        assertThat(plain.getReplanningCycleLimit()).isNull();
     }
 
     private static Map<String, String> mapOf(String... kv) {

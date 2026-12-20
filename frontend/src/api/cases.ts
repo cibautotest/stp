@@ -82,9 +82,11 @@ export interface ExecuteOptions {
   deepLocate?: boolean
   /** Midscene 每步重规划次数上限（1–50）；不带 = 默认 */
   replanningCycleLimit?: number
+  /** 执行方式：平台节点 / 本地执行机；不带 = 按用例执行配置或用户地址默认规则 */
+  dispatchMode?: 'PLATFORM' | 'LOCAL'
 }
 export const executeCase = (id: string, customYaml?: string, headless?: boolean, executionMode: ExecutionMode = 'NLP', options?: ExecuteOptions) => {
-  return request.post<{ caseId: string; executionId: string }>(`/platform/execute/cases/${encodeURIComponent(id)}`, {
+  return request.post<{ caseId: string; executionId: string; reportId?: number | null }>(`/platform/execute/cases/${encodeURIComponent(id)}`, {
     customYaml: customYaml || '',
     headless,
     executionMode,
@@ -93,7 +95,8 @@ export const executeCase = (id: string, customYaml?: string, headless?: boolean,
     // 空串有含义（本次不登录），不能用 || undefined 吞掉
     loginMethodId: options?.loginMethodId ?? undefined,
     deepLocate: options?.deepLocate === true ? true : undefined,
-    replanningCycleLimit: typeof options?.replanningCycleLimit === 'number' ? options.replanningCycleLimit : undefined
+    replanningCycleLimit: typeof options?.replanningCycleLimit === 'number' ? options.replanningCycleLimit : undefined,
+    dispatchMode: options?.dispatchMode || undefined
   })
 }
 
@@ -158,7 +161,7 @@ export const createAndExecute = (data: {
   executionMode?: ExecutionMode
   environmentId?: string | null
 }) => {
-  return request.post<{ caseId: string; executionId: string | null; success: boolean; error?: string }>('/platform/execute/create-and-execute', data)
+  return request.post<{ caseId: string; executionId: string | null; reportId?: number | null; success: boolean; error?: string }>('/platform/execute/create-and-execute', data)
 }
 
 // 调试当前草稿：仅执行，不创建测试用例。

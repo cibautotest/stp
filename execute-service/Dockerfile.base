@@ -1,0 +1,52 @@
+# 执行引擎基础镜像：Node + Debian 运行库 + Google Chrome + 中文字体 + pnpm 依赖
+# 仅在基础环境 / 系统依赖 / Chrome / package.json / pnpm-lock.yaml 变化时需要重建；
+# 日常 execute-service 代码改动只需基于该镜像构建 Dockerfile（执行镜像），不再重复装浏览器和依赖。
+#
+# 构建示例（在 execute-service 目录执行）：
+#   docker build -f Dockerfile.base -t stp/execute-base:1.0.0 .
+# 内网/镜像源示例：
+#   docker build -f Dockerfile.base \
+#     --build-arg NODE_IMAGE=<制品库地址>/library/node:20-bookworm-slim \
+#     --build-arg NPM_REGISTRY=<npm 源地址> \
+#     --build-arg APT_MIRROR=<Debian 软件源地址> \
+#     --build-arg APT_SECURITY_MIRROR=<Debian 安全更新源地址> \
+#     --build-arg CHROME_DEB_URL=<Chrome 安装包地址> \
+#     -t stp/execute-base:1.0.0 .
+ARG NODE_IMAGE=node:20-bookworm-slim
+FROM ${NODE_IMAGE}
+
+ARG CHROME_DEB_URL=https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+ARG APT_MIRROR=http://deb.debian.org/debian
+ARG APT_SECURITY_MIRROR=http://deb.debian.org/debian-security
+ARG NPM_REGISTRY=https://registry.npmjs.org
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# 网络不稳定时 apt 自动重试；安装中文字体、时区、wget 与 Google Chrome 稳定版
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
+ && sed -i "s|http://deb.debian.org/debian-security|${APT_SECURITY_MIRROR}|g; s|http://deb.debian.org/debian|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates wget fonts-noto-cjk fonts-liberation tzdata locales \
+ && localedef -i zh_CN -f UTF-8 zh_CN.UTF-8 \
+ && wget -q -O /tmp/chrome.deb "${CHROME_DEB_URL}" \
+ && apt-get install -y --no-install-recommends /tmp/chrome.deb \
+ && rm -rf /var/lib/apt/lists/* /tmp/chrome.deb
+
+# 以非 root 运行（基础镜像自带 uid 1000 的 node 用户）；容器内没有 SYS_ADMIN，Chromium 沙箱必须关闭
+ENV TZ=Asia/Shanghai \
+    LANG=zh_CN.UTF-8 \
+    LC_ALL=zh_CN.UTF-8 \
+    CHROMIUM_SANDBOX=false
+
+WORKDIR /app
+
+# 预装项目依赖（含构建阶段所需的 typescript 等 devDependencies），执行镜像构建时无需重新 pnpm install
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile --registry=${NPM_REGISTRY}
+
+# Midscene 运行目录（缓存 / dump / 下载 / 报告）位于工作目录下，需对运行用户可写
+RUN mkdir -p /app/midscene_run && chown -R node:node /app
+
+ENV NODE_ENV=production
+EXPOSE 3001

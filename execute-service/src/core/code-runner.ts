@@ -11,6 +11,8 @@ import { cacheIdFor } from './placeholder.js';
 import type { ApiExchangeProducer } from '../observability/kafka.js';
 import { getConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
+import { parseCallerScriptLine } from './step-plan.js';
+import type { StepContext } from './step-tracker.js';
 
 /** 单步 selector 尝试超时（定位 + 动作各一次） */
 const STEP_TIMEOUT_MS = 15000;
@@ -78,6 +80,8 @@ export class CodeRunner {
     targetUrl?: string,
     screenshotMode?: 'ERROR' | 'ALL',
     cacheKey?: string,
+    /** 步骤执行记录上下文（执行记录页签数据源） */
+    stepCtx?: StepContext,
   ): Promise<ExecutionResult> {
     const startTime = Date.now();
     // 步骤截图模式：ERROR=仅失败/AI兜底步骤（默认，控制报告体积）；ALL=每步截图（人工审读）
@@ -92,16 +96,20 @@ export class CodeRunner {
       await fs.writeFile(path.join(cacheDir, `${cacheId}.cache.yaml`), cacheContent, 'utf8');
     }
 
-    const browser = await chromium.launch({ headless, channel: 'chrome', args: ['--ignore-certificate-errors'] });
+    const browser = await chromium.launch({ headless, channel: 'chrome', chromiumSandbox: getConfig().CHROMIUM_SANDBOX, args: ['--ignore-certificate-errors'] });
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
     const observer = this.yamlRunner.createNetworkObserver(executionId, caseId, producer, trafficTaggingEnabled);
     await observer?.install(context);
     const page = await context.newPage();
+    stepCtx?.tracker.setPage(page);
+    const signal = cancelManager.signalOf(executionId);
+    const onAbort = () => { void browser.close().catch(() => {}); };
+    signal?.addEventListener('abort', onAbort, { once: true });
 
     // 登录阶段：复用现有逻辑（独立缓存、成功回调 cache-status、浏览器不关闭）
     if (loginMethod && loginMethod.type && loginMethod.type !== 'none') {
       progressBus.emit(executionId, { type: 'step_progress', subTask: '正在执行登录阶段...' });
-      await this.yamlRunner.runLoginStage(page, executionId, loginMethod, cacheKey);
+      await this.yamlRunner.runLoginStage(page, executionId, loginMethod, cacheKey, stepCtx);
     }
 
     // 目标页导航（与登录页相同则跳过，避免跳回登录页——语义与 NLP 模式一致）
@@ -458,8 +466,10 @@ export class CodeRunner {
 
       // 脚本为系统录制生成（不含登录凭据），经 new Function 注入受限 stp 上下文执行；
       // 脚本须定义 async function run(stp)
+      // 步骤记录：包装 stp 方法与 page 直接调用，按源码行号映射步骤并在调用结束后上报状态 + 截图
+      const instrumentedStp = stepCtx ? instrumentStp(stp, page, stepCtx) : stp;
       const factory = new Function('stp', `"use strict";\n${script}\n;return run(stp);`);
-      const runFn = factory(stp);
+      const runFn = factory(instrumentedStp);
       if (typeof runFn?.then !== 'function') {
         throw new Error('录制脚本格式无效：未定义 async function run(stp)');
       }
@@ -469,10 +479,10 @@ export class CodeRunner {
       runError = (err as Error)?.message ?? String(err);
       logger.warn({ executionId, caseId, err: runError }, 'CODE 执行失败');
     } finally {
+      signal?.removeEventListener('abort', onAbort);
       await observer?.flush();
       await agentHolder.agent?.destroy().catch(() => {});
       await browser.close().catch(() => {});
-      cancelManager.remove(executionId);
     }
 
     // ── 轻量 HTML 报告（走 Worker 层既有报告上传通道） ──
@@ -522,6 +532,82 @@ function entryOf(steps: CodeStepRecord[], semantic: string): CodeStepRecord {
     if (steps[i].semantic === semantic) return steps[i];
   }
   return steps[steps.length - 1];
+}
+
+/** 步骤插桩共享状态：depth>0 表示正在受跟踪的 stp 方法内部（避免内部 page 调用重复上报） */
+interface StepWrapState {
+  depth: number;
+}
+
+/** 从调用栈解析当前执行脚本源码行号，并映射到步骤计划序号 */
+function resolveCodeStepIndex(stepCtx: StepContext): number | null {
+  const line = parseCallerScriptLine(new Error().stack);
+  if (line == null) return null;
+  return stepCtx.plan.codeStepsByLine[line] ?? null;
+}
+
+/** 包装一次动作调用：按代码行映射步骤序号，调用成功/失败时上报状态并截图 */
+async function trackStepCall<T>(stepCtx: StepContext, state: StepWrapState, fn: () => Promise<T>): Promise<T> {
+  if (state.depth > 0) return fn();
+  const index = resolveCodeStepIndex(stepCtx);
+  if (!index) return fn();
+  state.depth++;
+  stepCtx.tracker.start(index);
+  try {
+    const res = await fn();
+    await stepCtx.tracker.finish(index, 'success');
+    return res;
+  } catch (err) {
+    await stepCtx.tracker.finish(index, 'error', err);
+    throw err;
+  } finally {
+    state.depth--;
+  }
+}
+
+/** 脚本里直接使用的 page（waitForTimeout / keyboard.*）同样按代码行记步骤 */
+function wrapPageForSteps(page: Page, stepCtx: StepContext, state: StepWrapState): Page {
+  const proxy = new Proxy(page, {
+    get(target, prop) {
+      if (prop === 'waitForTimeout') {
+        return (...args: any[]) => trackStepCall(stepCtx, state, () => (target.waitForTimeout as any)(...args));
+      }
+      if (prop === 'keyboard') {
+        const keyboard = target.keyboard as any;
+        return new Proxy(keyboard, {
+          get(kt, kp) {
+            const v = kt[kp];
+            if (typeof v === 'function') {
+              return (...args: any[]) => trackStepCall(stepCtx, state, () => v.apply(kt, args));
+            }
+            return v;
+          },
+        });
+      }
+      const value = (target as any)[prop];
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return proxy as Page;
+}
+
+/** 包装受限 stp 上下文：所有动作方法统一按脚本代码行上报步骤状态 */
+function instrumentStp(stp: StpRunner, page: Page, stepCtx: StepContext): StpRunner {
+  const state: StepWrapState = { depth: 0 };
+  const wrapped: any = {};
+  for (const key of Object.keys(stp) as Array<keyof StpRunner>) {
+    if (key === 'page') {
+      wrapped.page = wrapPageForSteps(page, stepCtx, state);
+      continue;
+    }
+    const value = (stp as any)[key];
+    if (typeof value !== 'function') {
+      wrapped[key] = value;
+      continue;
+    }
+    wrapped[key] = (...args: any[]) => trackStepCall(stepCtx, state, () => value.apply(stp, args));
+  }
+  return wrapped as StpRunner;
 }
 
 /** URL 规范化比较（与 YamlRunner.urlsEqual 同语义） */

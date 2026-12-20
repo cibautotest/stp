@@ -11,6 +11,7 @@ import { WorkerPool } from './worker-pool.js';
 import { getConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { NotFoundError, ValidationError } from '../utils/errors.js';
+import { createExecutionRecord, toQueueTask } from './execution-record.js';
 
 export class Orchestrator {
   private workerPool: WorkerPool;
@@ -36,36 +37,18 @@ export class Orchestrator {
 
     // 1. 校验 YAML（基础校验）
 
-    // 2. 创建执行记录
-    const record = this.createRecord(executionId, input);
+    // 2. 创建执行记录（报告写盘文件名随任务一起确定，批量合并时据此定位文件）
+    const queued = toQueueTask(executionId, input, config);
+    const record = createExecutionRecord(executionId, input);
+    record.reportFileName = queued.reportFileName;
     this.store.save(record);
 
     // 3. 启动进度监听，等待最终结果
     const resultPromise = this.waitForResult(executionId);
 
     // 4. 入队执行（同步等待结果）
-    await this.queue.enqueue({
-      executionId,
-      caseId: input.id,
-      name: input.name,
-      yamlScript: input.yamlScript ?? '',
-      nlp: input.nlp,
-      timeout: input.timeout ?? config.SYNC_TIMEOUT_MS,
-      headless: input.headless ?? config.BROWSER_HEADLESS,
-      cacheContent: input.cacheContent,
-      reportFileName: this.reportFileName(input.name),
-      executionMode: input.executionMode ?? 'NLP',
-      script: input.script,
-      screenshotMode: input.screenshotMode,
-      trafficTaggingEnabled: input.trafficTaggingEnabled ?? config.OBSERVABILITY_ENABLED,
-      kafkaConfig: input.kafkaConfig,
-      loginMethod: input.loginMethod,
-      targetUrl: input.targetUrl,
-      params: input.params,
-      cacheKey: input.cacheKey,
-      deepLocate: input.deepLocate,
-      replanningCycleLimit: input.replanningCycleLimit,
-    });
+    queued.timeout = input.timeout ?? config.SYNC_TIMEOUT_MS;
+    await this.queue.enqueue(queued);
 
     const position = await this.queue.getPosition(executionId);
     this.progressBus.emit(executionId, { type: 'queued', position });
@@ -88,39 +71,19 @@ export class Orchestrator {
 
     // 1. 校验 YAML（基础校验）
 
-    // 2. 创建执行记录
-    const record = this.createRecord(executionId, input);
+    // 2. 创建执行记录（报告写盘文件名随任务一起确定，批量合并时据此定位文件）
+    const queued = toQueueTask(executionId, input, config);
+    const record = createExecutionRecord(executionId, input);
     record.status = 'queued';
+    record.reportFileName = queued.reportFileName;
     this.store.save(record);
 
     // 3. 入队
-    await this.queue.enqueue({
-      executionId,
-      caseId: input.id,
-      name: input.name,
-      yamlScript: input.yamlScript ?? '',
-      nlp: input.nlp,
-      timeout: input.timeout ?? config.EXECUTION_TIMEOUT_MS,
-      headless: input.headless ?? config.BROWSER_HEADLESS,
-      cacheContent: input.cacheContent,
-      reportFileName: this.reportFileName(input.name),
-      executionMode: input.executionMode ?? 'NLP',
-      script: input.script,
-      screenshotMode: input.screenshotMode,
-      trafficTaggingEnabled: input.trafficTaggingEnabled ?? config.OBSERVABILITY_ENABLED,
-      kafkaConfig: input.kafkaConfig,
-      loginMethod: input.loginMethod,
-      targetUrl: input.targetUrl,
-      params: input.params,
-      cacheKey: input.cacheKey,
-      deepLocate: input.deepLocate,
-      replanningCycleLimit: input.replanningCycleLimit,
-    });
+    await this.queue.enqueue(queued);
 
-    // 4. 推送 queued
+    // 4. 推送 queued（只补排队位次，避免用旧记录覆盖 Worker 已写入的状态）
     const position = await this.queue.getPosition(executionId);
-    record.queuePosition = position;
-    this.store.save(record);
+    this.store.update(executionId, { queuePosition: position });
 
     this.progressBus.emit(executionId, {
       type: 'queued',
@@ -222,36 +185,5 @@ export class Orchestrator {
       };
       this.progressBus.subscribe(executionId, handler);
     });
-  }
-
-  // ── 工具 ──
-
-  private createRecord(
-    executionId: string,
-    input: TestCaseInput,
-  ): ExecutionRecord {
-    return {
-      executionId,
-      input: { id: input.id, name: input.name },
-      yamlScript: input.yamlScript ?? '',
-      status: 'pending',
-      progress: 0,
-      startedAt: null,
-      completedAt: null,
-      duration: null,
-      reportUrl: null,
-      error: null,
-      result: null,
-      queuePosition: -1,
-    };
-  }
-
-  private reportFileName(name: string): string {
-    const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
-    const safeName = (name || '')
-      .replace(/[\\/:*?"<>|\r\n\t]+/g, '_')
-      .trim()
-      .slice(0, 80) || 'test-case';
-    return `${safeName}-${stamp}`;
   }
 }

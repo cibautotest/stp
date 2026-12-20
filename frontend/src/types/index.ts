@@ -4,6 +4,8 @@ export interface Project {
   name: string
   description?: string
   executeServiceUrl?: string
+  /** 执行方式：PLATFORM 平台节点（默认）/ LOCAL 本地执行机 */
+  executionMode?: 'PLATFORM' | 'LOCAL'
   skywalkingGraphqlUrl?: string
   trafficTaggingEnabled?: boolean
   apiExchangeKafkaEnabled?: boolean
@@ -66,6 +68,28 @@ export interface PageResult<T> {
   items: T[]
 }
 
+/** 执行方式：平台节点 / 本地执行机 */
+export type ExecutionDispatchMode = 'PLATFORM' | 'LOCAL'
+
+/** 用例级执行配置（test_cases.executionConfig JSON） */
+export interface CaseExecutionConfig {
+  dispatchMode: ExecutionDispatchMode
+  /** 登录账户 id；空串 = 不登录 */
+  loginMethodId: string
+  executionMode: 'NLP' | 'YAML' | 'CODE'
+  /** true = 无头，false = 有头 */
+  headless: boolean
+  deepLocate: boolean
+  /** 重规划次数（1–50）；null = Midscene 默认 */
+  replanningCycleLimit: number | null
+  /** 占位符覆盖值（名称 → 取值） */
+  params: Record<string, string>
+  /** 测试计划执行环境 ID（计划配置时覆盖用例执行环境；空=沿用各用例自身环境） */
+  environmentId?: string | null
+  /** 测试计划内执行顺序：SERIAL 串行（默认）/ PARALLEL 并行 */
+  executionConcurrency?: 'SERIAL' | 'PARALLEL'
+}
+
 // 测试用例类型 - 与后端匹配
 export interface TestCase {
   id?: string
@@ -87,12 +111,18 @@ export interface TestCase {
   /** 用例变量来源：JSON 对象字符串（变量路径 → manual / import），只用于展示 */
   caseVariableSources?: string | null
   executionMode?: 'NLP' | 'YAML' | 'CODE'
+  /** 用例执行配置 JSON 字符串；存量用例为 null，按默认配置执行 */
+  executionConfig?: string | null
   script?: string
   scriptStatus?: 'NONE' | 'RECORDED' | 'STALE'
   scriptSourceExecutionId?: string
   scriptRecordedAt?: string
   status?: CaseStatusType
   htmlReportPath?: string
+  /** 最近一次手动/创建即执行/批量执行报告 ID（测试计划内报告不写入） */
+  lastReportId?: number | null
+  /** 最近报告状态（查询时后端补充，用于恢复“执行中”按钮） */
+  lastReportStatus?: string | null
   cacheContent?: string
   createdAt?: string
   executedAt?: string
@@ -141,22 +171,70 @@ export interface ProjectStats {
 export interface Report {
   id?: number
   caseId?: string
+  batchId?: string
+  executionId?: string
+  type?: string
   name?: string
   projectId?: string
   directoryId?: string
   projectName?: string
+  /** 执行人用户 ID / 展示名 */
+  userId?: number | null
+  userName?: string | null
+  /** 执行方式：manual / scheduled */
+  triggerType?: string | null
   /** 执行所用环境 ID / 名称（环境已删除时名称为空，前端显示"（已删除）"） */
   environmentId?: string | null
   environmentName?: string | null
+  startedAt?: string | null
+  finishedAt?: string | null
+  planReportId?: number | null
   status?: string
   duration?: number
   nlp?: string
   url?: string
   yamlFlow?: string
+  /** 本次执行生效的执行配置快照 JSON（报告概览展示） */
+  executionConfig?: string | null
+  /** 关联用例名称（详情接口补充） */
+  caseName?: string | null
+  /** 执行配置是否来自关联用例当前配置（历史报告未保存快照时的兜底） */
+  executionConfigLegacy?: boolean
   result?: string
   error?: string
   logs?: string
   createdAt?: string
+}
+
+export interface PlanReport {
+  id?: number
+  planId?: string
+  planName?: string
+  batchId?: string
+  name?: string
+  projectId?: string
+  environmentId?: string | null
+  environmentName?: string | null
+  /** 本次计划执行配置快照 JSON（空=沿用各用例自身执行配置） */
+  executionConfig?: string | null
+  /** 执行配置是否来自计划当前配置（历史报告未保存快照时的兜底） */
+  executionConfigLegacy?: boolean
+  userId?: number | null
+  userName?: string | null
+  triggerType?: string | null
+  status?: string
+  startedAt?: string | null
+  finishedAt?: string | null
+  duration?: number | null
+  totalCases?: number
+  successCount?: number
+  failedCount?: number
+  cancelCount?: number
+  mergedReportPath?: string | null
+  result?: string | null
+  createdAt?: string
+  updatedAt?: string
+  successRate?: number
 }
 
 // AI配置
@@ -168,6 +246,11 @@ export interface AIConfig {
   browserMode: 'headless' | 'headful'
   /** CODE 执行步骤截图模式：ERROR=仅失败/AI兜底步骤（默认），ALL=全步骤截图 */
   codeScreenshotMode?: 'ERROR' | 'ALL'
+  /** 执行模型（可选）：由平台随执行请求下发给执行端；execModelName 为空表示未配置 */
+  execBaseUrl?: string
+  execApiKey?: string
+  execModelName?: string
+  execModelFamily?: string
 }
 
 // Flow步骤类型（Midscene 全量 action 类型）
@@ -237,7 +320,7 @@ export interface BatchCaseStatus {
   caseId: string
   caseName: string
   executionId: string
-  status: 'RUNNING' | 'SUCCESS' | 'FAILED'
+  status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED'
 }
 
 // 批量执行进度响应
@@ -250,9 +333,51 @@ export interface BatchProgress {
   success: number
   failed: number
   running: number
+  /** 等待数：平台节点链路排队中的用例（等待执行节点或等待同作业内的前序用例） */
+  waiting?: number
   status: 'RUNNING' | 'COMPLETED'
   cases: BatchCaseStatus[]
   mergedReportUrl?: string
+}
+
+/** 执行节点（平台统一调度；列表接口不返回凭证） */
+export interface ExecutionNode {
+  id: string
+  name: string
+  maxConcurrent: number
+  status: 'ONLINE' | 'OFFLINE' | 'DISABLED'
+  cpuCores?: number | null
+  memoryMb?: number | null
+  localImages: string[]
+  runningJobIds: string[]
+  agentVersion?: string | null
+  dockerVersion?: string | null
+  lastHeartbeatAt?: string | null
+  createdAt?: string | null
+}
+
+export interface NodeCreatePayload {
+  name: string
+  maxConcurrent?: number
+}
+
+/** 创建节点的响应：token 只返回这一次 */
+export interface NodeCreateResult {
+  id: string
+  name: string
+  token: string
+  maxConcurrent: number
+}
+
+/** 执行引擎镜像版本 */
+export interface EngineImageVersion {
+  id: number
+  image: string
+  version: string
+  isCurrent: number
+  publishedBy?: string | null
+  publishedAt: string
+  remark?: string | null
 }
 
 // 批量执行响应

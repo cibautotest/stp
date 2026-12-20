@@ -85,14 +85,6 @@ spring:
           metadata:
             response-timeout: -1
 
-        # Execute Service SSE 路由
-        - id: execute-sse
-          uri: http://${EXECUTE_HOST:localhost}:${EXECUTE_PORT:3001}
-          predicates:
-            - Path=/sse/**
-          filters:
-            - StripPrefix=0
-
         # =====================================================
         # OpenAPI 文档路由（Knife4j）
         # =====================================================

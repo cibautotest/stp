@@ -6,6 +6,7 @@ import com.smarttesting.platform.entity.Report;
 import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.mapper.ExecutionRecordMapper;
 import com.smarttesting.platform.mapper.TestCaseMapper;
+import com.smarttesting.platform.model.ExecuteStatusResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -96,7 +97,7 @@ class ExecutionStatusSyncServiceTest {
 
         ArgumentCaptor<Report> reportCaptor = ArgumentCaptor.forClass(Report.class);
         verify(executionReportService).upsertSingleReport(reportCaptor.capture(), eq("exec-404"));
-        assertThat(reportCaptor.getValue().getStatus()).isEqualTo("FAILED");
+        assertThat(reportCaptor.getValue().getStatus()).isEqualTo("error");
         assertThat(reportCaptor.getValue().getError()).contains("执行记录丢失");
     }
 
@@ -113,5 +114,35 @@ class ExecutionStatusSyncServiceTest {
 
         verify(executionRecordMapper, never()).updateById(org.mockito.ArgumentMatchers.any(ExecutionRecord.class));
         verifyNoInteractions(executionReportService);
+    }
+
+    @Test
+    @DisplayName("执行机返回 queued（串行排队中）→ 不把待执行报告误置为执行中")
+    void queuedTaskDoesNotMarkReportRunning() {
+        ExecutionRecord record = runningRecord();
+        when(executionRecordMapper.selectRunningRecords()).thenReturn(List.of(record));
+        ExecuteStatusResponse status = new ExecuteStatusResponse();
+        status.setStatus("queued");
+        when(executeServiceGateway.getStatus(ENGINE_URL, "exec-404")).thenReturn(status);
+
+        assertThatCode(() -> service.syncExecutionStatuses()).doesNotThrowAnyException();
+
+        verify(executionRecordMapper, never()).updateById(org.mockito.ArgumentMatchers.any(ExecutionRecord.class));
+        verifyNoInteractions(executionReportService);
+    }
+
+    @Test
+    @DisplayName("执行机返回 running → 兜底回填报告执行中")
+    void runningTaskMarksReportRunning() {
+        ExecutionRecord record = runningRecord();
+        when(executionRecordMapper.selectRunningRecords()).thenReturn(List.of(record));
+        ExecuteStatusResponse status = new ExecuteStatusResponse();
+        status.setStatus("running");
+        when(executeServiceGateway.getStatus(ENGINE_URL, "exec-404")).thenReturn(status);
+
+        service.syncExecutionStatuses();
+
+        verify(executionReportService).markRunningByExecutionId(org.mockito.ArgumentMatchers.eq("exec-404"),
+                org.mockito.ArgumentMatchers.any(java.time.LocalDateTime.class));
     }
 }

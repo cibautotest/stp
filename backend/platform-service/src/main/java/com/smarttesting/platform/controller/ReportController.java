@@ -4,7 +4,11 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.smarttesting.platform.entity.Report;
 import com.smarttesting.platform.model.PageResult;
+import com.smarttesting.platform.model.ReportNameRequest;
+import com.smarttesting.platform.service.ReportCancelService;
 import com.smarttesting.platform.service.ReportService;
+import com.smarttesting.platform.service.ReportStepService;
+import com.smarttesting.platform.util.ReportConstants;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -19,12 +23,16 @@ import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.annotation.Resource;
+import javax.validation.Valid;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
 import javax.validation.constraints.Positive;
@@ -46,6 +54,12 @@ public class ReportController {
 
     @Resource
     private ReportService reportService;
+
+    @Resource
+    private ReportStepService reportStepService;
+
+    @Resource
+    private ReportCancelService reportCancelService;
 
     @org.springframework.beans.factory.annotation.Value("${reports.storage-directory:./data/reports}")
     private String storageDirectory;
@@ -84,6 +98,10 @@ public class ReportController {
             @Parameter(description = "Page size", schema = @Schema(minimum = "1", maximum = "100")) @Min(1) @Max(100) @RequestParam(defaultValue = "10") int size,
             @Parameter(description = "Project ID", schema = @Schema(maxLength = 64)) @Size(max = 64) @RequestParam(required = false) String projectId,
             @Parameter(description = "Directory ID", schema = @Schema(maxLength = 64)) @Size(max = 64) @RequestParam(required = false) String directoryId,
+            @Parameter(description = "Environment ID", schema = @Schema(maxLength = 64)) @Size(max = 64) @RequestParam(required = false) String environmentId,
+            @Parameter(description = "Executor user ID") @RequestParam(required = false) Long executorId,
+            @Parameter(description = "Trigger type: manual/scheduled", schema = @Schema(maxLength = 16)) @Size(max = 16) @RequestParam(required = false) String triggerType,
+            @Parameter(description = "Status: pending/starting/running/success/error/cancel", schema = @Schema(maxLength = 16)) @Size(max = 16) @RequestParam(required = false) String status,
             Authentication authentication) {
         Long userId = authentication != null ? (Long) authentication.getPrincipal() : null;
         String role = authentication != null ?
@@ -91,12 +109,24 @@ public class ReportController {
                         .map(a -> a.getAuthority().replace("ROLE_", "").toLowerCase())
                         .orElse("general") : "general";
 
-        IPage<Report> result = reportService.pageReports(page, size, userId, role, projectId, directoryId);
+        IPage<Report> result = reportService.pageReports(page, size, userId, role, projectId, directoryId,
+                environmentId, executorId, triggerType, status);
         return ResponseEntity.ok(PageResult.of(
                 result.getTotal(),
                 result.getCurrent(),
                 result.getSize(),
                 result.getRecords()));
+    }
+
+    @Operation(summary = "Report filter options")
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/filter-options")
+    public ResponseEntity<?> filterOptions(
+            @Parameter(description = "Project ID", schema = @Schema(maxLength = 64)) @Size(max = 64) @RequestParam(required = false) String projectId,
+            Authentication authentication) {
+        Long userId = getUserId(authentication);
+        String role = getRole(authentication);
+        return ResponseEntity.ok(reportService.filterOptions(projectId, userId, role));
     }
 
     @Operation(summary = "Get latest report")
@@ -130,14 +160,127 @@ public class ReportController {
         if (!canAccessReport(authentication, report)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Forbidden"));
         }
-        reportService.attachEnvironmentNames(List.of(report));
+        reportService.enrichDetail(report);
         return ResponseEntity.ok(report);
     }
 
+    @Operation(summary = "Rename report")
+    @PreAuthorize("isAuthenticated()")
+    @PatchMapping("/{id}/name")
+    public ResponseEntity<?> rename(@Parameter(description = "Report ID", schema = @Schema(minimum = "1")) @Positive @PathVariable Long id,
+                                    @Valid @RequestBody ReportNameRequest body,
+                                    Authentication authentication) {
+        Report report = reportService.getById(id);
+        if (report == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Report not found"));
+        }
+        if (!canAccessReport(authentication, report)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Forbidden"));
+        }
+        String name = body.getName() == null ? "" : body.getName().trim();
+        if (name.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "报告名称不能为空"));
+        }
+        return ResponseEntity.ok(reportService.renameReport(id, name));
+    }
+
+    @Operation(summary = "Get report detail by ID")
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/{id}/detail")
+    public ResponseEntity<?> getDetailById(@Positive @PathVariable Long id, Authentication authentication) {
+        Report report = reportService.getById(id);
+        if (report == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Report not found"));
+        }
+        if (!canAccessReport(authentication, report)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Forbidden"));
+        }
+        reportService.enrichDetail(report);
+        return ResponseEntity.ok(report);
+    }
+
+    @Operation(summary = "Get execution steps of a report")
+    @GetMapping("/{id}/steps")
+    public ResponseEntity<?> getSteps(@Positive @PathVariable Long id, Authentication authentication) {
+        Report report = reportService.getById(id);
+        if (report == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Report not found"));
+        }
+        if (!canAccessReport(authentication, report)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Forbidden"));
+        }
+        return ResponseEntity.ok(reportStepService.listSteps(id));
+    }
+
+    @Operation(summary = "Get a step screenshot of a report")
+    @GetMapping("/{id}/steps/{index}/screenshot")
+    public ResponseEntity<?> getStepScreenshot(
+            @Positive @PathVariable Long id,
+            @Min(1) @PathVariable Integer index,
+            Authentication authentication) {
+        Report report = reportService.getById(id);
+        if (report == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Report not found"));
+        }
+        if (!canAccessReport(authentication, report)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Forbidden"));
+        }
+        Path path = reportStepService.getScreenshotPath(id, index);
+        if (path == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Screenshot not found"));
+        }
+        try {
+            return ResponseEntity.ok()
+                    .contentType(MediaType.IMAGE_JPEG)
+                    .header("Cache-Control", "private, max-age=3600")
+                    .body(Files.readAllBytes(path));
+        } catch (Exception e) {
+            log.warn("[Report] 读取步骤截图失败: reportId={}, index={}", id, index, e);
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Screenshot not found"));
+        }
+    }
+
+    @Operation(summary = "Stop a running report execution")
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<?> cancelReport(@Positive @PathVariable Long id, Authentication authentication) {
+        Report report = reportService.getById(id);
+        if (report == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Report not found"));
+        }
+        if (!canAccessReport(authentication, report)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Forbidden"));
+        }
+        try {
+            reportCancelService.cancel(id);
+            return ResponseEntity.ok(Map.of("success", true));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            log.error("[Report] 停止报告执行失败: reportId={}", id, e);
+            return ResponseEntity.internalServerError().body(Map.of("error", "停止执行失败"));
+        }
+    }
+
     @Operation(summary = "Delete report")
-    @PreAuthorize("hasRole('SYSADMIN')")
+    @PreAuthorize("isAuthenticated()")
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> delete(@Parameter(description = "Report ID", schema = @Schema(minimum = "1")) @Positive @PathVariable Long id) {
+    public ResponseEntity<?> delete(@Parameter(description = "Report ID", schema = @Schema(minimum = "1")) @Positive @PathVariable Long id,
+                                    Authentication authentication) {
+        Report report = reportService.getById(id);
+        if (report == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Report not found"));
+        }
+        if (!canAccessReport(authentication, report)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Forbidden"));
+        }
+        if (report.getPlanReportId() != null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "计划内用例报告不允许单独删除，请在测试计划报告中操作"));
+        }
+        if (!ReportConstants.isTerminal(report.getStatus())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "仅已结束的报告可以删除"));
+        }
         boolean deleted = reportService.deleteReport(id);
         if (!deleted) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Report not found"));

@@ -41,7 +41,10 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
   },
   {
     key: 'analysis', title: '结果与分析',
-    items: [{ path: '/reports', title: '报告中心', icon: 'Tickets' }],
+    items: [
+      { path: '/reports/cases', title: '测试用例报告', icon: 'Tickets' },
+      { path: '/reports/plans', title: '测试计划报告', icon: 'DataAnalysis' },
+    ],
   },
   {
     key: 'tools', title: '工具',
@@ -55,6 +58,7 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
     items: [
       { path: '/project-settings', title: '项目设置', icon: 'Setting' },
       { path: '/profile', title: '个人设置', icon: 'User' },
+      { path: '/nodes', title: '执行节点', icon: 'Cpu', sysadminOnly: true },
       { path: '/users', title: '用户管理', icon: 'Avatar', sysadminOnly: true },
       { path: '/config', title: '参数配置', icon: 'Tools', sysadminOnly: true },
     ],

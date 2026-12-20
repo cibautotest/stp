@@ -14,6 +14,8 @@ const envSchema = z.object({
   EXECUTION_TIMEOUT_MS: z.coerce.number().default(120_000),
   SYNC_TIMEOUT_MS: z.coerce.number().default(60_000),
   BROWSER_HEADLESS: z.string().transform(v => v !== 'false').default('true'),
+  // Chromium 沙箱：容器内以非 root 运行且无 SYS_ADMIN，需设为 false；自建执行机不设置，行为不变
+  CHROMIUM_SANDBOX: z.string().transform(v => v !== 'false').default('true'),
 
   REPORT_DIR: z.string().default('./midscene_run/report'),
   REPORT_MAX_AGE_DAYS: z.coerce.number().default(90),
@@ -21,6 +23,7 @@ const envSchema = z.object({
   PLATFORM_REPORT_UPLOAD_URL: z.string().default('http://localhost:8081/api/platform/internal/reports'),
   PLATFORM_REPORT_PUBLIC_BASE_URL: z.string().default('http://localhost:8081/api/platform/reports/content'),
   PLATFORM_CALLBACK_URL: z.string().default('http://localhost:8081/api/platform/callback/execution-result'),
+  PLATFORM_STARTED_CALLBACK_URL: z.string().default('http://localhost:8081/api/platform/callback/execution-started'),
   // Platform base URL for misc callbacks (e.g. login-method cache status)
   PLATFORM_BASE_URL: z.string().default('http://localhost:8081'),
   REPORT_UPLOAD_TOKEN: z.string().min(32),

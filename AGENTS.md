@@ -312,7 +312,19 @@ POST http://localhost:3001/execute/async
 - **最小影响**：优先 `replace_in_file` 精准编辑，参照同目录同类文件的模式，不为单点需求引入新框架/依赖/目录层级。
 - **Git 红线**：未经用户明确要求不 `commit`；禁止 `amend`、`push --force`、`reset --hard`；不提交 `logs/`、`.env`、`node_modules`、运行态数据。
 - **提交信息**：`<type>(<scope>): <中文摘要>`，scope 取 `platform / frontend / executor / plugin / rules / spec`。
-- **部署清单**：改 `backend/**/*.java` 需重新打包 platform-service jar；改 `sql/V*.sql` 随 jar/镜像发布、**服务启动时 Flyway 自动执行**（无需手工去服务器跑 SQL）；改 `frontend/src` 需 build dist；改 `execute-service/src` 需 build dist；改插件需重新加载。本地改动不会自动同步到服务器。
+- **部署清单**：改 `backend/**/*.java` 需重新打包 platform-service jar；改 `sql/V*.sql` 随 jar/镜像发布、**服务启动时 Flyway 自动执行**（无需手工去服务器跑 SQL）；改 `frontend/src` 需 build dist；改 `execute-service/src` 需 build dist，**并必须评估是否需要重新构建并发布执行镜像**（见下条）；改插件需重新加载。本地改动不会自动同步到服务器。
+
+### 7.1 执行端改动与执行镜像（强制评估）
+
+- **任何 `execute-service/**` 的代码逻辑修改（尤其是 `src/**`、`Dockerfile`、`package.json`、依赖锁文件、执行/回调/作业协议、环境变量、容器内行为）完成后，必须主动评估是否需要修改/重新构建执行镜像，不能只做 `npm run build` 就结束。**
+- 平台节点（纳管执行节点）执行作业时使用的是 `execute-service/Dockerfile` 构建并发布到平台的**引擎镜像**，节点不会读取本地 `execute-service/dist`，也不会读取开发机代码；本地 `npm run build` 只对本地执行机（`LOCAL` 链路）生效。
+- 只要改动会影响平台节点容器内运行（例如报告/进度/回调协议、执行模式、作业模式 `job-main.ts` / `job/runner.ts`、串行/并行调度、登录/缓存/模型、文件步骤、依赖或构建配置），就必须：
+  1. 用新标签重新构建执行镜像：`cd execute-service && docker build --build-arg BASE_IMAGE=<执行基础镜像>:<基础版本> -t <镜像地址>:<新版本> .`（基础镜像由 `Dockerfile.base` 构建，仅首次或基础环境/Chrome/npm 依赖变化时重建；内网按 `docs/执行节点纳管-部署与使用说明.md` 传入构建参数）；
+  2. 将镜像推送到制品库或分发/导入到执行节点；
+  3. 在平台「执行节点」页（或 `POST /api/platform/nodes/engine-images`）发布该新镜像版本，节点会在心跳后拉取并领取新版本作业；
+  4. 同时在本地构建 `execute-service` dist（`npm run build`）供本地执行机使用。
+- 仅修改与运行时无关的纯文档、注释或测试且不影响 `dist`/镜像内产物时，可不重建镜像，但必须在交付说明中明确说明“评估结论：无需修改执行镜像”及理由。
+- 交付说明中必须写明执行镜像评估结论（需要/不需要、新版本号与构建发布步骤/镜像分发方式），不能省略。
 
 ## 8. openspec 现状
 

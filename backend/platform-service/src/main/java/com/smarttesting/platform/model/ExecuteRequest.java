@@ -57,6 +57,10 @@ public class ExecuteRequest {
     @Schema(description = "Midscene UI cache content", maxLength = 500000)
     private String cacheContent;
 
+    @Valid
+    @Schema(description = "Execution model carried from the platform; omitted when the platform has no execution model configured")
+    private ExecutionModel executionModel;
+
     @Pattern(regexp = "NLP|YAML|CODE|nlp|yaml|code", message = "executionMode must be NLP, YAML or CODE")
     @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML", "CODE"})
     private String executionMode;
@@ -91,6 +95,18 @@ public class ExecuteRequest {
     @Schema(description = "Cache shard key for parameterized cases (env_{environmentId} / base); null = legacy single cache", maxLength = 64)
     private String cacheKey;
 
+    @Size(max = 64, message = "reportId length must be at most 64")
+    @Schema(description = "平台预创建的报告ID（执行端 started / 终态回调原样带回）", maxLength = 64)
+    private String reportId;
+
+    @Pattern(regexp = "SERIAL|PARALLEL|serial|parallel", message = "executionConcurrency must be SERIAL or PARALLEL")
+    @Schema(description = "计划内执行顺序：SERIAL 串行（默认）/ PARALLEL 并行")
+    private String executionConcurrency;
+
+    @Size(max = 128, message = "serialGroupKey length must be at most 128")
+    @Schema(description = "串行分组键：执行端保证同组用例前一执行完才执行下一个", maxLength = 128)
+    private String serialGroupKey;
+
     @Data
     @NoArgsConstructor
     @AllArgsConstructor
@@ -123,6 +139,34 @@ public class ExecuteRequest {
         @Size(max = 200000, message = "yamlScript length must be at most 200000")
         @Schema(description = "Pre-generated login YAML script", maxLength = 200000)
         private String yamlScript;
+
+        @Size(max = 500000, message = "loginMethod.cacheContent length must be at most 500000")
+        @Schema(description = "Login cache content carried from the platform (Midscene cache YAML); omitted when the platform has none",
+                maxLength = 500000)
+        private String cacheContent;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Schema(description = "Execution model applied by the execute engine (mapped to MIDSCENE_MODEL_* env vars)")
+    public static class ExecutionModel {
+        @Size(max = 255, message = "baseUrl length must be at most 255")
+        @Schema(description = "API base URL", maxLength = 255)
+        private String baseUrl;
+
+        @Size(max = 512, message = "apiKey length must be at most 512")
+        @Schema(description = "API key", maxLength = 512)
+        private String apiKey;
+
+        @NotBlank(message = "modelName is required")
+        @Size(max = 100, message = "modelName length must be at most 100")
+        @Schema(description = "Model name", requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 100)
+        private String modelName;
+
+        @Size(max = 50, message = "modelFamily length must be at most 50")
+        @Schema(description = "Midscene model family id, e.g. qwen3-vl", maxLength = 50)
+        private String modelFamily;
     }
 
     @Data

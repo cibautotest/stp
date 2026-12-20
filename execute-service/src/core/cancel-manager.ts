@@ -14,7 +14,7 @@ export class CancelManager {
     const ctrl = this.controllers.get(executionId);
     if (!ctrl) return false;
     ctrl.abort();
-    this.controllers.delete(executionId);
+    // 保留控制器直到 Worker finally 调 remove：运行器/Worker catch 仍需 isCancelled 判定取消态
     log.info({ executionId }, '执行任务已取消');
     return true;
   }
@@ -27,5 +27,10 @@ export class CancelManager {
   isCancelled(executionId: string): boolean {
     const ctrl = this.controllers.get(executionId);
     return ctrl ? ctrl.signal.aborted : false;
+  }
+
+  /** 取取消信号（Runner 监听 abort 关闭浏览器以打断在飞步骤） */
+  signalOf(executionId: string): AbortSignal | undefined {
+    return this.controllers.get(executionId)?.signal;
   }
 }

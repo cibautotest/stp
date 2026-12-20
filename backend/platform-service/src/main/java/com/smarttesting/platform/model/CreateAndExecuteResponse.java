@@ -20,6 +20,9 @@ public class CreateAndExecuteResponse {
     @Schema(description = "执行引擎返回的 executionId，用于后续轮询状态；为 null 表示提交执行失败")
     private String executionId;
 
+    @Schema(description = "本次执行预创建的报告ID（用于执行记录面板）")
+    private Long reportId;
+
     @Schema(description = "用例是否创建成功", example = "true")
     private boolean success = true;
 

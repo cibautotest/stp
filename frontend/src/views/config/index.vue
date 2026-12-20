@@ -74,6 +74,79 @@
                 <el-option label="其他" value="other" />
               </el-select>
             </el-form-item>
+            <el-divider content-position="left">执行模型（可选）</el-divider>
+            <el-form-item>
+              <el-alert
+                type="info"
+                :closable="false"
+                show-icon
+                title="执行模型在执行端驱动浏览器完成用例，需要支持视觉理解。全部留空则不下发，执行端使用自身的模型配置。"
+              />
+            </el-form-item>
+            <el-form-item label="Base URL" prop="execBaseUrl">
+              <template #label>
+                <span>
+                  Base URL
+                  <el-tooltip content="执行模型的 API 基础地址" placement="top">
+                    <el-icon class="tip-icon"><InfoFilled /></el-icon>
+                  </el-tooltip>
+                </span>
+              </template>
+              <el-input
+                v-model="formData.execBaseUrl"
+                placeholder="例如: https://dashscope.aliyuncs.com/compatible-mode/v1"
+              />
+            </el-form-item>
+            <el-form-item label="API Key" prop="execApiKey">
+              <template #label>
+                <span>
+                  API Key
+                  <el-tooltip content="执行模型的访问凭证，会随执行请求下发给执行端" placement="top">
+                    <el-icon class="tip-icon"><InfoFilled /></el-icon>
+                  </el-tooltip>
+                </span>
+              </template>
+              <el-input
+                v-model="formData.execApiKey"
+                type="password"
+                show-password
+                :placeholder="execApiKeyPlaceholder"
+              />
+            </el-form-item>
+            <el-form-item label="模型名称" prop="execModelName">
+              <template #label>
+                <span>
+                  模型名称
+                  <el-tooltip content="执行时使用的模型；留空表示不下发执行模型" placement="top">
+                    <el-icon class="tip-icon"><InfoFilled /></el-icon>
+                  </el-tooltip>
+                </span>
+              </template>
+              <el-input
+                v-model="formData.execModelName"
+                placeholder="例如: qwen3-vl-plus"
+              />
+            </el-form-item>
+            <el-form-item label="模型家族" prop="execModelFamily">
+              <template #label>
+                <span>
+                  模型家族
+                  <el-tooltip content="Midscene 的模型家族标识，可以选择常用值，也可以直接输入其他值" placement="top">
+                    <el-icon class="tip-icon"><InfoFilled /></el-icon>
+                  </el-tooltip>
+                </span>
+              </template>
+              <el-select
+                v-model="formData.execModelFamily"
+                filterable
+                allow-create
+                default-first-option
+                placeholder="选择或输入模型家族"
+                class="full-width"
+              >
+                <el-option v-for="family in execModelFamilies" :key="family" :label="family" :value="family" />
+              </el-select>
+            </el-form-item>
             <el-form-item label="代码执行截图" prop="codeScreenshotMode">
               <template #label>
                 <span>
@@ -162,8 +235,15 @@ const formData = reactive({
   apiKey: '',
   modelName: '',
   modelFamily: '',
-  codeScreenshotMode: 'ERROR' as 'ERROR' | 'ALL'
+  codeScreenshotMode: 'ERROR' as 'ERROR' | 'ALL',
+  execBaseUrl: '',
+  execApiKey: '',
+  execModelName: '',
+  execModelFamily: ''
 })
+
+// 执行模型家族：Midscene 常用家族标识，可手填
+const execModelFamilies = ['qwen3-vl', 'qwen-vl', 'doubao-vision', 'ui-tars', 'gemini', 'gpt', 'claude']
 
 // 浏览器模式
 const browserMode = ref<'headless' | 'headful'>('headless')
@@ -174,6 +254,8 @@ const savingBrowser = ref(false)
 const formRef = ref()
 // 后端返回的 apiKey 是脱敏占位（****xxxx），不能回填到表单：留空=不修改，后端保留原 key
 const apiKeyPlaceholder = ref('输入API Key')
+// 执行模型密钥同理：后端返回脱敏占位，留空=不修改
+const execApiKeyPlaceholder = ref('输入API Key')
 
 // 加载配置
 const loadConfig = async () => {
@@ -189,6 +271,13 @@ const loadConfig = async () => {
   formData.modelFamily = config.modelFamily || ''
   formData.codeScreenshotMode = config.codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR'
   browserMode.value = config.browserMode || 'headless'
+  formData.execBaseUrl = config.execBaseUrl || ''
+  formData.execApiKey = ''
+  execApiKeyPlaceholder.value = config.execApiKey
+    ? `已配置（${config.execApiKey}），不修改请留空`
+    : '输入API Key'
+  formData.execModelName = config.execModelName || ''
+  formData.execModelFamily = config.execModelFamily || ''
 }
 
 // 保存AI配置
@@ -234,6 +323,11 @@ const handleReset = () => {
   apiKeyPlaceholder.value = '输入API Key'
   formData.modelName = ''
   formData.modelFamily = ''
+  formData.execBaseUrl = ''
+  formData.execApiKey = ''
+  execApiKeyPlaceholder.value = '输入API Key'
+  formData.execModelName = ''
+  formData.execModelFamily = ''
 }
 
 // 初始化

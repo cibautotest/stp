@@ -29,6 +29,8 @@
 
 ### D1 执行方式判定：个人执行机优先，其次看项目
 
+> 注（2026-12-17）：本判定顺序已由变更 `execution-mode-priority` 修订为项目设置优先、项目未设置时回退个人执行机地址，详见该变更的 `design.md` 与 `specs/execution-dispatch/spec.md`。
+
 ```
 user.executeServiceUrl 非空  → 本地执行机（现有解析：用户级 > 项目级）
 否则 project.execution_mode = LOCAL     → 本地执行机（项目级地址）
@@ -166,7 +168,9 @@ execution_record + job_id VARCHAR(128)  node_id BIGINT
 ## Migration Plan
 
 1. 确认前序四个变更已上线。
-2. 执行迁移 `V20261129__add_execution_jobs.sql`、`V20261129__add_project_execution_mode.sql`、`V20261129__add_reports_batch_unique.sql`（先去 BOM）。`execution_mode` 的回填规则：`execute_service_url` 非空 → `LOCAL`，否则 `PLATFORM`。
+2. 迁移由 Flyway 在平台启动时自动执行：`V20261214.4__add_execution_jobs.sql`（作业表、作业项表、镜像版本表，`execution_record` 加 `job_id` / `node_id`）、`V20261214.5__add_reports_batch_unique.sql`（先去 BOM）与 `V20261215__set_existing_projects_local.sql`。版本号须大于仓库已有的最大版本（实施时为 `20261213`）。
+   - 存量项目的执行方式：**升级时已存在的项目全部为 `LOCAL`**，与升级前行为一致；之后新建的项目默认 `PLATFORM`。`V20261214.4` 曾按 `execute_service_url` 是否为空回填，没有项目级地址的项目被设为 `PLATFORM`，这与升级前"依靠用户个人执行机地址执行"的行为不一致，因此追加 `V20261215` 把存量项目统一改为 `LOCAL`（已确认）。
+   - 实施时补充的约定：数据库会话时区可能与 JVM 不一致，对账相关的 SQL 一律由 JVM 传入时间，不在 SQL 里用 `NOW()`；取消后的用例在账本中记为 `FAILED`，错误信息为"执行已取消"。
 3. 部署平台，发布引擎镜像，创建节点并接入。
 4. 新项目与未配置执行机地址的项目自动走平台节点；需要本地执行机的项目在项目设置里切换。
 5. 回滚：项目切回"本地执行机"即恢复原链路；平台侧的新表不影响本地链路。

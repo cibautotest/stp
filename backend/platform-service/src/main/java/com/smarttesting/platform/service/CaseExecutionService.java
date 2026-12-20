@@ -8,8 +8,8 @@ import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.mapper.ExecutionRecordMapper;
 import com.smarttesting.platform.util.CaseContentDigest;
 import com.smarttesting.platform.util.PlaceholderScanner;
+import com.smarttesting.platform.model.CaseExecutionConfig;
 import com.smarttesting.platform.model.ExecuteRequest;
-import com.smarttesting.platform.model.ExecuteResponse;
 import com.smarttesting.platform.model.FinalScriptPreview;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,10 +35,7 @@ public class CaseExecutionService {
     private TestCaseService testCaseService;
 
     @Resource
-    private ExecuteServiceGateway executeServiceGateway;
-
-    @Resource
-    private ExecuteServiceUrlResolver executeServiceUrlResolver;
+    private ExecutionDispatcher executionDispatcher;
 
     @Resource
     private ExecutionRecordMapper executionRecordMapper;
@@ -102,6 +99,32 @@ public class CaseExecutionService {
         return execute(caseId, customYaml, batchId, headless, userId, executionMode, null);
     }
 
+    /** 测试计划执行：批次归入计划，并带上计划用例总数（收尾时回写计划结果） */
+    public String execute(String caseId, String customYaml, String batchId, Boolean headless, Long userId, String executionMode,
+                          ExecutionOptions options, String planId, Integer planTotal) {
+        return executeInternal(caseId, customYaml, batchId, headless, userId, executionMode, options, planId, planTotal,
+                null, null, null, null);
+    }
+
+    /** 计划/定时任务执行：使用预创建的报告（pending），携带执行方式与所属计划报告 */
+    public String executeWithReport(String caseId, String customYaml, String batchId, Boolean headless, Long userId, String executionMode,
+                                    ExecutionOptions options, String planId, Integer planTotal,
+                                    Long reportId, Long planReportId, String triggerType) {
+        return executeWithReport(caseId, customYaml, batchId, headless, userId, executionMode, options, planId, planTotal,
+                reportId, planReportId, triggerType, null);
+    }
+
+    /**
+     * 计划执行入口：额外携带测试计划执行配置 JSON。
+     * 计划有执行配置时覆盖用例自己的执行配置；无配置时沿用用例自身配置。
+     */
+    public String executeWithReport(String caseId, String customYaml, String batchId, Boolean headless, Long userId, String executionMode,
+                                    ExecutionOptions options, String planId, Integer planTotal,
+                                    Long reportId, Long planReportId, String triggerType, String planExecutionConfig) {
+        return executeInternal(caseId, customYaml, batchId, headless, userId, executionMode, options, planId, planTotal,
+                reportId, planReportId, triggerType, planExecutionConfig);
+    }
+
     /**
      * 执行已有用例（异步），可指定环境与参数覆盖。
      *
@@ -109,25 +132,48 @@ public class CaseExecutionService {
      */
     public String execute(String caseId, String customYaml, String batchId, Boolean headless, Long userId, String executionMode,
                           ExecutionOptions options) {
+        return executeInternal(caseId, customYaml, batchId, headless, userId, executionMode, options, null, null,
+                null, null, null, null);
+    }
+
+    private String executeInternal(String caseId, String customYaml, String batchId, Boolean headless, Long userId, String executionMode,
+                                   ExecutionOptions options, String planId, Integer planTotal,
+                                   Long reportId, Long planReportId, String reportTriggerType, String planExecutionConfig) {
         TestCase testCase = testCaseService.getById(caseId);
         if (testCase == null) {
             throw new IllegalArgumentException("用例不存在: " + caseId);
         }
 
+        // 执行配置：测试计划有配置时覆盖用例自己的配置；计划无配置时沿用用例自身配置。
+        // 存量用例无配置时为 null，保持原有执行语义；有配置时作为未显式传参项的默认值。
+        CaseExecutionConfig planConfig = CaseExecutionConfig.parse(planExecutionConfig);
+        CaseExecutionConfig executionConfig = planConfig != null
+                ? CaseExecutionConfig.effective(planExecutionConfig, false)
+                : CaseExecutionConfig.parse(testCase.getExecutionConfig());
+        ExecutionOptions effectiveOptions = mergeExecutionConfig(options, executionConfig);
+        String effectiveMode = executionMode;
+        if ((effectiveMode == null || effectiveMode.isBlank()) && executionConfig != null) {
+            effectiveMode = CaseExecutionConfig.normalizeExecutionMode(executionConfig.getExecutionMode());
+        }
+        Boolean effectiveHeadless = headless;
+        if (effectiveHeadless == null && executionConfig != null && executionConfig.getHeadless() != null) {
+            effectiveHeadless = executionConfig.getHeadless();
+        }
+
         log.info("[CaseExecution] Submitting case {} to execute service, customYaml={}, mode={}, headless={}, env={}, loginOverride={}",
-                caseId, customYaml != null && !customYaml.isBlank(), executionMode, headless,
-                options != null ? options.getEnvironmentId() : null,
-                options != null ? options.getLoginMethodId() : null);
+                caseId, customYaml != null && !customYaml.isBlank(), effectiveMode, effectiveHeadless,
+                effectiveOptions != null ? effectiveOptions.getEnvironmentId() : null,
+                effectiveOptions != null ? effectiveOptions.getLoginMethodId() : null);
 
         // 组装与预览共用同一条代码路径，保证"预览即执行所见"
         java.util.List<ParameterContext> ctxHolder = new java.util.ArrayList<>(1);
-        ExecuteRequest request = buildExecuteRequest(testCase, customYaml, executionMode, null, options, ctxHolder::add);
+        ExecuteRequest request = buildExecuteRequest(testCase, customYaml, effectiveMode, null, effectiveOptions, ctxHolder::add);
         ParameterContext parameterContext = ctxHolder.isEmpty() ? new ParameterContext() : ctxHolder.get(0);
-        request.setHeadless(headless != null ? headless : true);
+        request.setHeadless(effectiveHeadless != null ? effectiveHeadless : true);
         // Midscene 调优项（深度定位 / 重规划次数）：不传时保持为空，执行机按默认处理
-        if (options != null) {
-            request.setDeepLocate(options.getDeepLocate());
-            request.setReplanningCycleLimit(options.getReplanningCycleLimit());
+        if (effectiveOptions != null) {
+            request.setDeepLocate(effectiveOptions.getDeepLocate());
+            request.setReplanningCycleLimit(effectiveOptions.getReplanningCycleLimit());
         }
         if ("YAML".equals(request.getExecutionMode()) && (request.getYamlScript() == null || request.getYamlScript().isBlank())) {
             throw new IllegalArgumentException("yaml脚本未生成");
@@ -146,18 +192,138 @@ public class CaseExecutionService {
             throw new IllegalArgumentException("录制脚本状态为 " + statusDesc + "，无法以 CODE 模式执行：" + hint);
         }
 
-        String executeServiceUrl = executeServiceUrlResolver.resolve(userId, testCase.getProjectId());
-        ExecuteResponse response = executeServiceGateway.asyncExecute(executeServiceUrl, request);
-
-        if (response == null || response.getExecutionId() == null) {
-            throw new RuntimeException("Execute service 返回无效: " + response);
+        // 计划内执行顺序：计划配置了串行/并行则按配置；无配置默认串行（上一个用例执行完才执行下一个）
+        if (planId != null || planReportId != null) {
+            String concurrency = planConfig != null
+                    ? CaseExecutionConfig.normalizeExecutionConcurrency(planConfig.getExecutionConcurrency())
+                    : null;
+            boolean parallel = CaseExecutionConfig.CONCURRENCY_PARALLEL.equals(concurrency);
+            request.setExecutionConcurrency(parallel ? CaseExecutionConfig.CONCURRENCY_PARALLEL : CaseExecutionConfig.CONCURRENCY_SERIAL);
+            if (!parallel) {
+                String key = batchId != null && !batchId.isBlank() ? batchId : planId;
+                if (key != null && !key.isBlank()) request.setSerialGroupKey(key);
+            }
         }
 
-        // 创建执行记录（记录所用环境与最终解析出的参数快照，供排障追溯）
-        createExecutionRecord(caseId, response.getExecutionId(), batchId, executeServiceUrl, CaseContentDigest.digest(testCase), parameterContext);
+        String triggerType = planId != null ? ExecutionDispatcher.TRIGGER_PLAN
+                : batchId != null && !batchId.isBlank() ? ExecutionDispatcher.TRIGGER_BATCH : ExecutionDispatcher.TRIGGER_SINGLE;
+        String reportEnvId = resolveReportEnvironmentId(testCase, effectiveOptions);
+        String executionConfigSnapshot = buildExecutionConfigSnapshot(testCase, planExecutionConfig,
+                effectiveOptions, request, reportEnvId, planId != null || planReportId != null);
+        return submit(testCase, request, effectiveHeadless, batchId, userId, parameterContext, triggerType, planId, planTotal,
+                effectiveOptions, reportId, planReportId, reportTriggerType, reportEnvId, executionConfigSnapshot);
+    }
 
-        log.info("[CaseExecution] Case {} submitted, executionId: {}", caseId, response.getExecutionId());
-        return response.getExecutionId();
+    /**
+     * 组装本次执行配置快照（写入预创建的报告，报告概览展示）：
+     * 以已保存配置（计划配置优先于用例配置）为底，覆盖本次实际生效的显式参数与解析结果。
+     */
+    private String buildExecutionConfigSnapshot(TestCase testCase, String planExecutionConfig,
+                                                ExecutionOptions effectiveOptions, ExecuteRequest request,
+                                                String reportEnvId, boolean planScoped) {
+        String savedJson = planExecutionConfig != null && !planExecutionConfig.isBlank()
+                ? planExecutionConfig : testCase.getExecutionConfig();
+        CaseExecutionConfig snapshot;
+        if (savedJson != null && !savedJson.isBlank() && CaseExecutionConfig.parse(savedJson) != null) {
+            snapshot = CaseExecutionConfig.effective(savedJson, false);
+        } else {
+            snapshot = CaseExecutionConfig.defaults(false);
+            snapshot.setDispatchMode(null);
+        }
+        if (request.getExecutionMode() != null) {
+            snapshot.setExecutionMode(CaseExecutionConfig.normalizeExecutionMode(request.getExecutionMode()));
+        }
+        if (request.getHeadless() != null) snapshot.setHeadless(request.getHeadless());
+        if (effectiveOptions != null) {
+            if (effectiveOptions.getDispatchMode() != null) {
+                snapshot.setDispatchMode(CaseExecutionConfig.normalizeDispatchMode(effectiveOptions.getDispatchMode()));
+            }
+            if (effectiveOptions.getDeepLocate() != null) snapshot.setDeepLocate(effectiveOptions.getDeepLocate());
+            if (effectiveOptions.getReplanningCycleLimit() != null) {
+                snapshot.setReplanningCycleLimit(effectiveOptions.getReplanningCycleLimit());
+            }
+            if (effectiveOptions.getParamOverrides() != null && !effectiveOptions.getParamOverrides().isEmpty()) {
+                snapshot.setParams(new LinkedHashMap<>(effectiveOptions.getParamOverrides()));
+            }
+        }
+        snapshot.setLoginMethodId(request.getLoginMethod() != null ? request.getLoginMethod().getId() : "");
+        // 平台节点固定无头执行，快照记录实际生效值
+        if (CaseExecutionConfig.DISPATCH_PLATFORM.equals(snapshot.getDispatchMode())) {
+            snapshot.setHeadless(true);
+        }
+        if (reportEnvId != null) snapshot.setEnvironmentId(reportEnvId);
+        if (planScoped && request.getExecutionConcurrency() != null) {
+            snapshot.setExecutionConcurrency(request.getExecutionConcurrency());
+        }
+        if (snapshot.getParams() == null) snapshot.setParams(new LinkedHashMap<>());
+        return CaseExecutionConfig.toJson(snapshot);
+    }
+
+    /** 报告环境快照：本次显式指定 > 用例绑定环境；不传占位符时也要记录实际执行环境 */
+    private String resolveReportEnvironmentId(TestCase testCase, ExecutionOptions options) {
+        String requested = options != null ? options.getEnvironmentId() : null;
+        try {
+            com.smarttesting.platform.entity.Environment env = environmentService.resolveForCase(
+                    testCase.getProjectId(), requested, testCase.getEnvironmentId());
+            return env != null ? env.getId() : null;
+        } catch (RuntimeException e) {
+            log.warn("[CaseExecution] 解析报告环境失败（按无环境处理）: caseId={}, err={}", testCase.getId(), e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 用例执行配置 + 本次显式执行选项合并：显式传入（含空串登录账户）优先，未传项取用例保存的配置。
+     * 无配置且无显式选项时返回 null（与变更前完全一致）。
+     */
+    static ExecutionOptions mergeExecutionConfig(ExecutionOptions options, CaseExecutionConfig config) {
+        String environmentId = options != null ? options.getEnvironmentId() : null;
+        Map<String, String> params = options != null && options.getParamOverrides() != null && !options.getParamOverrides().isEmpty()
+                ? options.getParamOverrides()
+                : (config != null && config.getParams() != null && !config.getParams().isEmpty() ? new LinkedHashMap<>(config.getParams()) : null);
+        String loginMethodId = options != null && options.getLoginMethodId() != null
+                ? options.getLoginMethodId()
+                : (config != null ? config.getLoginMethodId() : null);
+        Boolean deepLocate = options != null && options.getDeepLocate() != null
+                ? options.getDeepLocate()
+                : (config != null ? config.getDeepLocate() : null);
+        Integer replanningCycleLimit = options != null && options.getReplanningCycleLimit() != null
+                ? options.getReplanningCycleLimit()
+                : (config != null ? config.getReplanningCycleLimit() : null);
+        String dispatchMode = options != null && options.getDispatchMode() != null && !options.getDispatchMode().isBlank()
+                ? options.getDispatchMode()
+                : (config != null ? CaseExecutionConfig.normalizeDispatchMode(config.getDispatchMode()) : null);
+        boolean nothing = (environmentId == null || environmentId.isBlank())
+                && (params == null || params.isEmpty())
+                && loginMethodId == null && deepLocate == null && replanningCycleLimit == null
+                && (dispatchMode == null || dispatchMode.isBlank());
+        return nothing ? null : new ExecutionOptions(environmentId, params, loginMethodId, deepLocate, replanningCycleLimit, dispatchMode);
+    }
+
+    /**
+     * 统一派发：由 {@link ExecutionDispatcher} 按用户 / 项目的执行方式走本地执行机或平台节点，
+     * 并写入执行账本（记录所用环境与最终解析出的参数快照，供排障追溯）。
+     */
+    private String submit(TestCase testCase, ExecuteRequest request, Boolean headless, String batchId, Long userId,
+                          ParameterContext parameterContext, String triggerType, String planId, Integer planTotal,
+                          ExecutionOptions effectiveOptions, Long reportId, Long planReportId,
+                          String reportTriggerType, String reportEnvId, String executionConfigSnapshot) {
+        if (headless != null) request.setHeadless(headless);
+        ExecutionDispatcher.DispatchCommand command = ExecutionDispatcher.DispatchCommand
+                .of(request, userId, testCase.getProjectId(), testCase.getId(), triggerType)
+                .inBatch(batchId, planId, planTotal)
+                .record(CaseContentDigest.digest(testCase), parameterContext)
+                .caseExecution()
+                .reportEnvironmentId(reportEnvId)
+                .reportTriggerType(reportTriggerType == null ? com.smarttesting.platform.util.ReportConstants.TRIGGER_MANUAL : reportTriggerType);
+        if (executionConfigSnapshot != null) command.executionConfig(executionConfigSnapshot);
+        if (reportId != null) {
+            command.existingReport(reportId, planReportId);
+        } else if (planReportId != null) {
+            command.planReportId(planReportId);
+        }
+        if (effectiveOptions != null) command.dispatchMode(effectiveOptions.getDispatchMode());
+        return executionDispatcher.dispatch(command);
     }
 
     /**
@@ -256,6 +422,8 @@ public class CaseExecutionService {
             AiConfig aiConfig = aiConfigService.getCurrentConfig();
             request.setScreenshotMode(aiConfig != null && "ALL".equalsIgnoreCase(aiConfig.getCodeScreenshotMode()) ? "ALL" : "ERROR");
         }
+        // 执行模型：平台配置了才下发，未配置时执行端沿用自身配置
+        request.setExecutionModel(aiConfigService.resolveExecutionModel());
 
         // 登录方式：非免登录且未被禁用时注入登录负载（执行已有用例同样需要登录阶段，否则 NLP 模式浏览器停在空白页）
         // 账户解析：本次执行临时指定 > 用例直绑 > 所属环境默认账户 > 无
@@ -289,6 +457,8 @@ public class CaseExecutionService {
                 payload.setPassword(loginMethod.getPassword());
                 payload.setStepsNlp(loginMethod.getStepsNlp());
                 payload.setYamlScript(loginMethod.getYamlScript());
+                // 平台保存的登录缓存随请求下发（纳管节点上的容器没有本地缓存文件）；平台没有时不带
+                payload.setCacheContent(loginMethod.getCacheContent());
                 // 登录方式是项目级共享资产（登录缓存也按"登录方式 + 环境"共用），不能引用某个用例的变量：
                 // 把 ${case.…} 改成转义形式，引擎按字面量输出（等同于未解析）；引用清单随请求带出，供告警使用
                 neutralizeCaseRefs(payload);
@@ -398,26 +568,6 @@ public class CaseExecutionService {
         return sb.toString();
     }
 
-    private void createExecutionRecord(String caseId, String executionId, String batchId, String executeServiceUrl, String dispatchedContentHash,
-                                       ParameterContext parameterContext) {
-        ExecutionRecord record = new ExecutionRecord();
-        record.setCaseId(caseId);
-        record.setBatchId(batchId);
-        record.setExecutionId(executionId);
-        record.setExecuteServiceUrl(executeServiceUrl);
-        record.setDispatchedContentHash(dispatchedContentHash);
-        record.setStatus("RUNNING");
-        if (parameterContext != null) {
-            record.setEnvironmentId(parameterContext.getEnvironmentId());
-            record.setParamsSnapshot(parameterContext.toSnapshotJson());
-        }
-        record.setCreatedAt(LocalDateTime.now());
-        record.setUpdatedAt(LocalDateTime.now());
-        executionRecordMapper.insert(record);
-        log.info("[CaseExecution] ExecutionRecord created: caseId={}, executionId={}, environmentId={}",
-                caseId, executionId, record.getEnvironmentId());
-    }
-
     /** 执行选项：环境 ID、参数覆盖值、本次执行临时使用的登录账户、Midscene 调优项；全空时与现状完全一致 */
     public static class ExecutionOptions {
         private final String environmentId;
@@ -428,38 +578,52 @@ public class CaseExecutionService {
         private final Boolean deepLocate;
         /** Midscene 每步重规划次数上限；null = 不传（按 Midscene 默认） */
         private final Integer replanningCycleLimit;
+        /** 用例执行方式（LOCAL / PLATFORM）；null = 按用户个人执行机地址默认规则 */
+        private final String dispatchMode;
 
         public ExecutionOptions(String environmentId, Map<String, String> paramOverrides) {
-            this(environmentId, paramOverrides, null, null, null);
+            this(environmentId, paramOverrides, null, null, null, null);
         }
 
         public ExecutionOptions(String environmentId, Map<String, String> paramOverrides, String loginMethodId) {
-            this(environmentId, paramOverrides, loginMethodId, null, null);
+            this(environmentId, paramOverrides, loginMethodId, null, null, null);
         }
 
         public ExecutionOptions(String environmentId, Map<String, String> paramOverrides, String loginMethodId,
                                 Boolean deepLocate, Integer replanningCycleLimit) {
+            this(environmentId, paramOverrides, loginMethodId, deepLocate, replanningCycleLimit, null);
+        }
+
+        public ExecutionOptions(String environmentId, Map<String, String> paramOverrides, String loginMethodId,
+                                Boolean deepLocate, Integer replanningCycleLimit, String dispatchMode) {
             this.environmentId = environmentId;
             this.paramOverrides = paramOverrides;
             this.loginMethodId = loginMethodId;
             this.deepLocate = deepLocate;
             this.replanningCycleLimit = replanningCycleLimit;
+            this.dispatchMode = dispatchMode;
         }
 
         public static ExecutionOptions of(String environmentId, Map<String, String> paramOverrides) {
-            return of(environmentId, paramOverrides, null, null, null);
+            return of(environmentId, paramOverrides, null, null, null, null);
         }
 
         public static ExecutionOptions of(String environmentId, Map<String, String> paramOverrides, String loginMethodId) {
-            return of(environmentId, paramOverrides, loginMethodId, null, null);
+            return of(environmentId, paramOverrides, loginMethodId, null, null, null);
         }
 
         public static ExecutionOptions of(String environmentId, Map<String, String> paramOverrides, String loginMethodId,
                                           Boolean deepLocate, Integer replanningCycleLimit) {
+            return of(environmentId, paramOverrides, loginMethodId, deepLocate, replanningCycleLimit, null);
+        }
+
+        public static ExecutionOptions of(String environmentId, Map<String, String> paramOverrides, String loginMethodId,
+                                          Boolean deepLocate, Integer replanningCycleLimit, String dispatchMode) {
             boolean noEnv = environmentId == null || environmentId.isBlank();
             boolean noParams = paramOverrides == null || paramOverrides.isEmpty();
-            return noEnv && noParams && loginMethodId == null && deepLocate == null && replanningCycleLimit == null ? null
-                    : new ExecutionOptions(environmentId, paramOverrides, loginMethodId, deepLocate, replanningCycleLimit);
+            boolean noDispatch = dispatchMode == null || dispatchMode.isBlank();
+            return noEnv && noParams && loginMethodId == null && deepLocate == null && replanningCycleLimit == null && noDispatch ? null
+                    : new ExecutionOptions(environmentId, paramOverrides, loginMethodId, deepLocate, replanningCycleLimit, dispatchMode);
         }
 
         public String getEnvironmentId() { return environmentId; }
@@ -468,6 +632,7 @@ public class CaseExecutionService {
         public String getLoginMethodId() { return loginMethodId; }
         public Boolean getDeepLocate() { return deepLocate; }
         public Integer getReplanningCycleLimit() { return replanningCycleLimit; }
+        public String getDispatchMode() { return dispatchMode; }
     }
 
     /** 本次执行的参数解析上下文：所用环境、最终参数值、未解析项、缓存分片标识 */

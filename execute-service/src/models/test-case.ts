@@ -16,6 +16,8 @@ export interface TestCaseInput {
   trafficTaggingEnabled?: boolean;
   kafkaConfig?: KafkaConfig;
   loginMethod?: LoginMethodPayload;
+  /** 平台下发的执行模型（映射为 MIDSCENE_MODEL_* 环境变量）；未配置时不下发，沿用执行端自身的环境变量 */
+  executionModel?: ExecutionModel | null;
   targetUrl?: string;
   /** 平台解析好的参数值表（${name} → value）。引擎入口用它渲染 nlp / yamlScript / script / targetUrl / 登录方式五字段 */
   params?: Record<string, string>;
@@ -25,6 +27,12 @@ export interface TestCaseInput {
   deepLocate?: boolean | null;
   /** Midscene 每步重规划次数上限；缺省按 Midscene 默认 */
   replanningCycleLimit?: number | null;
+  /** 平台预创建的报告 ID（started / 终态回调原样带回） */
+  reportId?: string | null;
+  /** 计划内执行顺序：SERIAL 串行（默认）/ PARALLEL 并行 */
+  executionConcurrency?: 'SERIAL' | 'PARALLEL' | null;
+  /** 串行分组键：同组用例前一执行完才执行下一个 */
+  serialGroupKey?: string | null;
 }
 
 /** Midscene 调优项（agent 初始化配置） */
@@ -57,6 +65,15 @@ export interface LoginMethodPayload {
   password?: string;
   stepsNlp?: string;
   yamlScript?: string;
+  /** 平台保存的登录缓存（Midscene 缓存 YAML）；平台没有时不带。登录阶段前写入 login_{id}.cache.yaml */
+  cacheContent?: string | null;
+}
+
+export interface ExecutionModel {
+  baseUrl?: string | null;
+  apiKey?: string | null;
+  modelName: string;
+  modelFamily?: string | null;
 }
 
 export interface KafkaConfig {

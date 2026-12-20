@@ -15,7 +15,9 @@ import com.smarttesting.platform.service.CaseExecutionService;
 import com.smarttesting.platform.service.CreateAndExecuteService;
 import com.smarttesting.platform.service.DebugExecutionService;
 import com.smarttesting.platform.service.ExecuteServiceGateway;
-import com.smarttesting.platform.service.ExecuteServiceUrlResolver;
+import com.smarttesting.platform.service.ExecutionDispatcher;
+import com.smarttesting.platform.service.ExecutionJobStateService;
+import com.smarttesting.platform.service.ExecutionReportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -56,16 +58,22 @@ public class ExecuteController {
     private BatchExecutionService batchExecutionService;
 
     @Resource
-    private ExecuteServiceUrlResolver executeServiceUrlResolver;
+    private ExecutionRecordMapper executionRecordMapper;
 
     @Resource
-    private ExecutionRecordMapper executionRecordMapper;
+    private ExecutionDispatcher executionDispatcher;
+
+    @Resource
+    private ExecutionJobStateService executionJobStateService;
 
     @Resource
     private ExecuteServiceGateway executeServiceGateway;
 
     @Resource
     private DebugExecutionService debugExecutionService;
+
+    @Resource
+    private ExecutionReportService executionReportService;
 
     @Operation(summary = "Execute existing case", description = "Trigger async execution for an existing case and return executionId.")
     @PostMapping("/cases/{id}")
@@ -84,10 +92,17 @@ public class ExecuteController {
             // Midscene 调优：深度定位 / 重规划次数（不传 = 保持默认）
             Boolean deepLocate = body != null ? body.getDeepLocate() : null;
             Integer replanningCycleLimit = body != null ? body.getReplanningCycleLimit() : null;
+            // 执行方式（本地 / 平台节点）：不传 = 用用例执行配置，否则按用户个人执行机地址默认规则
+            String dispatchMode = body != null ? body.getDispatchMode() : null;
             Long userId = authentication != null ? (Long) authentication.getPrincipal() : null;
             String executionId = caseExecutionService.execute(id, customYaml, null, headless, userId, executionMode,
-                    CaseExecutionService.ExecutionOptions.of(environmentId, params, loginMethodId, deepLocate, replanningCycleLimit));
-            return ResponseEntity.ok(Map.of("caseId", id, "executionId", executionId));
+                    CaseExecutionService.ExecutionOptions.of(environmentId, params, loginMethodId, deepLocate, replanningCycleLimit, dispatchMode));
+            Map<String, Object> result = new java.util.LinkedHashMap<>();
+            result.put("caseId", id);
+            result.put("executionId", executionId);
+            com.smarttesting.platform.entity.Report report = executionId == null ? null : executionReportService.findByExecutionId(executionId);
+            if (report != null) result.put("reportId", report.getId());
+            return ResponseEntity.ok(result);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         } catch (RuntimeException e) {
@@ -105,7 +120,7 @@ public class ExecuteController {
 
         try {
             Long userId = authentication != null ? (Long) authentication.getPrincipal() : null;
-            executeServiceUrlResolver.resolve(userId, request.getProjectId());
+            executionDispatcher.assertExecutable(userId, request.getProjectId());
             CreateAndExecuteResponse response = createAndExecuteService.createAndExecute(request, userId);
             if (!response.isSuccess()) {
                 log.warn("[Execute API] Case created but execution submission failed: caseId={}, error={}",
@@ -175,10 +190,28 @@ public class ExecuteController {
         }
     }
 
+    @Operation(summary = "Cancel an execution", description = "Cancel the whole execution unit that owns this executionId (managed nodes only for queued/running jobs).")
+    @PostMapping("/{executionId}/cancel")
+    public ResponseEntity<?> cancelExecution(@Size(max = 128) @PathVariable String executionId) {
+        ExecutionRecord record = executionRecordMapper.selectByExecutionId(executionId);
+        if (record == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Execution task not found or expired"));
+        if (record.getJobId() == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "本地执行机上的执行请在执行机侧取消"));
+        }
+        if (executionJobStateService.cancel(record.getJobId()) == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Execution job not found"));
+        }
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
     @Operation(summary = "Get execution status")
     @GetMapping("/{executionId}/status")
     public ResponseEntity<?> getExecutionStatus(@Size(max = 128) @PathVariable String executionId) {
         ExecutionRecord record = executionRecordMapper.selectByExecutionId(executionId);
+        // 平台节点链路：状态由平台账本给出（含排队位次与等待原因），不请求任何节点
+        if (record != null && record.getJobId() != null) {
+            return ResponseEntity.ok(executionJobStateService.statusOf(record));
+        }
         String executeServiceUrl = record != null ? record.getExecuteServiceUrl() : debugExecutionService.getExecuteServiceUrl(executionId);
         if (executeServiceUrl == null || executeServiceUrl.isBlank()) {
             if (record == null) {

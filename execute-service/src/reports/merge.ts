@@ -7,6 +7,10 @@ import type { ExecutionStore } from '../store/execution-store.js';
 export interface MergeRequest {
   executionIds: string[];
   batchName?: string;
+  /** executionId → 报告写盘文件名。写盘名是 `<用例名>-<时间戳>`、与 executionId 不同，调用方已知映射时传入；不传则按 executionId 查找 */
+  reportFileNames?: Record<string, string>;
+  /** 上传到平台时使用的报告 ID（由平台指定的合并报告，如 batch-<batchId>）；不传则用合并文件名 */
+  reportId?: string;
 }
 
 export interface MergeResult {
@@ -48,15 +52,16 @@ export class BatchReportMerger {
     let appendedCount = 0;
 
     for (const executionId of executionIds) {
-      const reportPath = this.reportManager.getReportPath(executionId);
+      // HTTP 模式的调用方不知道写盘文件名，回退到执行记录上记下的文件名
+      const record = this.store.get(executionId);
+      const reportPath = this.reportManager.getReportPath(
+        request.reportFileNames?.[executionId] ?? record?.reportFileName ?? executionId,
+      );
 
       if (!reportPath) {
         logger.warn({ executionId }, '报告文件不存在，跳过合并');
         continue;
       }
-
-      // 从内存中获取执行记录信息
-      const record = this.store.get(executionId);
 
       let testStatus: 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted' = 'passed';
       let testTitle = executionId;
@@ -116,18 +121,19 @@ export class BatchReportMerger {
         };
       }
 
-      // 提取文件名作为标识
+      // 提取文件名作为标识（平台指定报告 ID 时以平台为准）
       const mergedFileName = path.basename(mergedPath, '.html');
-      const mergedUrl = await this.reportManager.uploadReportFile(mergedFileName, mergedPath);
+      const reportId = request.reportId ?? mergedFileName;
+      const mergedUrl = await this.reportManager.uploadReportFile(reportId, mergedPath);
 
       logger.info(
-        { appendedCount, mergedPath, mergedUrl },
+        { appendedCount, mergedPath, reportId, mergedUrl },
         '批量报告合并完成',
       );
 
       return {
         success: true,
-        mergedReportPath: mergedFileName,
+        mergedReportPath: reportId,
         mergedReportUrl: mergedUrl,
       };
     } catch (err: any) {

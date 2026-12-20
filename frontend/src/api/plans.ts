@@ -1,4 +1,5 @@
 import request from './axios'
+import type { PageResult, PlanReport, TestCase } from '@/types'
 
 export interface TestPlan {
   id: string
@@ -6,12 +7,29 @@ export interface TestPlan {
   name: string
   description?: string
   status: string
+  /** 计划执行配置 JSON；存在时覆盖计划内用例自己的执行配置 */
+  executionConfig?: string | null
   createdBy?: number
   createdAt?: string
   updatedAt?: string
   lastExecutedAt?: string
   lastExecutionResult?: string
   lastBatchId?: string
+  lastReportId?: number | null
+}
+
+export interface PlanOverview {
+  plan: TestPlan
+  createdByName?: string | null
+  caseCount: number
+  lastReport?: PlanReport | null
+}
+
+export interface PlanCaseQueryParams {
+  page?: number
+  size?: number
+  directoryId?: string
+  keyword?: string
 }
 
 /**
@@ -50,6 +68,41 @@ export function updatePlan(id: string, data: Partial<TestPlan>) {
 }
 
 /**
+ * 部分更新计划信息（名称 / 描述，只更新传入字段）
+ */
+export function updatePlanInfo(id: string, data: { name?: string; description?: string }) {
+  return request.patch<TestPlan>(`/platform/plans/${id}`, data)
+}
+
+/**
+ * 计划概览：计划信息 + 创建人 + 关联用例数 + 最近一次计划报告
+ */
+export function getPlanOverview(id: string) {
+  return request.get<PlanOverview>(`/platform/plans/${id}/overview`)
+}
+
+/**
+ * 计划已关联用例分页（按关联顺序；目录含子目录）
+ */
+export function getPlanCasesPaged(id: string, params: PlanCaseQueryParams = {}) {
+  return request.get<PageResult<TestCase>>(`/platform/plans/${id}/cases/paged`, { params })
+}
+
+/**
+ * 项目下尚未关联到该计划的用例分页（目录含子目录）
+ */
+export function getPlanUnassociatedCases(id: string, params: PlanCaseQueryParams = {}) {
+  return request.get<PageResult<TestCase>>(`/platform/plans/${id}/cases/unassociated`, { params })
+}
+
+/**
+ * 更新测试计划执行配置（executionConfig 为空串表示清除配置）
+ */
+export function updatePlanExecutionConfig(id: string, executionConfig: string) {
+  return request.put<TestPlan>(`/platform/plans/${id}/execution-config`, { executionConfig })
+}
+
+/**
  * 删除测试计划
  */
 export function deletePlan(id: string) {
@@ -80,6 +133,7 @@ export function removeCaseFromPlan(planId: string, caseId: string) {
 /** 执行计划返回 */
 export interface PlanExecuteResult {
   batchId: string
+  planReportId: number
   totalCases: number
   message: string
 }

@@ -1,33 +1,35 @@
 package com.smarttesting.platform.service;
 
-import com.smarttesting.platform.entity.ExecutionRecord;
+import com.smarttesting.platform.entity.Environment;
+import com.smarttesting.platform.entity.PlanReport;
+import com.smarttesting.platform.entity.Report;
+import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.entity.TestPlan;
-import com.smarttesting.platform.mapper.ExecutionRecordMapper;
+import com.smarttesting.platform.mapper.TestCaseMapper;
 import com.smarttesting.platform.mapper.TestPlanCaseMapper;
+import com.smarttesting.platform.model.CaseExecutionConfig;
+import com.smarttesting.platform.util.ReportConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.Resource;
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
- * 计划执行服务 — 并行提交计划内所有用例，等待批次完成后再合并报告
+ * 计划执行服务：
+ * 准备阶段同步创建计划报告与全部用例报告（pending）→ 异步提交计划内用例 →
+ * 批次完成检测、合并报告与计划结果/计划报告收尾由 {@link BatchFinalizationService} / {@link PlanReportService} 完成。
  */
 @Service
 public class PlanExecutionService {
 
     private static final Logger log = LoggerFactory.getLogger(PlanExecutionService.class);
-
-    /** 批次轮询间隔（毫秒） */
-    private static final long POLL_INTERVAL_MS = 3000;
-    /** 批次最大等待时间（毫秒） */
-    private static final long MAX_BATCH_WAIT_MS = 30 * 60 * 1000;
 
     @Resource
     private TestPlanService testPlanService;
@@ -36,22 +38,25 @@ public class PlanExecutionService {
     private CaseExecutionService caseExecutionService;
 
     @Resource
-    private BatchExecutionService batchExecutionService;
-
-    @Resource
     private TestPlanCaseMapper testPlanCaseMapper;
 
     @Resource
-    private ExecutionRecordMapper executionRecordMapper;
+    private TestCaseMapper testCaseMapper;
+
+    @Resource
+    private ExecutionDispatcher executionDispatcher;
+
+    @Resource
+    private ExecutionReportService executionReportService;
+
+    @Resource
+    private PlanReportService planReportService;
+
+    @Resource
+    private EnvironmentService environmentService;
 
     /**
-     * 异步执行测试计划
-     * 阶段1: 并行提交所有用例到 execute-service（不等待单个完成）
-     * 阶段2: 批量轮询批次完成
-     * 阶段3: 合并报告并更新计划结果
-     *
-     * @param planId  计划ID
-     * @param batchId 批次ID（前端传入或自动生成）
+     * 异步执行测试计划（兼容旧入口）：创建计划报告与用例报告后提交所有用例。
      */
     @Async
     public void executePlanAsync(String planId, String batchId) {
@@ -63,108 +68,118 @@ public class PlanExecutionService {
         executePlanAsync(planId, batchId, userId, null);
     }
 
-    /**
-     * @param environmentId 本次计划执行所用环境（空 → 各用例项目的当前环境）
-     */
     @Async
     public void executePlanAsync(String planId, String batchId, Long userId, String environmentId) {
-        // 1. 获取用例列表
+        TestPlan plan = testPlanService.getById(planId);
+        if (plan == null) {
+            log.warn("[PlanExecution] Plan {} not found, skipping", planId);
+            return;
+        }
         List<String> caseIds = testPlanCaseMapper.selectCaseIdsByPlanId(planId);
         if (caseIds.isEmpty()) {
             log.warn("[PlanExecution] Plan {} has no cases, skipping", planId);
             updatePlanResult(planId, batchId, 0, 0);
             return;
         }
-
-        int total = caseIds.size();
-        log.info("[PlanExecution] Starting plan {} execution, {} cases, batchId={}", planId, total, batchId);
-
-        // ========== 阶段1: 并行提交所有用例 ==========
-        Map<String, String> caseExecutionMap = new LinkedHashMap<>(); // caseId → executionId
-        int submitFailed = 0;
-
-        for (String caseId : caseIds) {
-            try {
-                String executionId = caseExecutionService.execute(caseId, null, batchId, null, userId, null,
-                        CaseExecutionService.ExecutionOptions.of(environmentId, null));
-                caseExecutionMap.put(caseId, executionId);
-                log.info("[PlanExecution] Case {} submitted, executionId={}", caseId, executionId);
-            } catch (Exception e) {
-                log.error("[PlanExecution] Failed to submit case {} in plan {}", caseId, planId, e);
-                submitFailed++;
-            }
-        }
-
-        if (caseExecutionMap.isEmpty()) {
-            log.error("[PlanExecution] All {} cases submission failed for plan {}", total, planId);
-            updatePlanResult(planId, batchId, total, total);
-            return;
-        }
-
-        int submitted = caseExecutionMap.size();
-        log.info("[PlanExecution] Phase 1 done: {}/{} cases submitted, {} failed, now waiting for batch completion",
-                submitted, total, submitFailed);
-
-        // ========== 阶段2: 等待批次全部完成 ==========
-        waitForBatchCompletion(planId, batchId, submitted);
-
-        // ========== 阶段3: 统计结果、合并报告、更新计划 ==========
-        List<ExecutionRecord> records = executionRecordMapper.selectByBatchId(batchId);
-        long successCount = records.stream().filter(r -> "SUCCESS".equals(r.getStatus())).count();
-        long failedCount = records.stream().filter(r -> "FAILED".equals(r.getStatus())).count();
-        failedCount += submitFailed; // 提交失败的也算失败
-
-        log.info("[PlanExecution] Plan {} execution finished: {} total, {} success, {} failed",
-                planId, total, successCount, failedCount);
-
-        // 合并报告
-        TestPlan plan = testPlanService.getById(planId);
-        String planName = plan != null ? plan.getName() : null;
-        try {
-            batchExecutionService.checkAndMergeBatch(batchId, planName);
-        } catch (Exception e) {
-            log.error("[PlanExecution] Error merging batch {} for plan {}", batchId, planId, e);
-        }
-
-        // 更新计划执行历史
-        updatePlanResult(planId, batchId, (int) failedCount, total);
+        PlanReport planReport = preparePlanExecution(plan, batchId, userId, environmentId,
+                ReportConstants.TRIGGER_MANUAL, caseIds);
+        submitPreparedPlanCases(planReport, planId, batchId, userId, environmentId, ReportConstants.TRIGGER_MANUAL);
     }
 
     /**
-     * 批量轮询等待批次内所有用例执行完成
-     * 通过 batchId 检查 RUNNING 记录数，全部完成（含 SUCCESS/FAILED）后返回
-     *
-     * @param planId        计划ID（日志用）
-     * @param batchId       批次ID
-     * @param expectedCount 期望完成的记录数
+     * 同步准备：创建计划报告（running）与每个用例的报告（pending），返回计划报告。
      */
-    private void waitForBatchCompletion(String planId, String batchId, int expectedCount) {
-        long startTime = System.currentTimeMillis();
-
-        while (System.currentTimeMillis() - startTime < MAX_BATCH_WAIT_MS) {
-            try {
-                Thread.sleep(POLL_INTERVAL_MS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                log.warn("[PlanExecution] Batch polling interrupted for plan {}", planId);
-                return;
-            }
-
-            int runningCount = executionRecordMapper.countRunningByBatchId(batchId);
-            if (runningCount == 0) {
-                List<ExecutionRecord> records = executionRecordMapper.selectByBatchId(batchId);
-                if (records.size() >= expectedCount) {
-                    log.info("[PlanExecution] Batch {} all complete: {} records", batchId, records.size());
-                    return;
-                }
-                log.debug("[PlanExecution] Batch {} has {} records (expect {}), waiting for more",
-                        batchId, records.size(), expectedCount);
-            } else {
-                log.debug("[PlanExecution] Batch {} still has {} running tasks", batchId, runningCount);
+    @Transactional(rollbackFor = Exception.class)
+    public PlanReport preparePlanExecution(TestPlan plan, String batchId, Long userId, String environmentId,
+                                           String triggerType, List<String> caseIds) {
+        List<TestCase> cases = new ArrayList<>();
+        if (caseIds != null) {
+            for (String caseId : caseIds) {
+                TestCase tc = testCaseMapper.selectById(caseId);
+                if (tc != null) cases.add(tc);
             }
         }
+        String effectiveEnv = effectivePlanEnvironmentId(plan, environmentId);
+        String planConfig = plan.getExecutionConfig();
+        PlanReport planReport = planReportService.createPlanReport(plan, batchId, userId, triggerType,
+                effectiveEnv, cases.size());
+        for (TestCase tc : cases) {
+            String envId = resolveCaseEnvironmentId(tc, effectiveEnv);
+            String caseExecutionConfig = planConfig != null && !planConfig.isBlank() ? planConfig : tc.getExecutionConfig();
+            executionReportService.createCaseReport(tc, userId, triggerType, envId, planReport.getId(),
+                    batchId, ReportConstants.STATUS_PENDING, caseExecutionConfig);
+        }
+        log.info("[PlanExecution] 计划执行已准备: planReportId={}, planId={}, batchId={}, cases={}",
+                planReport.getId(), plan.getId(), batchId, cases.size());
+        return planReport;
+    }
 
-        log.warn("[PlanExecution] Batch {} wait timed out after {}ms", batchId, MAX_BATCH_WAIT_MS);
+    /**
+     * 提交已准备好的计划用例（按报告顺序）；同步执行，可被定时任务直接调用。
+     */
+    public void submitPreparedPlanCases(PlanReport planReport, String planId, String batchId, Long userId,
+                                        String environmentId, String triggerType) {
+        List<Report> caseReports = executionReportService.listByPlanReportId(planReport.getId());
+        int total = caseReports.size();
+        TestPlan plan = testPlanService.getById(planId);
+        String planExecutionConfig = plan != null ? plan.getExecutionConfig() : null;
+        String effectiveEnvironmentId = planReport.getEnvironmentId() != null
+                ? planReport.getEnvironmentId() : environmentId;
+        log.info("[PlanExecution] Starting plan {} execution, {} cases, batchId={}, planReportId={}, hasPlanConfig={}, env={}",
+                planId, total, batchId, planReport.getId(),
+                planExecutionConfig != null && !planExecutionConfig.isBlank(), effectiveEnvironmentId);
+        int submitFailed = 0;
+        try {
+            for (Report report : caseReports) {
+                try {
+                    String executionId = caseExecutionService.executeWithReport(
+                            report.getCaseId(), null, batchId, null, userId, null,
+                            CaseExecutionService.ExecutionOptions.of(effectiveEnvironmentId, null),
+                            planId, total, report.getId(), planReport.getId(), triggerType, planExecutionConfig);
+                    log.info("[PlanExecution] Case {} submitted, executionId={}, reportId={}",
+                            report.getCaseId(), executionId, report.getId());
+                } catch (Exception e) {
+                    log.error("[PlanExecution] Failed to submit case {} in plan {}", report.getCaseId(), planId, e);
+                    submitFailed++;
+                    executionReportService.completeReport(String.valueOf(report.getId()), null,
+                            ReportConstants.STATUS_ERROR, null, null, "提交执行失败：" + e.getMessage(), null, LocalDateTime.now());
+                    executionDispatcher.recordSubmitFailure(report.getCaseId(), planReport.getProjectId(), batchId, e.getMessage());
+                }
+            }
+        } finally {
+            executionDispatcher.sealBatch(batchId);
+        }
+        if (submitFailed == total) {
+            log.error("[PlanExecution] All {} cases submission failed for plan {}", total, planId);
+        }
+        log.info("[PlanExecution] Phase 1 done: {}/{} cases submitted, {} failed; completion is handled by batch finalization",
+                total - submitFailed, total, submitFailed);
+    }
+
+    /**
+     * 异步提交已准备好的计划用例（控制器入口使用，保证 prepare 同步落库后立即返回）。
+     */
+    @Async
+    public void submitPreparedPlanCasesAsync(PlanReport planReport, String planId, String batchId, Long userId,
+                                             String environmentId, String triggerType) {
+        submitPreparedPlanCases(planReport, planId, batchId, userId, environmentId, triggerType);
+    }
+
+    /**
+     * 计划执行环境：计划执行配置里配置了环境时以计划为准；否则用本次请求指定的环境；都为空时沿用各用例自己的环境。
+     */
+    private String effectivePlanEnvironmentId(TestPlan plan, String requestedEnvironmentId) {
+        CaseExecutionConfig planConfig = CaseExecutionConfig.parse(plan.getExecutionConfig());
+        if (planConfig != null && planConfig.getEnvironmentId() != null && !planConfig.getEnvironmentId().isBlank()) {
+            return planConfig.getEnvironmentId().trim();
+        }
+        return requestedEnvironmentId == null || requestedEnvironmentId.isBlank() ? null : requestedEnvironmentId.trim();
+    }
+
+    private String resolveCaseEnvironmentId(TestCase testCase, String requestedEnvironmentId) {
+        Environment env = environmentService.resolveForCase(testCase.getProjectId(), requestedEnvironmentId,
+                testCase.getEnvironmentId());
+        return env != null ? env.getId() : null;
     }
 
     /**

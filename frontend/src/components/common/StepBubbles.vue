@@ -9,8 +9,28 @@
       v-for="(step, index) in modelValue"
       :key="step.id"
       class="bubble"
-      :class="'is-' + step.status"
+      :class="[
+        'is-' + step.status,
+        {
+          'is-dragging': dragIndex === index,
+          'is-drop-before': showDrop(index, 'before'),
+          'is-drop-after': showDrop(index, 'after'),
+        },
+      ]"
+      :draggable="editable && dragReadyId === step.id"
+      @dragstart="onDragStart($event, index)"
+      @dragend="onDragEnd"
+      @dragover="onDragOver($event, index)"
+      @drop="onDrop($event, index)"
     >
+      <span
+        v-if="editable"
+        class="bubble-drag"
+        title="拖动调整步骤顺序"
+        @mousedown="startDragReady(step.id)"
+      >
+        <el-icon><Rank /></el-icon>
+      </span>
       <span class="bubble-index">{{ index + 1 }}</span>
       <div class="bubble-body">
         <div class="bubble-head">
@@ -127,12 +147,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowUp, ArrowDown, Delete } from '@element-plus/icons-vue'
+import { ArrowUp, ArrowDown, Delete, Rank } from '@element-plus/icons-vue'
 import {
-  tokenizeInstruction, normalizeInstruction, moveStep, isDynamicInstruction,
-  formFillRows, METHOD_LABELS, FORM_FILL_METHOD, FORM_FILL_TYPE_LABELS, isFormFillInstruction, type BubbleStep,
+  tokenizeInstruction, normalizeInstruction, moveStep, dropStep, isDynamicInstruction,
+  formFillRows, METHOD_LABELS, FORM_FILL_METHOD, FORM_FILL_TYPE_LABELS, isFormFillInstruction,
+  type BubbleStep, type DropPosition,
 } from '@/utils/stepBubbles'
 import type { ParameterPicker } from '@/composables/useParameterCandidates'
 
@@ -214,6 +235,74 @@ const move = (index: number, offset: number) => {
   emit('update:modelValue', moveStep(props.modelValue, index, index + offset))
 }
 
+// ── 拖拽调整步骤顺序：按住左侧拖动手柄拖动气泡，放到目标气泡的上/下半区 ──
+const dragReadyId = ref<string | null>(null)
+const dragIndex = ref<number | null>(null)
+const overIndex = ref<number | null>(null)
+const dropPosition = ref<DropPosition>('before')
+
+const onReadyMouseUp = () => {
+  if (dragIndex.value === null) dragReadyId.value = null
+}
+
+const startDragReady = (id: string) => {
+  dragReadyId.value = id
+  window.addEventListener('mouseup', onReadyMouseUp, { once: true })
+}
+
+const showDrop = (index: number, position: DropPosition) =>
+  dragIndex.value !== null && dragIndex.value !== index
+  && overIndex.value === index && dropPosition.value === position
+
+const resetDrag = () => {
+  dragReadyId.value = null
+  dragIndex.value = null
+  overIndex.value = null
+  dropPosition.value = 'before'
+}
+
+const onDragStart = (event: DragEvent, index: number) => {
+  if (!props.editable || dragReadyId.value !== props.modelValue[index]?.id) {
+    event.preventDefault()
+    return
+  }
+  dragIndex.value = index
+  editingId.value = null
+  pickName.value = null
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', props.modelValue[index]?.id ?? String(index))
+  }
+}
+
+const onDragOver = (event: DragEvent, index: number) => {
+  if (!props.editable || dragIndex.value === null) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  const el = event.currentTarget as HTMLElement | null
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  dropPosition.value = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  overIndex.value = index
+}
+
+const onDrop = (event: DragEvent, index: number) => {
+  event.preventDefault()
+  if (!props.editable || dragIndex.value === null) {
+    resetDrag()
+    return
+  }
+  const next = dropStep(props.modelValue, dragIndex.value, index, dropPosition.value)
+  resetDrag()
+  if (next.some((step, i) => step !== props.modelValue[i])) {
+    emit('update:modelValue', next)
+  }
+}
+
+const onDragEnd = () => resetDrag()
+
+onBeforeUnmount(() => window.removeEventListener('mouseup', onReadyMouseUp))
+
 const remove = (index: number) => {
   emit('update:modelValue', props.modelValue.filter((_, i) => i !== index))
 }
@@ -248,6 +337,7 @@ const add = () => {
   }
 
   .bubble {
+    position: relative;
     display: flex;
     gap: 10px;
     padding: 10px 12px;
@@ -258,6 +348,40 @@ const add = () => {
 
     &.is-needs_confirmation { border-color: var(--el-color-warning-light-5); background: var(--el-color-warning-light-9); }
     &.is-manual_review { border-color: var(--el-color-danger-light-5); background: var(--el-color-danger-light-9); }
+
+    &.is-dragging { opacity: 0.45; }
+
+    &.is-drop-before::before,
+    &.is-drop-after::after {
+      content: '';
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      height: 2px;
+      border-radius: 2px;
+      background: var(--el-color-primary);
+      pointer-events: none;
+    }
+    &.is-drop-before::before { top: -5px; }
+    &.is-drop-after::after { bottom: -5px; }
+  }
+
+  .bubble-drag {
+    flex: none;
+    width: 14px;
+    margin: 2px -6px 0 -6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-text-placeholder);
+    cursor: grab;
+    user-select: none;
+    transition: color var(--duration-fast) var(--ease-standard);
+
+    &:hover { color: var(--color-primary); }
+    &:active { cursor: grabbing; }
+
+    .el-icon { font-size: 14px; }
   }
 
   .bubble-index {

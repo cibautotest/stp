@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "start": "chcp 65001 && node dist/index.js",
+    "start": "node dist/index.js",
+    "start:win": "chcp 65001 && node dist/index.js",
+    "job": "node dist/job-main.js",
     "test": "vitest run"
   },
   "dependencies": {

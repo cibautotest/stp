@@ -40,6 +40,8 @@ class CaseExecutionServiceTest {
 
     @Mock
     private ProjectExecutionSettingsService projectExecutionSettingsService;
+    @Mock
+    private AiConfigService aiConfigService;
 
     @Mock
     private EnvironmentService environmentService;

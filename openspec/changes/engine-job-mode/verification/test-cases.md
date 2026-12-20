@@ -1,6 +1,6 @@
 # 验收用例：engine-job-mode
 
-> 单测代码位置：引擎 `execute-service/tests/`（`job-schema.test.ts`、`job-runner.test.ts`、`merge.test.ts`）。
+> 单测代码位置：引擎 `execute-service/test/`（`job-schema.test.ts` 覆盖 U1，`job-runner.test.ts` 覆盖 U2–U5，其中 U5 在"BatchReportMerger 文件名映射"一节）。
 
 ## 单元测试（red-green）
 

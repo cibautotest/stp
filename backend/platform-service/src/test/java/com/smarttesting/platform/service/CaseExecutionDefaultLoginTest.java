@@ -40,6 +40,29 @@ class CaseExecutionDefaultLoginTest {
     @Mock
     private ProjectExecutionSettingsService projectExecutionSettingsService;
 
+    @Mock
+    private AiConfigService aiConfigService;
+
+    @Test
+    @DisplayName("平台配置了执行模型 → 随执行请求下发")
+    void carriesExecutionModel() {
+        ExecuteRequest.ExecutionModel model = new ExecuteRequest.ExecutionModel(
+                "https://exec.example.com/v1", "sk-exec", "qwen3-vl-plus", "qwen3-vl");
+        org.mockito.Mockito.when(aiConfigService.resolveExecutionModel()).thenReturn(model);
+
+        ExecuteRequest request = service.buildExecuteRequest(testCase(null, null), null, null, new ArrayList<>());
+
+        assertThat(request.getExecutionModel()).isEqualTo(model);
+    }
+
+    @Test
+    @DisplayName("平台未配置执行模型 → 执行请求不带 executionModel")
+    void noExecutionModel() {
+        ExecuteRequest request = service.buildExecuteRequest(testCase(null, null), null, null, new ArrayList<>());
+
+        assertThat(request.getExecutionModel()).isNull();
+    }
+
     private static TestCase testCase(String loginMethodId, String environmentId) {
         TestCase tc = new TestCase();
         tc.setId("3001");
@@ -134,5 +157,30 @@ class CaseExecutionDefaultLoginTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.buildExecuteRequest(testCase(null, "env-1"), null, null,
                 new ArrayList<>(), CaseExecutionService.ExecutionOptions.of(null, null, "lm-foreign"), null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("不属于当前项目");
+    }
+
+    @Test
+    @DisplayName("登录方式在平台存有缓存内容 → 随执行请求下发给执行端")
+    void carriesLoginCacheContent() {
+        LoginMethod lm = localLogin("lm-case");
+        lm.setCacheContent("cache: yaml");
+        when(environmentService.resolveCaseLoginMethodId("lm-case", "env-1")).thenReturn("lm-case");
+        when(loginMethodService.getById("lm-case")).thenReturn(lm);
+
+        ExecuteRequest request = service.buildExecuteRequest(testCase("lm-case", "env-1"), null, null, new ArrayList<>());
+
+        assertThat(request.getLoginMethod().getCacheContent()).isEqualTo("cache: yaml");
+    }
+
+    @Test
+    @DisplayName("登录方式没有缓存内容 → 不下发 cacheContent")
+    void noLoginCacheContent() {
+        when(environmentService.resolveCaseLoginMethodId("lm-case", "env-1")).thenReturn("lm-case");
+        when(loginMethodService.getById("lm-case")).thenReturn(localLogin("lm-case"));
+
+        ExecuteRequest request = service.buildExecuteRequest(testCase("lm-case", "env-1"), null, null, new ArrayList<>());
+
+        assertThat(request.getLoginMethod()).isNotNull();
+        assertThat(request.getLoginMethod().getCacheContent()).isNull();
     }
 }

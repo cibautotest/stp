@@ -36,4 +36,7 @@ public class ExecuteStatusResponse {
 
     @Schema(description = "队列位置（-1 表示不在队列中）")
     private Integer queuePosition;
+
+    @Schema(description = "排队原因（平台节点链路排队中时给出）：等待可用执行节点 / 等待前序用例")
+    private String reason;
 }

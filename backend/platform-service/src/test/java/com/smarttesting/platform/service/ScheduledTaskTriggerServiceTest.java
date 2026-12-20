@@ -67,7 +67,7 @@ class ScheduledTaskTriggerServiceTest {
     private ProjectMapper projectMapper;
 
     @Mock
-    private ExecuteServiceUrlResolver executeServiceUrlResolver;
+    private ExecutionDispatcher executionDispatcher;
 
     @Mock
     private CaseExecutionService caseExecutionService;
@@ -77,6 +77,12 @@ class ScheduledTaskTriggerServiceTest {
 
     @Mock
     private ScheduledTaskQuartzSyncService scheduledTaskQuartzSyncService;
+
+    @Mock
+    private PlanExecutionService planExecutionService;
+
+    @Mock
+    private ExecutionReportService executionReportService;
 
     private ScheduledTask caseTask(boolean enabled) {
         ScheduledTask task = new ScheduledTask();
@@ -155,8 +161,8 @@ class ScheduledTaskTriggerServiceTest {
         when(projectMapper.selectById(PROJECT_ID)).thenReturn(new Project());
         when(scheduledTaskCaseMapper.selectCaseIdsByTaskId(TASK_ID)).thenReturn(List.of("c1", "c2", "c3"));
         when(testCaseMapper.selectBatchIds(any())).thenReturn(List.of(testCase("c1"), testCase("c3")));
-        when(executeServiceUrlResolver.resolve(isNull(), eq(PROJECT_ID))).thenReturn("http://localhost:3001");
-        when(caseExecutionService.execute(anyString(), any(), anyString(), any(), any(), any(), any()))
+        when(caseExecutionService.executeWithReport(anyString(), any(), anyString(), any(), any(), any(), any(),
+                any(), any(), any(), any(), anyString()))
                 .thenReturn("exec-1");
 
         ScheduledTaskRun run = service.trigger(TASK_ID, ScheduledTaskTriggerService.SOURCE_MANUAL);
@@ -167,13 +173,14 @@ class ScheduledTaskTriggerServiceTest {
         assertThat(run.getBatchId()).isNotBlank();
         assertThat(run.getErrorMessage()).contains("已剔除 1 条已删除用例");
         verify(caseExecutionService, org.mockito.Mockito.times(2))
-                .execute(anyString(), any(), eq(run.getBatchId()), eq(Boolean.TRUE), isNull(), isNull(), any());
+                .executeWithReport(anyString(), any(), eq(run.getBatchId()), eq(Boolean.TRUE), isNull(), isNull(), any(),
+                        isNull(), isNull(), isNull(), isNull(), eq("scheduled"));
         verify(scheduledTaskRunWatcher).watch(any(ScheduledTaskRun.class), eq("每日用例集回归"), isNull());
     }
 
     @Test
-    @DisplayName("创建者执行机解析失败时回退项目级")
-    void fallbackToProjectLevelExecuteService() {
+    @DisplayName("执行环境未就绪（如未配置执行机 / 未发布引擎镜像）：FAILED 并记录原因，不提交用例")
+    void executionEnvironmentNotReady() {
         ScheduledTask task = caseTask(true);
         task.setOwnerUserId(9L);
         when(scheduledTaskMapper.selectById(TASK_ID)).thenReturn(task);
@@ -181,19 +188,15 @@ class ScheduledTaskTriggerServiceTest {
         when(projectMapper.selectById(PROJECT_ID)).thenReturn(new Project());
         when(scheduledTaskCaseMapper.selectCaseIdsByTaskId(TASK_ID)).thenReturn(List.of("c1"));
         when(testCaseMapper.selectBatchIds(any())).thenReturn(List.of(testCase("c1")));
-        when(executeServiceUrlResolver.resolve(9L, PROJECT_ID))
-                .thenThrow(new IllegalArgumentException("未配置执行机"));
-        when(executeServiceUrlResolver.resolve(null, PROJECT_ID)).thenReturn("http://localhost:3001");
-        when(caseExecutionService.execute(anyString(), any(), anyString(), any(), any(), any(), any()))
-                .thenReturn("exec-1");
+        org.mockito.Mockito.doThrow(new IllegalArgumentException("未配置执行机"))
+                .when(executionDispatcher).assertExecutable(9L, PROJECT_ID);
 
         ScheduledTaskRun run = service.trigger(TASK_ID, ScheduledTaskTriggerService.SOURCE_MANUAL);
 
-        assertThat(run.getStatus()).isEqualTo("RUNNING");
-        ArgumentCaptor<ScheduledTaskRun> captor = ArgumentCaptor.forClass(ScheduledTaskRun.class);
-        verify(scheduledTaskRunMapper, org.mockito.Mockito.atLeastOnce()).insert(captor.capture());
-        assertThat(captor.getAllValues()).isNotEmpty();
-        verify(executeServiceUrlResolver).resolve(null, PROJECT_ID);
+        assertThat(run.getStatus()).isEqualTo("FAILED");
+        assertThat(run.getErrorMessage()).contains("执行环境未就绪").contains("未配置执行机");
+        verify(caseExecutionService, org.mockito.Mockito.never()).execute(anyString(), any(), any(), any(), any(), any(), any());
+        verify(executionDispatcher).assertExecutable(9L, PROJECT_ID);
     }
 
     @Test

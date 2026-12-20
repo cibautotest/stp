@@ -74,6 +74,10 @@ public class SecurityConfig {
                 .antMatchers("/api/platform/internal/reports/**").permitAll()
                 .antMatchers("/api/platform/internal/caches/**").permitAll()
                 .antMatchers("/api/platform/internal/scripts/**").permitAll()
+                // 执行节点 agent 内部接口（心跳 / 长轮询 / 作业事件），在 Controller 内校验 X-Node-Token
+                .antMatchers("/api/platform/internal/nodes/**").permitAll()
+                // 执行引擎回传登录缓存内容，在 Controller 内校验 X-Report-Upload-Token
+                .antMatchers("/api/platform/internal/login-caches/**").permitAll()
                 .antMatchers("/api/platform/login-methods/*/cache-status").permitAll()
                 .antMatchers(
                     "/doc.html",

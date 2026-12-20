@@ -13,6 +13,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -148,12 +149,13 @@ class NlpOptimizeStatsServiceTest {
     @Test
     @DisplayName("统计：步骤采纳率只看已应用的记录；应用率 = 应用次数 / 优化次数；按天给出近 7 日")
     void aggregatesStats() {
-        LocalDateTime now = LocalDateTime.now();
+        // 固定为“今天”的固定时刻，避免凌晨 00:00~02:00 运行时 now.minusHours(1/2) 跨到前一天
+        LocalDateTime today = LocalDate.now().atStartOfDay();
         List<NlpOptimizeRecord> rows = new ArrayList<>();
-        rows.add(record("a", "applied", 4, 3, now.minusHours(1)));
-        rows.add(record("b", "applied", 2, 2, now.minusHours(2)));
-        rows.add(record("c", "discarded", 5, 0, now.minusDays(3)));
-        rows.add(record("d", "shown", 1, null, now.minusDays(1)));
+        rows.add(record("a", "applied", 4, 3, today.plusHours(1)));
+        rows.add(record("b", "applied", 2, 2, today.plusHours(2)));
+        rows.add(record("c", "discarded", 5, 0, today.minusDays(3).plusHours(10)));
+        rows.add(record("d", "shown", 1, null, today.minusDays(1).plusHours(10)));
         when(mapper.selectList(ArgumentMatchers.<com.baomidou.mybatisplus.core.conditions.Wrapper<NlpOptimizeRecord>>any())).thenReturn(rows);
 
         NlpOptimizeStats s = service.stats(30);

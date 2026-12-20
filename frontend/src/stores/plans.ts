@@ -1,14 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { getPlans, createPlan, deletePlan, updatePlan, getPlanCases, addCasesToPlan, removeCaseFromPlan, executePlan } from '@/api/plans'
+import { getPlans, createPlan, deletePlan, updatePlan, updatePlanInfo, getPlanCases, addCasesToPlan, removeCaseFromPlan, executePlan } from '@/api/plans'
 import type { TestPlan, PlanExecuteResult } from '@/api/plans'
 
 export const usePlanStore = defineStore('plan', () => {
   const plans = ref<TestPlan[]>([])
   const loading = ref(false)
-
-  /** 当前正在执行的 batchId → planId 映射 */
-  const executingBatches = ref<Record<string, string>>({})
 
   async function fetchPlans(projectId?: string) {
     loading.value = true
@@ -42,6 +39,17 @@ export const usePlanStore = defineStore('plan', () => {
     return plan
   }
 
+  /** 行内修改计划名称（PATCH 部分更新） */
+  async function renamePlan(id: string, name: string) {
+    const res = await updatePlanInfo(id, { name })
+    const idx = plans.value.findIndex(p => p.id === id)
+    if (idx !== -1 && res) {
+      plans.value[idx] = { ...plans.value[idx], ...res }
+      return plans.value[idx]
+    }
+    return res
+  }
+
   async function fetchPlanCases(planId: string) {
     const res = await getPlanCases(planId)
     return Array.isArray(res) ? res : []
@@ -59,43 +67,28 @@ export const usePlanStore = defineStore('plan', () => {
   /**
    * 执行测试计划
    * @param environmentId 本次执行所用环境（空 → 各用例项目的当前环境）
-   * @returns batchId 或 null（执行失败时）
+   * @returns 执行结果（含 batchId / planReportId）或 null（执行失败时）
    */
   async function runPlan(planId: string, environmentId?: string | null): Promise<PlanExecuteResult | null> {
     try {
       const res = await executePlan(planId, environmentId)
-      if (res) {
-        executingBatches.value[planId] = res.batchId
-      }
       return res ?? null
     } catch {
       return null
     }
   }
 
-  /** 标记计划执行完成 */
-  function markExecutionComplete(planId: string) {
-    delete executingBatches.value[planId]
-  }
-
-  /** 是否正在执行中 */
-  function isExecuting(planId: string): boolean {
-    return !!executingBatches.value[planId]
-  }
-
   return {
     plans,
     loading,
-    executingBatches,
     fetchPlans,
     addPlan,
     removePlan,
     editPlan,
+    renamePlan,
     fetchPlanCases,
     addCases,
     removeCase,
-    runPlan,
-    markExecutionComplete,
-    isExecuting
+    runPlan
   }
 })

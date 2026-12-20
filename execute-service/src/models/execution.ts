@@ -56,4 +56,6 @@ export interface ExecutionRecord {
   error: string | null;
   result: ExecutionResult | null;
   queuePosition: number;
+  /** 报告写盘文件名（`<用例名>-<时间戳>`），批量合并报告时据此定位文件 */
+  reportFileName?: string;
 }

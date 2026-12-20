@@ -26,6 +26,10 @@ public class ExecutionCallbackRequest {
     @Schema(description = "Legacy task ID", maxLength = 128)
     private String taskId;
 
+    @Size(max = 64, message = "reportId length must be at most 64")
+    @Schema(description = "Platform pre-created report ID", maxLength = 64)
+    private String reportId;
+
     @NotBlank(message = "status is required")
     @Pattern(regexp = "PENDING|RUNNING|SUCCESS|FAILED|PASSED|ERROR|CANCELLED|pending|running|success|failed|passed|error|cancelled", message = "status is invalid")
     @Schema(description = "Execution status", requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"PENDING", "RUNNING", "SUCCESS", "FAILED", "PASSED", "ERROR", "CANCELLED"})

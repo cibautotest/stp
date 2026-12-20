@@ -7,8 +7,10 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.smarttesting.platform.entity.CaseCache;
+import com.smarttesting.platform.entity.Report;
 import com.smarttesting.platform.entity.TestCase;
 import com.smarttesting.platform.mapper.CaseCacheMapper;
+import com.smarttesting.platform.mapper.ReportMapper;
 import com.smarttesting.platform.mapper.TestCaseMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +36,37 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
 
     @Resource
     private ProjectService projectService;
+
+    @Resource
+    private ReportMapper reportMapper;
+
+    /** 批量补充用例最近报告状态（按 last_report_id 查 reports.status；不改变存储字段） */
+    public void fillLastReportStatus(List<TestCase> cases) {
+        if (cases == null || cases.isEmpty()) return;
+        Set<Long> reportIds = new LinkedHashSet<>();
+        for (TestCase tc : cases) {
+            if (tc != null && tc.getLastReportId() != null) reportIds.add(tc.getLastReportId());
+        }
+        Map<Long, String> statusMap = new HashMap<>();
+        if (!reportIds.isEmpty()) {
+            List<Report> reports = reportMapper.selectBatchIds(reportIds);
+            if (reports != null) {
+                for (Report report : reports) {
+                    if (report != null && report.getId() != null) statusMap.put(report.getId(), report.getStatus());
+                }
+            }
+        }
+        for (TestCase tc : cases) {
+            if (tc == null) continue;
+            tc.setLastReportStatus(tc.getLastReportId() == null ? null : statusMap.get(tc.getLastReportId()));
+        }
+    }
+
+    /** 补充单个用例最近报告状态 */
+    public void fillLastReportStatus(TestCase testCase) {
+        if (testCase == null) return;
+        fillLastReportStatus(List.of(testCase));
+    }
 
     // ── 变量引用索引（test_cases.variable_refs） ──
 

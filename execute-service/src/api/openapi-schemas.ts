@@ -62,6 +62,19 @@ export const executeSyncBodySchema = {
     timeout: { type: 'integer', minimum: 1, nullable: true, description: '超时时间(ms)，默认 60000' },
     headless: { type: 'boolean', nullable: true, description: '是否无头模式，默认 true' },
     cacheContent: { type: 'string', nullable: true, description: 'Midscene UI cache content supplied by platform' },
+    executionModel: {
+      type: 'object',
+      nullable: true,
+      description: '平台下发的执行模型；未配置时不下发，沿用执行端自身环境变量',
+      properties: {
+        baseUrl: { type: 'string', nullable: true, description: 'API 地址' },
+        apiKey: { type: 'string', nullable: true, description: 'API 密钥' },
+        modelName: { type: 'string', description: '模型名称' },
+        modelFamily: { type: 'string', nullable: true, description: 'Midscene 模型家族标识' },
+      },
+      required: ['modelName'],
+      additionalProperties: false,
+    },
     targetUrl: { type: 'string', nullable: true, description: 'NLP 模式目标页面 URL（执行步骤前先导航）' },
     loginMethod: {
       type: 'object',
@@ -75,6 +88,7 @@ export const executeSyncBodySchema = {
         password: { type: 'string', description: '密码' },
         stepsNlp: { type: 'string', description: '登录补充步骤 NLP' },
         yamlScript: { type: 'string', description: '预生成的登录 YAML' },
+        cacheContent: { type: 'string', nullable: true, description: '平台保存的登录缓存内容；没有时不带' },
       },
       required: ['id', 'type'],
       additionalProperties: false,
@@ -88,6 +102,9 @@ export const executeSyncBodySchema = {
     cacheKey: { type: 'string', nullable: true, description: '缓存分片标识（含占位符的用例按环境分片）；缺省沿用 caseId 单一缓存' },
     deepLocate: { type: 'boolean', nullable: true, description: 'Midscene 深度定位（定位更准、更慢）；缺省关闭' },
     replanningCycleLimit: { type: 'integer', minimum: 1, maximum: 50, nullable: true, description: 'Midscene 每步重规划次数上限；缺省按 Midscene 默认' },
+    reportId: { type: 'string', nullable: true, maxLength: 64, description: '平台预创建的报告 ID（started / 终态回调原样带回）' },
+    executionConcurrency: { anyOf: [{ type: 'string', enum: ['SERIAL', 'PARALLEL'] }, { type: 'null' }], description: '计划内执行顺序：SERIAL 串行（默认）/ PARALLEL 并行' },
+    serialGroupKey: { type: 'string', nullable: true, maxLength: 128, description: '串行分组键：同组用例前一执行完才执行下一个' },
   },
   additionalProperties: false,
 };

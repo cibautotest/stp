@@ -8,6 +8,7 @@ export const loginMethodSchema = z.object({
   password: z.string().nullish(),
   stepsNlp: z.string().nullish(),
   yamlScript: z.string().nullish(),
+  cacheContent: z.string().nullish(),
 });
 
 /** 递归将对象中的 null 转为 undefined（Jackson 默认序列化 null 字段，与 TestCaseInput 的 optional 类型对齐） */
@@ -42,11 +43,20 @@ export const executeSyncSchema = z.object({
     password: z.string().optional(),
   }).nullish(),
   loginMethod: loginMethodSchema.nullish(),
+  executionModel: z.object({
+    baseUrl: z.string().nullish(),
+    apiKey: z.string().nullish(),
+    modelName: z.string().min(1),
+    modelFamily: z.string().nullish(),
+  }).nullish(),
   targetUrl: z.string().nullish(),
   params: z.record(z.string()).nullish(),
   cacheKey: z.string().nullish(),
   deepLocate: z.boolean().nullish(),
   replanningCycleLimit: z.number().int().min(1).max(50).nullish(),
+  reportId: z.string().max(64).nullish(),
+  executionConcurrency: z.enum(['SERIAL', 'PARALLEL']).nullish(),
+  serialGroupKey: z.string().max(128).nullish(),
 });
 
 export const executeAsyncSchema = executeSyncSchema.omit({ yamlScript: true }).extend({

@@ -7,13 +7,13 @@
  */
 export type YamlRunStatus = 'completed' | 'failed';
 
-function isFailedItem(item: unknown): boolean {
+export function isFailedYamlItem(item: unknown): boolean {
   if (!item || typeof item !== 'object') return false;
   const record = item as Record<string, unknown>;
   if (record.status === 'error' || record.status === 'failed') return true;
   if (record.error) return true;
   if (record.pass === false) return true;
-  if (Array.isArray(record.steps) && record.steps.some(isFailedItem)) return true;
+  if (Array.isArray(record.steps) && record.steps.some(isFailedYamlItem)) return true;
   return false;
 }
 
@@ -22,5 +22,5 @@ export function deriveYamlRunStatus(runResult: unknown): YamlRunStatus {
   if (!result || typeof result !== 'object') return 'completed';
 
   const items: unknown[] = Array.isArray(result) ? result : Object.values(result as Record<string, unknown>);
-  return items.some(isFailedItem) ? 'failed' : 'completed';
+  return items.some(isFailedYamlItem) ? 'failed' : 'completed';
 }

@@ -32,6 +32,10 @@ public class ExecuteCaseRequest {
     @Schema(description = "Execution mode", allowableValues = {"NLP", "YAML", "CODE"}, example = "YAML")
     private String executionMode;
 
+    @Pattern(regexp = "PLATFORM|LOCAL|platform|local", message = "dispatchMode must be PLATFORM or LOCAL")
+    @Schema(description = "Execution route override: PLATFORM (managed node) / LOCAL (local execute service); absent = use case execution config or default rule", allowableValues = {"PLATFORM", "LOCAL"})
+    private String dispatchMode;
+
     @Size(max = 64, message = "environmentId length must be at most 64")
     @Schema(description = "Environment ID for this execution (empty → project current environment)", maxLength = 64)
     private String environmentId;

@@ -12,6 +12,8 @@ export class WorkerPool {
   private busy = 0;
   private readonly maxConcurrency: number;
   private waitQueue: Array<() => void> = [];
+  /** 串行分组队列尾：同组任务等前一个任务完成后再执行 */
+  private groupTails = new Map<string, Promise<void>>();
 
   constructor(
     private queue: IQueue,
@@ -32,6 +34,28 @@ export class WorkerPool {
   }
 
   private async acquireAndRun(task: QueueTask): Promise<void> {
+    const groupKey = task.serialGroupKey;
+    if (!groupKey) {
+      await this.runWithSlot(task);
+      return;
+    }
+    const prev = this.groupTails.get(groupKey) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const tail = prev.then(() => gate);
+    this.groupTails.set(groupKey, tail);
+    await prev;
+    try {
+      await this.runWithSlot(task);
+    } finally {
+      release();
+      if (this.groupTails.get(groupKey) === tail) {
+        this.groupTails.delete(groupKey);
+      }
+    }
+  }
+
+  private async runWithSlot(task: QueueTask): Promise<void> {
     await this.acquire();
     const worker = this.getOrCreateWorker();
 

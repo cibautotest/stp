@@ -56,7 +56,8 @@ logs/
 *.log
 *.pid
 data/reports/
-reports/
+# 仅忽略仓库根目录的运行态 reports（不能写裸 reports/，会误伤 frontend/src/**/reports 源码目录）
+/reports/
 
 # ── 密钥与环境变量（只允许提交示例模板） ──
 .env

@@ -3,8 +3,6 @@ import { logger } from './utils/logger.js';
 import { redactSecrets } from './utils/redact.js';
 import { getQueue } from './queue/factory.js';
 import { progressBus } from './progress/bus.js';
-import { wsManager } from './progress/ws-manager.js';
-import { sseManager } from './progress/sse-manager.js';
 import { CancelManager } from './core/cancel-manager.js';
 import { Orchestrator } from './core/orchestrator.js';
 import { ExecutionStore } from './store/execution-store.js';
@@ -38,8 +36,6 @@ async function main(): Promise<void> {
     orchestrator,
     reportManager,
     store,
-    wsManager,
-    sseManager,
   );
 
   // ── 启动 ──
@@ -56,8 +52,6 @@ async function main(): Promise<void> {
   ║  Status:    GET  /execute/:id/status
   ║  Cancel:    POST /execute/:id/cancel
   ║  Report:    uploaded to Platform Service after execution
-  ║  WS:        ws://${config.HOST}:${config.PORT}/ws/progress?executionId=xxx
-  ║  SSE:       http://${config.HOST}:${config.PORT}/sse/progress?executionId=xxx
   ╠══════════════════════════════════════════════════╣
   ║  Queue:     ${config.QUEUE_TYPE.padEnd(36)}
   ║  Workers:   ${String(config.WORKER_CONCURRENCY).padEnd(36)}

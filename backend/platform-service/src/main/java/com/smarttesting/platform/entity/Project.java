@@ -36,6 +36,10 @@ public class Project {
     @Schema(description = "Default execute service URL", example = "http://execute.example.com:3001", maxLength = 255)
     private String executeServiceUrl;
 
+    @Schema(description = "Execution mode: PLATFORM (managed nodes) / LOCAL (execute service URL)", allowableValues = {"PLATFORM", "LOCAL"})
+    @javax.validation.constraints.Pattern(regexp = "PLATFORM|LOCAL", message = "executionMode must be PLATFORM or LOCAL")
+    private String executionMode;
+
     @Size(max = 255, message = "skywalkingGraphqlUrl length must be at most 255")
     @Schema(description = "SkyWalking GraphQL URL", example = "http://skywalking.example.com:12800/graphql", maxLength = 255)
     private String skywalkingGraphqlUrl;
