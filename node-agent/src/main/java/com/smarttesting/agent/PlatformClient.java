@@ -59,7 +59,21 @@ public final class PlatformClient implements Platform {
                 node.path("image").asText(),
                 node.path("maxRuntimeSec").asLong(0),
                 env,
-                node.path("jobFile"));
+                node.path("jobFile"),
+                parseExtraHosts(node.get("extraHosts")));
+    }
+
+    /** 解析平台下发的 extraHosts（字符串数组，元素为 域名:IP）；缺失或非数组按空列表处理（兼容老版本平台） */
+    private static java.util.List<String> parseExtraHosts(JsonNode extraHosts) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (extraHosts == null || !extraHosts.isArray()) return out;
+        for (JsonNode item : extraHosts) {
+            if (item != null && item.isTextual()) {
+                String text = item.asText().trim();
+                if (!text.isEmpty()) out.add(text);
+            }
+        }
+        return out;
     }
 
     @Override

@@ -12,6 +12,7 @@ import { getConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { NotFoundError, ValidationError } from '../utils/errors.js';
 import { createExecutionRecord, toQueueTask } from './execution-record.js';
+import { browserRegistry } from './browser-registry.js';
 
 export class Orchestrator {
   private workerPool: WorkerPool;
@@ -129,8 +130,9 @@ export class Orchestrator {
       return { success: false, message: '执行记录不存在' };
     }
 
-    if (record.status === 'completed' || record.status === 'failed') {
-      return { success: false, message: '执行已结束，无法取消' };
+    if (record.status === 'completed' || record.status === 'failed' || record.status === 'cancelled') {
+      // 已结束/已取消的任务重复取消视为幂等成功，避免平台收到 4xx 误报
+      return { success: true, message: '执行已结束' };
     }
 
     const dequeued = await this.queue.remove(executionId);
@@ -144,12 +146,15 @@ export class Orchestrator {
       return { success: true, message: '已取消队列中的任务' };
     }
 
-    const cancelled = this.cancelManager.cancel(executionId);
-    if (cancelled) {
-      return { success: true, message: '已发送取消信号，执行将尽快停止' };
+    // 运行中或已出队等待并发位/串行分组：标记取消信号，并强制关闭该执行名下的浏览器实例
+    this.cancelManager.cancel(executionId);
+    await browserRegistry.closeExecution(executionId);
+    if (record.status === 'queued' || record.status === 'pending') {
+      record.status = 'cancelled';
+      record.completedAt = new Date().toISOString();
+      this.store.save(record);
     }
-
-    return { success: false, message: '无法取消，任务可能已结束' };
+    return { success: true, message: '已发送取消信号，执行将尽快停止' };
   }
 
   // ── 内部：等待同步执行结果 ──

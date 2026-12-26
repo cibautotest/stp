@@ -51,6 +51,10 @@ public class Environment {
     @Schema(description = "Environment variables as a nested JSON object; leaves keep their JSON type and are referenced by path (e.g. 贷款[0].主贷人.姓名)", maxLength = 200000)
     private String variables;
 
+    @Size(max = 20000, message = "hostMapping length must be at most 20000")
+    @Schema(description = "Domain resolution mapping as a JSON object (domain → IPv4); injected into platform-node job containers' /etc/hosts and ignored on local executors", maxLength = 20000)
+    private String hostMapping;
+
     @Size(max = 200000, message = "variableSources length must be at most 200000")
     @Schema(description = "Variable source marks as a JSON object (variable path → manual / import / plugin); display only", maxLength = 200000)
     private String variableSources;

@@ -14,4 +14,8 @@ public class NlpRequest {
     @Size(max = 20000, message = "nlp length must be at most 20000")
     @Schema(description = "Natural-language test instruction", requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 20000)
     private String nlp;
+
+    @Size(max = 200000, message = "stepContexts length must be at most 200000")
+    @Schema(description = "Per-step supplementary context JSON object (only used for YAML generation prompt)", maxLength = 200000)
+    private String stepContexts;
 }

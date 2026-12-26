@@ -476,6 +476,23 @@ public class CaseExecutionService {
                 }
             }
         }
+        // NLP 模式：步骤补充上下文随 nlp 生效（nlp 若被登录前缀剥离等改写，按行匹配迁移索引）；YAML/CODE 模式不消费
+        if ("NLP".equals(mode)) {
+            String finalNlp = request.getNlp();
+            String contextsJson = testCase.getNlp() != null && testCase.getNlp().equals(finalNlp)
+                    ? testCase.getStepContexts()
+                    : com.smarttesting.platform.util.StepContexts.migrateJson(
+                            testCase.getStepContexts(), testCase.getNlp(), finalNlp);
+            java.util.Map<Integer, String> normalizedContexts =
+                    com.smarttesting.platform.util.StepContexts.parseLenient(contextsJson);
+            if (!normalizedContexts.isEmpty()) {
+                java.util.Map<String, String> contextMap = new java.util.LinkedHashMap<>();
+                for (java.util.Map.Entry<Integer, String> entry : normalizedContexts.entrySet()) {
+                    contextMap.put(String.valueOf(entry.getKey()), entry.getValue());
+                }
+                request.setStepContexts(contextMap);
+            }
+        }
         request.setExecutionMode(mode);
         request.setTimeout(600 * 1000);
         request.setHeadless(true);
@@ -504,6 +521,21 @@ public class CaseExecutionService {
             String warn = "用例未设置测试地址且执行环境未配置 baseUrl，入口地址回退为 YAML 中的 web.url：" + targetUrl;
             if (warnings != null) warnings.add(warn);
             log.warn("[CaseExecution] caseId={}, {}", caseId, warn);
+        }
+
+        // 域名解析快照：执行环境的映射随请求带入平台节点作业容器（agent 注入 /etc/hosts）；本地执行机忽略
+        Environment hostEnv = resolvedEnv;
+        if (hostEnv == null && (!isBlank(requestedEnvironmentId) || !isBlank(testCase.getEnvironmentId()))) {
+            try {
+                hostEnv = environmentService.resolveForCase(
+                        testCase.getProjectId(), requestedEnvironmentId, testCase.getEnvironmentId());
+            } catch (RuntimeException e) {
+                log.warn("[CaseExecution] 解析执行环境失败（不携带域名解析）: caseId={}, err={}", caseId, e.getMessage());
+            }
+        }
+        if (hostEnv != null) {
+            Map<String, String> hostMapping = EnvironmentService.hostMappingOf(hostEnv);
+            if (!hostMapping.isEmpty()) request.setHostMapping(hostMapping);
         }
 
         // YAML 模式且注入了登录方式：剔除 YAML 中的登录 task（登录由登录方式阶段独立缓存执行，避免重复登录）
@@ -751,6 +783,11 @@ public class CaseExecutionService {
                 PlaceholderScanner.stripLineComments(request.getScript()), request.getTargetUrl())) {
             return true;
         }
+        if (request.getStepContexts() != null) {
+            for (String text : request.getStepContexts().values()) {
+                if (PlaceholderScanner.containsAnyPlaceholder(text)) return true;
+            }
+        }
         ExecuteRequest.LoginMethodPayload lm = request.getLoginMethod();
         return lm != null && PlaceholderScanner.containsAnyPlaceholder(
                 lm.getLoginUrl(), lm.getUsername(), lm.getPassword(), lm.getStepsNlp(), lm.getYamlScript());
@@ -764,6 +801,9 @@ public class CaseExecutionService {
         // 录制脚本只扫描代码：整行注释里的示例占位符（如头部说明里的 ${name}）不是用例引用的参数
         addText(texts, PlaceholderScanner.stripLineComments(request.getScript()));
         addText(texts, request.getTargetUrl());
+        if (request.getStepContexts() != null) {
+            for (String text : request.getStepContexts().values()) addText(texts, text);
+        }
         ExecuteRequest.LoginMethodPayload lm = request.getLoginMethod();
         if (lm != null) {
             addText(texts, lm.getLoginUrl());

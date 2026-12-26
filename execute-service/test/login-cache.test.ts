@@ -8,7 +8,7 @@ import {
   loginCacheChanged,
   uploadLoginCacheIfChanged,
 } from '../src/core/login-cache.js';
-import { cacheUploadUrl, uploadCacheFile } from '../src/core/cache-upload.js';
+import { cacheUploadUrl, uploadCacheFile, removeCacheFileIfExists } from '../src/core/cache-upload.js';
 
 /**
  * 登录缓存由平台下发并在登录成功后回传：
@@ -123,9 +123,9 @@ describe('登录成功后回传登录缓存', () => {
   it('平台回传接口不可用 → 不向上抛出', async () => {
     await putCache('generated');
     fetchMock.mockResolvedValueOnce(new Response('not found', { status: 404 }));
-    await expect(uploadLoginCacheIfChanged({ loginMethodId: 'lm-1', carried: undefined, cwd: tmp })).resolves.toBe('uploaded');
+    await expect(uploadLoginCacheIfChanged({ loginMethodId: 'lm-1', carried: undefined, cwd: tmp })).resolves.toBe('failed');
     fetchMock.mockRejectedValueOnce(new Error('connection refused'));
-    await expect(uploadLoginCacheIfChanged({ loginMethodId: 'lm-1', carried: undefined, cwd: tmp })).resolves.toBe('uploaded');
+    await expect(uploadLoginCacheIfChanged({ loginMethodId: 'lm-1', carried: undefined, cwd: tmp })).resolves.toBe('failed');
   });
 });
 
@@ -144,6 +144,14 @@ describe('共享的缓存回传函数', () => {
     const file = path.join(tmp, 'case-1.cache.yaml');
     await fs.writeFile(file, 'cache', 'utf8');
     fetchMock.mockRejectedValueOnce(new Error('boom'));
-    expect(await uploadCacheFile('caches', 'case-1', file)).toBe('uploaded');
+    expect(await uploadCacheFile('caches', 'case-1', file)).toBe('failed');
+  });
+
+  it('清理本地缓存文件：存在则删除，不存在不抛错', async () => {
+    const file = path.join(tmp, 'case-1.cache.yaml');
+    await fs.writeFile(file, 'cache', 'utf8');
+    expect(await removeCacheFileIfExists(file)).toBe(true);
+    await expect(fs.stat(file)).rejects.toBeDefined();
+    expect(await removeCacheFileIfExists(file)).toBe(false);
   });
 });

@@ -51,7 +51,7 @@ public class AiConfig {
     private String execBaseUrl;
 
     @Size(max = 512, message = "execApiKey length must be at most 512")
-    @Schema(description = "Execution model API key (masked on read, kept when omitted on save)", maxLength = 512)
+    @Schema(description = "Execution planning model API key (returned in plain text on read, kept when omitted on save)", maxLength = 512)
     private String execApiKey;
 
     @Size(max = 100, message = "execModelName length must be at most 100")
@@ -59,8 +59,24 @@ public class AiConfig {
     private String execModelName;
 
     @Size(max = 50, message = "execModelFamily length must be at most 50")
-    @Schema(description = "Execution model family (Midscene family id, e.g. qwen3-vl)", maxLength = 50)
+    @Schema(description = "Execution planning model family (Midscene family id, e.g. qwen3-vl)", maxLength = 50)
     private String execModelFamily;
+
+    @Size(max = 255, message = "visionBaseUrl length must be at most 255")
+    @Schema(description = "Vision (insight) model API base URL; blank = vision model not configured", maxLength = 255)
+    private String visionBaseUrl;
+
+    @Size(max = 512, message = "visionApiKey length must be at most 512")
+    @Schema(description = "Vision model API key (returned in plain text on read, kept when omitted on save)", maxLength = 512)
+    private String visionApiKey;
+
+    @Size(max = 100, message = "visionModelName length must be at most 100")
+    @Schema(description = "Vision (insight) model name; empty string on save clears the whole vision model group", maxLength = 100)
+    private String visionModelName;
+
+    @Size(max = 50, message = "visionModelFamily length must be at most 50")
+    @Schema(description = "Vision (insight) model family (Midscene family id, e.g. qwen3-vl)", maxLength = 50)
+    private String visionModelFamily;
 
     @TableField(fill = FieldFill.INSERT)
     @Schema(description = "Created time")

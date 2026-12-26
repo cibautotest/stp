@@ -64,6 +64,10 @@ public class TestCase {
     @Schema(description = "Natural-language test instruction", requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 20000)
     private String nlp;
 
+    @Size(max = 200000, message = "stepContexts length must be at most 200000")
+    @Schema(description = "Per-step supplementary context JSON object keyed by 0-based non-empty NLP line index", maxLength = 200000)
+    private String stepContexts;
+
     /** 请求侧瞬态标记：true 表示 nlp 已由统一 NLP 优化服务产出，创建时跳过二次标准化（不落库） */
     @TableField(exist = false)
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -145,6 +149,20 @@ public class TestCase {
     @TableField(fill = FieldFill.INSERT)
     @Schema(description = "Created time")
     private LocalDateTime createdAt;
+
+    @Schema(description = "创建人用户ID")
+    private Long createdBy;
+
+    @TableField(exist = false)
+    @Schema(description = "创建人展示名（查询时补充）")
+    private String createdByName;
+
+    @Schema(description = "更新人用户ID")
+    private Long updatedBy;
+
+    @TableField(exist = false)
+    @Schema(description = "更新人展示名（查询时补充）")
+    private String updatedByName;
 
     @TableField(fill = FieldFill.INSERT_UPDATE)
     @Schema(description = "Updated time")

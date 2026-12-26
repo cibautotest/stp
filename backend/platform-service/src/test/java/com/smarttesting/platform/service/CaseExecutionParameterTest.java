@@ -259,4 +259,26 @@ class CaseExecutionParameterTest {
         for (int i = 0; i + 1 < kv.length; i += 2) m.put(kv[i], kv[i + 1]);
         return m;
     }
+
+    @Test
+    @DisplayName("域名解析快照：用例不含占位符时也按执行环境解析并带入 hostMapping")
+    void hostMappingSnapshotWithoutPlaceholders() {
+        TestCase t = tc("c1", "点击登录");
+        t.setEnvironmentId("e1");
+        Environment env = env("e1", null);
+        env.setHostMapping("{\"test.example.com\":\"10.1.2.3\"}");
+        when(environmentService.resolveForCase("p1", null, "e1")).thenReturn(env);
+        ExecuteRequest req = service.buildExecuteRequest(t, null, null, null);
+        assertThat(req.getHostMapping()).containsEntry("test.example.com", "10.1.2.3");
+    }
+
+    @Test
+    @DisplayName("域名解析快照：环境未配置映射时不下发 hostMapping")
+    void hostMappingAbsentWhenEnvironmentHasNone() {
+        TestCase t = tc("c1", "点击登录");
+        t.setEnvironmentId("e1");
+        when(environmentService.resolveForCase("p1", null, "e1")).thenReturn(env("e1", null));
+        assertThat(service.buildExecuteRequest(t, null, null, null).getHostMapping()).isNull();
+    }
+
 }

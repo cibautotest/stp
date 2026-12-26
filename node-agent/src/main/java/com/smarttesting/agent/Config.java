@@ -56,7 +56,7 @@ public final class Config {
                 env("STP_CPU_LIMIT", "2"),
                 env("STP_SHM_SIZE", "1g"),
                 intValue("STP_HEARTBEAT_INTERVAL_MS", 10_000, 1000),
-                intValue("STP_MONITOR_INTERVAL_MS", 5_000, 500),
+                intValue("STP_MONITOR_INTERVAL_MS", 2_000, 500),
                 intValue("STP_POLL_TIMEOUT_MS", 30_000, 1000));
     }
 

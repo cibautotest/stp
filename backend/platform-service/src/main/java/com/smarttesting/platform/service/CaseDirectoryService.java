@@ -61,6 +61,42 @@ public class CaseDirectoryService extends ServiceImpl<CaseDirectoryMapper, CaseD
         return new ArrayList<>(collectDescendantIds(listByProject(projectId), directoryId));
     }
 
+    /**
+     * 校验目录移动目标：不能移动到自身、不能移动到自己的子孙目录下、父目录必须属于同一项目
+     */
+    public static void validateMove(String id, String projectId, String newParentId,
+                                    CaseDirectory parent, List<CaseDirectory> all) {
+        if (newParentId == null || newParentId.isBlank()) return;
+        if (newParentId.equals(id)) throw new IllegalArgumentException("不能将目录移动到自身下");
+        if (parent == null || projectId == null || !projectId.equals(parent.getProjectId())) {
+            throw new IllegalArgumentException("父目录不存在或不属于同一项目");
+        }
+        if (collectDescendantIds(all, id).contains(newParentId)) {
+            throw new IllegalArgumentException("不能将目录移动到其子目录下");
+        }
+    }
+
+    /**
+     * 更新目录：重命名 / 移动父目录（parentId 为空表示移动到根目录）
+     */
+    public CaseDirectory updateDirectory(String id, String name, String parentId) {
+        CaseDirectory directory = getById(id);
+        if (directory == null) throw new IllegalArgumentException("目录不存在");
+        String trimmedName = name == null ? "" : name.trim();
+        if (trimmedName.isEmpty()) throw new IllegalArgumentException("目录名称不能为空");
+        if (trimmedName.length() > 100) throw new IllegalArgumentException("目录名称不能超过100个字符");
+        String normalizedParent = (parentId == null || parentId.isBlank()) ? null : parentId.trim();
+        CaseDirectory parent = normalizedParent == null ? null : getById(normalizedParent);
+        validateMove(id, directory.getProjectId(), normalizedParent, parent, listByProject(directory.getProjectId()));
+        // updateById 会忽略 null 字段，清空 parentId（移到根目录）必须用显式 set
+        lambdaUpdate()
+                .eq(CaseDirectory::getId, id)
+                .set(CaseDirectory::getName, trimmedName)
+                .set(CaseDirectory::getParentId, normalizedParent)
+                .update();
+        return getById(id);
+    }
+
     public void deleteDirectory(String id) {
         CaseDirectory directory = getById(id);
         if (directory == null) throw new IllegalArgumentException("目录不存在");

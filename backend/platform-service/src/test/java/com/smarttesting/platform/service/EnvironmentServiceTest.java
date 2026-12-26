@@ -342,4 +342,79 @@ class EnvironmentServiceTest {
         assertThat(captor.getValue().getParamNameValuePairs().values()).contains("p1");
     }
 
+
+    @Test
+    @DisplayName("域名解析映射校验：规范化域名大小写并拒绝非法 IP / 回环 / 保留名 / 重复域名 / 超上限")
+    void normalizeHostMappingValidation() {
+        assertThat(EnvironmentService.normalizeHostMapping(null)).isNull();
+        assertThat(EnvironmentService.normalizeHostMapping("  ")).isNull();
+        assertThat(EnvironmentService.normalizeHostMapping("{}")).isNull();
+        assertThat(EnvironmentService.normalizeHostMapping("{\" Test.Example.COM \":\" 10.1.2.3 \"}"))
+                .isEqualTo("{\"test.example.com\":\"10.1.2.3\"}");
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("[1]")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{bad json")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{\"a.example.com\":100}")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{\"a.example.com\":\"256.1.1.1\"}"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("IPv4");
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{\"a.example.com\":\"10.1.1\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{\"a.example.com\":\"127.0.0.1\"}"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("回环");
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{\"localhost\":\"10.1.1.1\"}"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("localhost");
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{\"app.localhost\":\"10.1.1.1\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{\"host.docker.internal\":\"10.1.1.1\"}"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("host.docker.internal");
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{\"bad_domain\":\"10.1.1.1\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{\"A.example.com\":\"10.1.1.1\",\"a.example.com\":\"10.1.1.2\"}"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("重复");
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping("{\"a.example.com\":\"10.1.1.1\",\"a.example.com\":\"10.1.1.2\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        StringBuilder many = new StringBuilder("{");
+        for (int i = 0; i < 101; i++) {
+            if (i > 0) many.append(',');
+            many.append("\"h").append(i).append(".example.com\":\"10.1.1.").append(i % 200 + 1).append("\"");
+        }
+        many.append('}');
+        assertThatThrownBy(() -> EnvironmentService.normalizeHostMapping(many.toString()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("100");
+    }
+
+    @Test
+    @DisplayName("环境域名解析：保存时规范化，读取时容错过滤非法条目；清空映射显式置空")
+    void hostMappingPersistAndClear() {
+        when(environmentMapper.selectCount(any())).thenReturn(0L);
+        Environment e = env(null, "p1", "SIT", "http://sit.example.com", null);
+        e.setHostMapping("{\"Test.Example.com\":\"10.1.2.3\"}");
+        Environment created = environmentService.createEnvironment(e);
+        assertThat(created.getHostMapping()).isEqualTo("{\"test.example.com\":\"10.1.2.3\"}");
+        assertThat(EnvironmentService.hostMappingOf(created)).containsEntry("test.example.com", "10.1.2.3");
+
+        Environment dirty = new Environment();
+        dirty.setHostMapping("{\"ok.example.com\":\"10.1.2.3\",\"bad.example.com\":\"127.0.0.1\",\"localhost\":\"10.1.0.1\",\"x.example.com\":100}");
+        assertThat(EnvironmentService.hostMappingOf(dirty)).containsOnlyKeys("ok.example.com");
+        dirty.setHostMapping("not json");
+        assertThat(EnvironmentService.hostMappingOf(dirty)).isEmpty();
+        assertThat(EnvironmentService.hostMappingOf(null)).isEmpty();
+
+        Environment existing = env("e1", "p1", "UAT", "https://uat.example.com", null);
+        existing.setHostMapping("{\"test.example.com\":\"10.1.2.3\"}");
+        when(environmentMapper.selectById("e1")).thenReturn(existing);
+        Environment clear = new Environment();
+        clear.setId("e1");
+        clear.setHostMapping("");
+        Environment updated = environmentService.updateEnvironment(clear);
+        assertThat(updated.getHostMapping()).isNull();
+        verify(environmentMapper).update(isNull(), any(UpdateWrapper.class));
+
+        existing.setHostMapping("{\"test.example.com\":\"10.1.2.3\"}");
+        Environment bad = new Environment();
+        bad.setId("e1");
+        bad.setHostMapping("{\"test.example.com\":\"127.0.0.1\"}");
+        assertThatThrownBy(() -> environmentService.updateEnvironment(bad))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("回环");
+    }
+
 }

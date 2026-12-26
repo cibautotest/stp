@@ -85,7 +85,7 @@ public class ReportStepService {
         int count = 0;
         java.util.Set<Integer> seen = new java.util.HashSet<>();
         for (ReportStepPlanRequest.StepItem item : items) {
-            if (item == null || item.getIndex() == null || item.getIndex() < 1) continue;
+            if (item == null || item.getIndex() == null || item.getIndex() < 0) continue;
             if (count >= MAX_STEPS) {
                 log.warn("[ReportStep] 步骤计划超过上限 {}，已截断: reportId={}", MAX_STEPS, reportId);
                 break;
@@ -117,9 +117,9 @@ public class ReportStepService {
         return count;
     }
 
-    /** 单步结束：写入状态/耗时/错误并保存截图（报告已终态时忽略） */
+    /** 单步结束：写入状态/耗时/错误并保存截图（报告已终态时忽略；序号 0 为 NLP 打开页面步骤） */
     public boolean finishStep(Long reportId, Integer index, ReportStepFinishRequest request) {
-        if (index == null || index < 1) throw new IllegalArgumentException("步骤序号非法");
+        if (index == null || index < 0) throw new IllegalArgumentException("步骤序号非法");
         Report report = requireReport(reportId);
         if (ReportConstants.isTerminal(report.getStatus())) {
             log.debug("[ReportStep] 报告已终态，忽略步骤结束事件: reportId={}, index={}, reportStatus={}", reportId, index, report.getStatus());
@@ -174,7 +174,7 @@ public class ReportStepService {
         LocalDateTime now = LocalDateTime.now();
         int changed = 0;
         for (ReportStepSnapshotRequest.StepItem item : request.getSteps()) {
-            if (item == null || item.getIndex() == null || item.getIndex() < 1) continue;
+            if (item == null || item.getIndex() == null || item.getIndex() < 0) continue;
             String status = normalizeTerminalStatus(item.getStatus());
             ReportStep row = findRow(reportId, item.getIndex());
             if (row == null) {

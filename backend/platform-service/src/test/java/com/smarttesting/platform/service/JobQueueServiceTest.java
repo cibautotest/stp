@@ -100,6 +100,24 @@ class JobQueueServiceTest {
     }
 
     @Test
+    @DisplayName("本地批次占位作业升级为平台作业：写入镜像、回到 QUEUED 并重新打开封口")
+    void promotesLocalBatchPlaceholder() {
+        ExecutionJob placeholder = new ExecutionJob();
+        placeholder.setId("job-local");
+        placeholder.setBatchId("b1");
+        placeholder.setStatus(ExecutionJob.STATUS_SUCCESS);
+        placeholder.setSealed(1);
+        placeholder.setEngineVersion(null);
+
+        ExecutionJob promoted = queue.promoteLocalBatchJob(placeholder, IMAGE);
+
+        assertThat(promoted.getEngineVersion()).isEqualTo(IMAGE);
+        assertThat(promoted.getStatus()).isEqualTo(ExecutionJob.STATUS_QUEUED);
+        assertThat(promoted.getSealed()).isEqualTo(0);
+        verify(executionJobMapper).updateById(placeholder);
+    }
+
+    @Test
     @DisplayName("U4-b 节点没有空位（运行中作业数已达并发上限）：不派发")
     void fullNodeGetsNothing() {
         when(executionJobMapper.selectActiveByNode("n1")).thenReturn(List.of(new ExecutionJob(), new ExecutionJob()));
@@ -152,6 +170,7 @@ class JobQueueServiceTest {
                 .containsEntry("MIDSCENE_MODEL_NAME", "qwen3-vl-plus")
                 .containsEntry("MIDSCENE_MODEL_API_KEY", "sk-1");
         assertThat(payload.getJobFile()).containsEntry("jobId", "j-new");
+        assertThat(payload.getExtraHosts()).isNull();
         assertThat(payload.getJobFile()).containsKey("merge");
         assertThat(((Map<?, ?>) payload.getJobFile().get("merge")).get("reportId")).isEqualTo("batch-b1");
         List<?> items = (List<?>) payload.getJobFile().get("items");
@@ -167,6 +186,74 @@ class JobQueueServiceTest {
         when(executionJobMapper.markDispatched(eq("j1"), eq("n1"), any())).thenReturn(0);
         assertThat(queue.claim(node(ExecutionNodeService.STATUS_ONLINE, 2, "[\"" + IMAGE + "\"]"))).isNull();
         verify(executionRecordMapper, never()).setNodeIdByJobId(anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("作业容器环境变量：视觉模型写默认+insight 槽位（Locate 走默认槽位），执行规划模型只写 planning 槽位")
+    void buildEnvMapsPlanningAndVisionModels() {
+        Map<String, Object> model = new java.util.LinkedHashMap<>();
+        model.put("baseUrl", "https://exec.example.com/v1");
+        model.put("apiKey", "sk-exec");
+        model.put("modelName", "qwen3-vl-plus");
+        model.put("modelFamily", "qwen3-vl");
+        model.put("visionBaseUrl", "https://vision.example.com/v1");
+        model.put("visionApiKey", "sk-vision");
+        model.put("visionModelName", "qwen-vl-max");
+        model.put("visionModelFamily", "qwen-vl");
+
+        Map<String, String> env = queue.buildEnv(model);
+
+        assertThat(env)
+                .containsEntry("MIDSCENE_MODEL_BASE_URL", "https://vision.example.com/v1")
+                .containsEntry("MIDSCENE_MODEL_API_KEY", "sk-vision")
+                .containsEntry("MIDSCENE_MODEL_NAME", "qwen-vl-max")
+                .containsEntry("MIDSCENE_MODEL_FAMILY", "qwen-vl")
+                .containsEntry("MIDSCENE_PLANNING_MODEL_BASE_URL", "https://exec.example.com/v1")
+                .containsEntry("MIDSCENE_PLANNING_MODEL_API_KEY", "sk-exec")
+                .containsEntry("MIDSCENE_PLANNING_MODEL_NAME", "qwen3-vl-plus")
+                .containsEntry("MIDSCENE_PLANNING_MODEL_FAMILY", "qwen3-vl")
+                .containsEntry("MIDSCENE_INSIGHT_MODEL_BASE_URL", "https://vision.example.com/v1")
+                .containsEntry("MIDSCENE_INSIGHT_MODEL_API_KEY", "sk-vision")
+                .containsEntry("MIDSCENE_INSIGHT_MODEL_NAME", "qwen-vl-max")
+                .containsEntry("MIDSCENE_INSIGHT_MODEL_FAMILY", "qwen-vl");
+    }
+
+    @Test
+    @DisplayName("作业容器环境变量：仅配置视觉识别模型时，默认/规划/视觉槽位都使用视觉模型")
+    void buildEnvVisionOnlyCoversAllSlots() {
+        Map<String, Object> model = new java.util.LinkedHashMap<>();
+        model.put("baseUrl", "https://vision.example.com/v1");
+        model.put("apiKey", "sk-vision");
+        model.put("modelName", "qwen-vl-max");
+        model.put("modelFamily", "qwen-vl");
+        model.put("visionBaseUrl", "https://vision.example.com/v1");
+        model.put("visionApiKey", "sk-vision");
+        model.put("visionModelName", "qwen-vl-max");
+        model.put("visionModelFamily", "qwen-vl");
+
+        Map<String, String> env = queue.buildEnv(model);
+
+        assertThat(env)
+                .containsEntry("MIDSCENE_MODEL_NAME", "qwen-vl-max")
+                .containsEntry("MIDSCENE_PLANNING_MODEL_NAME", "qwen-vl-max")
+                .containsEntry("MIDSCENE_INSIGHT_MODEL_NAME", "qwen-vl-max");
+    }
+
+    @Test
+    @DisplayName("作业容器环境变量：未配置视觉识别模型时不写 insight 变量（Midscene 沿用规划模型）")
+    void buildEnvOmitsInsightWhenVisionAbsent() {
+        Map<String, Object> model = new java.util.LinkedHashMap<>();
+        model.put("baseUrl", "https://exec.example.com/v1");
+        model.put("apiKey", "sk-exec");
+        model.put("modelName", "qwen3-vl-plus");
+        model.put("modelFamily", "qwen3-vl");
+
+        Map<String, String> env = queue.buildEnv(model);
+
+        assertThat(env).containsEntry("MIDSCENE_PLANNING_MODEL_NAME", "qwen3-vl-plus");
+        assertThat(env).doesNotContainKeys(
+                "MIDSCENE_INSIGHT_MODEL_BASE_URL", "MIDSCENE_INSIGHT_MODEL_API_KEY",
+                "MIDSCENE_INSIGHT_MODEL_NAME", "MIDSCENE_INSIGHT_MODEL_FAMILY");
     }
 
     @Test
@@ -215,4 +302,27 @@ class JobQueueServiceTest {
         assertThat(((org.springframework.http.ResponseEntity<?>) result.getResult()).getStatusCodeValue()).isEqualTo(200);
         queue.forget(waiter);
     }
+
+    @Test
+    @DisplayName("作业载荷 extraHosts：按作业项顺序合并环境域名解析，同名域名先入队者优先")
+    void payloadMergesHostMappingFirstWins() {
+        when(executionJobMapper.selectActiveByNode("n1")).thenReturn(List.of());
+        when(executionJobMapper.selectClaimable(20)).thenReturn(List.of(job("j1", IMAGE)));
+        when(executionJobMapper.markDispatched(eq("j1"), eq("n1"), any())).thenReturn(1);
+        ExecutionJobItem first = new ExecutionJobItem();
+        first.setJobId("j1");
+        first.setSeq(1);
+        first.setRequestJson("{\"nlp\":\"a\",\"executionId\":\"e1\",\"hostMapping\":{\"test.example.com\":\"10.1.2.3\",\"api.example.com\":\"10.1.2.4\"}}");
+        ExecutionJobItem second = new ExecutionJobItem();
+        second.setJobId("j1");
+        second.setSeq(2);
+        second.setRequestJson("{\"nlp\":\"b\",\"executionId\":\"e2\",\"hostMapping\":{\"test.example.com\":\"10.9.9.9\",\"other.example.com\":\"10.1.2.5\"}}");
+        when(executionJobItemMapper.selectByJobId("j1")).thenReturn(List.of(first, second));
+
+        NodeJobPayload payload = queue.claim(node(ExecutionNodeService.STATUS_ONLINE, 2, "[\"" + IMAGE + "\"]"));
+
+        assertThat(payload.getExtraHosts()).containsExactly(
+                "test.example.com:10.1.2.3", "api.example.com:10.1.2.4", "other.example.com:10.1.2.5");
+    }
+
 }

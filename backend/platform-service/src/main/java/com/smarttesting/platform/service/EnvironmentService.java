@@ -31,6 +31,15 @@ import java.util.Map;
 public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environment> {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    /** 域名解析映射专用：开启严格重复键检测，避免 JSON 里同域名写两次被静默覆盖 */
+    private static final ObjectMapper HOST_MAPPER = new ObjectMapper()
+            .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+    /** 单环境域名解析映射上限 */
+    public static final int MAX_HOST_MAPPING_ENTRIES = 100;
+    private static final java.util.regex.Pattern HOST_LABEL =
+            java.util.regex.Pattern.compile("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?");
+    private static final java.util.regex.Pattern IPV4 =
+            java.util.regex.Pattern.compile("(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}");
 
     @Resource
     private ProjectMapper projectMapper;
@@ -57,6 +66,7 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
             throw new IllegalArgumentException("环境名称已存在: " + env.getName());
         }
         env.setVariables(normalizeVariables(env.getVariables()));
+        env.setHostMapping(normalizeHostMapping(env.getHostMapping()));
         env.setVariableSources(alignVariableSources(env, VariableSources.parse(env.getVariableSources())));
         env.setDefaultLoginMethodId(requireOwnedLogin(env.getProjectId(), env.getDefaultLoginMethodId()));
         requireBaseUrl(env);
@@ -85,6 +95,8 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
         Map<String, String> sources = patch.getVariableSources() != null
                 ? VariableSources.parse(patch.getVariableSources()) : VariableSources.parse(existing.getVariableSources());
         if (patch.getVariables() != null) existing.setVariables(normalizeVariables(patch.getVariables()));
+        String previousHostMapping = existing.getHostMapping();
+        if (patch.getHostMapping() != null) existing.setHostMapping(normalizeHostMapping(patch.getHostMapping()));
         existing.setVariableSources(alignVariableSources(existing, sources));
         // 默认登录账户：null = 不改；空串 = 清除；非空 = 校验后覆盖
         String previousDefaultLogin = existing.getDefaultLoginMethodId();
@@ -93,11 +105,16 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
         }
         requireBaseUrl(existing);
         updateById(existing);
-        // updateById 忽略 null 字段：清除默认账户必须显式置空才能落库
+        // updateById 忽略 null 字段：清除默认账户 / 清空域名解析映射必须显式置空才能落库
         if (previousDefaultLogin != null && existing.getDefaultLoginMethodId() == null) {
             baseMapper.update(null, new UpdateWrapper<Environment>()
                     .eq("id", existing.getId())
                     .set("default_login_method_id", null));
+        }
+        if (previousHostMapping != null && existing.getHostMapping() == null) {
+            baseMapper.update(null, new UpdateWrapper<Environment>()
+                    .eq("id", existing.getId())
+                    .set("host_mapping", null));
         }
         return existing;
     }
@@ -367,6 +384,98 @@ public class EnvironmentService extends ServiceImpl<EnvironmentMapper, Environme
             throw new IllegalArgumentException("环境变量 JSON 长度不能超过 " + VariablePath.MAX_JSON_LENGTH);
         }
         return text;
+    }
+
+    /**
+     * 校验并规范化环境域名解析映射（JSON 对象：域名 → IPv4）；空串 / null / {} 返回 null。
+     * 规则：仅 IPv4；域名统一小写且必须为合法主机名；拒绝 localhost / *.localhost / host.docker.internal 与
+     * 127.0.0.0/8（容器内回环地址指向容器自身）；同环境不允许重复域名；最多 {@link #MAX_HOST_MAPPING_ENTRIES} 条。
+     */
+    public static String normalizeHostMapping(String json) {
+        if (json == null || json.isBlank()) return null;
+        Object root;
+        try {
+            root = HOST_MAPPER.readValue(json, Object.class);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("域名解析配置必须是合法的 JSON 对象（域名 → IPv4）");
+        }
+        if (!(root instanceof Map)) {
+            throw new IllegalArgumentException("域名解析配置必须是 JSON 对象（域名 → IPv4）");
+        }
+        Map<?, ?> raw = (Map<?, ?>) root;
+        if (raw.isEmpty()) return null;
+        if (raw.size() > MAX_HOST_MAPPING_ENTRIES) {
+            throw new IllegalArgumentException("域名解析最多配置 " + MAX_HOST_MAPPING_ENTRIES + " 条");
+        }
+        Map<String, String> normalized = new LinkedHashMap<>();
+        int index = 0;
+        for (Map.Entry<?, ?> entry : raw.entrySet()) {
+            index++;
+            String prefix = "域名解析第 " + index + " 条：";
+            String domain = entry.getKey() == null ? "" : entry.getKey().toString().trim().toLowerCase();
+            String ip = entry.getValue() instanceof String ? ((String) entry.getValue()).trim() : "";
+            validateHostDomain(domain, prefix);
+            validateHostIp(ip, prefix);
+            if (normalized.containsKey(domain)) {
+                throw new IllegalArgumentException(prefix + "域名重复：" + domain);
+            }
+            normalized.put(domain, ip);
+        }
+        return toJson(normalized);
+    }
+
+    /**
+     * 读取环境里保存的域名解析映射（运行时容错：非法 JSON / 非法条目忽略，仅返回合法条目；空返回空表）。
+     */
+    public static Map<String, String> hostMappingOf(Environment env) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (env == null || env.getHostMapping() == null || env.getHostMapping().isBlank()) return out;
+        try {
+            Object root = MAPPER.readValue(env.getHostMapping(), Object.class);
+            if (!(root instanceof Map)) return out;
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) root).entrySet()) {
+                String domain = entry.getKey() == null ? "" : entry.getKey().toString().trim().toLowerCase();
+                String ip = entry.getValue() instanceof String ? ((String) entry.getValue()).trim() : "";
+                try {
+                    validateHostDomain(domain, "");
+                    validateHostIp(ip, "");
+                    out.putIfAbsent(domain, ip);
+                } catch (IllegalArgumentException ignored) {
+                    // 非法条目跳过，不阻断执行
+                }
+            }
+        } catch (Exception ignored) {
+            return out;
+        }
+        return out;
+    }
+
+    private static void validateHostDomain(String domain, String prefix) {
+        if (domain.isEmpty()) throw new IllegalArgumentException(prefix + "域名不能为空");
+        if (domain.length() > 253) throw new IllegalArgumentException(prefix + "域名过长：" + domain);
+        String[] labels = domain.split("\\.", -1);
+        if (labels.length < 2) throw new IllegalArgumentException(prefix + "不是合法域名（需包含点分主机名）：" + domain);
+        for (String label : labels) {
+            if (!HOST_LABEL.matcher(label).matches()) {
+                throw new IllegalArgumentException(prefix + "不是合法域名：" + domain);
+            }
+        }
+        if ("localhost".equals(domain) || domain.endsWith(".localhost")) {
+            throw new IllegalArgumentException(prefix + "不允许映射 localhost：" + domain);
+        }
+        if ("host.docker.internal".equals(domain)) {
+            throw new IllegalArgumentException(prefix + "不允许覆盖 host.docker.internal（平台回调依赖）");
+        }
+    }
+
+    private static void validateHostIp(String ip, String prefix) {
+        if (ip.isEmpty()) throw new IllegalArgumentException(prefix + "IP 不能为空");
+        if (!IPV4.matcher(ip).matches()) {
+            throw new IllegalArgumentException(prefix + "仅支持 IPv4 地址：" + ip);
+        }
+        if (ip.startsWith("127.")) {
+            throw new IllegalArgumentException(prefix + "不能映射到回环地址（容器内 127.x.x.x 指向容器自身）：" + ip);
+        }
     }
 
     /** 解析变量 JSON（对象 / 数组 / 标量均可，由调用方校验）；非法 JSON 抛 IllegalArgumentException */

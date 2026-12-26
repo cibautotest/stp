@@ -83,10 +83,12 @@ public class TestCaseController {
         if (projectId != null && !projectId.isBlank()) {
             List<TestCase> cases = testCaseService.listByProjectId(projectId, userId, role);
             testCaseService.fillLastReportStatus(cases);
+            testCaseService.fillUserNames(cases);
             return ResponseEntity.ok(cases);
         }
         List<TestCase> cases = testCaseService.listWithAuth(userId, role);
         testCaseService.fillLastReportStatus(cases);
+        testCaseService.fillUserNames(cases);
         return ResponseEntity.ok(cases);
     }
 
@@ -132,6 +134,41 @@ public class TestCaseController {
         return ResponseEntity.ok(body);
     }
 
+    @Operation(summary = "Delete the legacy single case cache")
+    @DeleteMapping("/{id}/cache")
+    public ResponseEntity<?> deleteCache(@Parameter(description = "Case ID") @Size(max = 64) @PathVariable String id) {
+        if (testCaseService.getById(id) == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Test case not found"));
+        }
+        testCaseService.clearSingleCache(id);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    @Operation(summary = "Delete one sharded case cache", description = "Delete a single environment shard (cacheKey = env_{envId} / base).")
+    @DeleteMapping("/{id}/caches/{cacheKey}")
+    public ResponseEntity<?> deleteCacheShard(
+            @Parameter(description = "Case ID") @Size(max = 64) @PathVariable String id,
+            @Parameter(description = "Cache shard key") @Size(max = 64) @PathVariable String cacheKey) {
+        if (testCaseService.getById(id) == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Test case not found"));
+        }
+        if (!cacheKey.matches("[A-Za-z0-9_-]{1,64}")) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Invalid cache key"));
+        }
+        testCaseService.deleteShardedCache(id, cacheKey);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    @Operation(summary = "Delete all case caches", description = "Clear both the legacy single cache and every environment shard.")
+    @DeleteMapping("/{id}/caches")
+    public ResponseEntity<?> deleteAllCaches(@Parameter(description = "Case ID") @Size(max = 64) @PathVariable String id) {
+        if (testCaseService.getById(id) == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Test case not found"));
+        }
+        testCaseService.clearAllCaches(id);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
     @Operation(summary = "Preview the final Midscene script dispatched to execute service")
     @GetMapping("/{id}/final-script")
     public ResponseEntity<?> getFinalScript(@Parameter(description = "Case ID") @Size(max = 64) @PathVariable String id) {
@@ -145,7 +182,8 @@ public class TestCaseController {
 
     @Operation(summary = "Create test case")
     @PostMapping
-    public ResponseEntity<?> create(@Parameter(description = "Case payload") @Valid @RequestBody TestCase testCase) {
+    public ResponseEntity<?> create(@Parameter(description = "Case payload") @Valid @RequestBody TestCase testCase,
+                                    Authentication authentication) {
         // 用例变量（caseVariables，嵌套 JSON；不传 = 没有）：保留名 / 结构非法 → 400
         try {
             testCaseService.applyCaseVariables(testCase, testCase.getCaseVariables(), testCase.getCaseVariableSources());
@@ -158,17 +196,43 @@ public class TestCaseController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
+        // 步骤补充上下文（stepContexts，JSON 稀疏对象）：严格校验；标准化时保护带 context 的行并重排索引
+        Map<Integer, String> normalizedContexts;
+        try {
+            normalizedContexts = com.smarttesting.platform.util.StepContexts.normalize(
+                    testCase.getStepContexts(), com.smarttesting.platform.util.StepContexts.countNonEmptyLines(testCase.getNlp()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+        String normalizedContextsJson = normalizedContexts.isEmpty() ? null
+                : com.smarttesting.platform.util.StepContexts.toJsonChecked(normalizedContexts);
+        testCase.setStepContexts(normalizedContextsJson);
         // 与 createAndExecute 一致：创建时标准化 NLP 步骤说明（AI 失败自动降级，不阻塞创建）
         // 已由统一 NLP 优化服务（POST /api/platform/nlp/optimize）产出的步骤不再二次标准化，避免改写用户已确认的步骤
         if (!Boolean.TRUE.equals(testCase.getNlpOptimized()) && testCase.getNlp() != null && !testCase.getNlp().isBlank()) {
-            String standardized = nlpStandardizationService.standardize(testCase.getNlp());
-            if (standardized != null && !standardized.isBlank()) {
-                testCase.setNlp(standardized);
+            if (normalizedContexts.isEmpty()) {
+                String standardized = nlpStandardizationService.standardize(testCase.getNlp());
+                if (standardized != null && !standardized.isBlank()) {
+                    testCase.setNlp(standardized);
+                }
+            } else {
+                NlpStandardizationService.StandardizeResult standardized =
+                        nlpStandardizationService.standardizeWithContexts(testCase.getNlp(), normalizedContextsJson);
+                if (standardized != null) {
+                    if (standardized.getNlp() != null && !standardized.getNlp().isBlank()) {
+                        testCase.setNlp(standardized.getNlp());
+                    }
+                    String remapped = standardized.getStepContexts();
+                    testCase.setStepContexts(remapped == null || remapped.equals("{}") ? null : remapped);
+                }
             }
         }
         testCase.setNlpOptimized(null);
         testCase.setStatus("PENDING");
         testCase.setDeleted(0);
+        Long operatorId = authentication != null ? (Long) authentication.getPrincipal() : null;
+        testCase.setCreatedBy(operatorId);
+        testCase.setUpdatedBy(operatorId);
         // 变量引用索引：nlp / yaml / script / url 中的 ${路径}（仅与路径有关，与环境无关）
         testCaseService.refreshVariableRefs(testCase);
         testCaseService.save(testCase);
@@ -191,7 +255,8 @@ public class TestCaseController {
     @Operation(summary = "Update test case")
     @PutMapping("/{id}")
     public ResponseEntity<?> update(@Parameter(description = "Case ID") @Size(max = 64) @PathVariable String id,
-                                    @Parameter(description = "Case payload") @RequestBody TestCase testCase) {
+                                    @Parameter(description = "Case payload") @RequestBody TestCase testCase,
+                                    Authentication authentication) {
         TestCase existing = testCaseService.getById(id);
         if (existing == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Test case not found"));
@@ -234,7 +299,32 @@ public class TestCaseController {
             log.info("[TestCase] nlp/yamlFlow 变更，录制脚本置为 STALE: caseId={}", id);
         }
 
+        // 步骤补充上下文：显式传入则校验后整体替换（{} = 清空）；只改 nlp 时按行匹配迁移旧上下文
+        String providedContexts = testCase.getStepContexts();
+        String nextStepContexts = existing.getStepContexts();
+        boolean contextsUpdated = false;
+        try {
+            String finalNlpForContexts = testCase.getNlp() != null ? testCase.getNlp() : existing.getNlp();
+            if (providedContexts != null) {
+                Map<Integer, String> normalized = com.smarttesting.platform.util.StepContexts.normalize(
+                        providedContexts, com.smarttesting.platform.util.StepContexts.countNonEmptyLines(finalNlpForContexts));
+                nextStepContexts = com.smarttesting.platform.util.StepContexts.toJsonChecked(normalized);
+                contextsUpdated = true;
+            } else if (nlpChanged) {
+                String oldContexts = existing.getStepContexts();
+                boolean hadContexts = oldContexts != null && !oldContexts.isBlank() && !oldContexts.equals("{}");
+                if (hadContexts) {
+                    nextStepContexts = com.smarttesting.platform.util.StepContexts.migrateJson(
+                            oldContexts, existing.getNlp(), finalNlpForContexts);
+                    contextsUpdated = true;
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+
         if (testCase.getNlp() != null) existing.setNlp(testCase.getNlp());
+        if (contextsUpdated) existing.setStepContexts(nextStepContexts == null ? "{}" : nextStepContexts);
         if (testCase.getYamlFlow() != null) existing.setYamlFlow(testCase.getYamlFlow());
         if (testCase.getExecutionMode() != null) existing.setExecutionMode(testCase.getExecutionMode());
         if (testCase.getExecutionConfig() != null) existing.setExecutionConfig(testCase.getExecutionConfig());
@@ -245,6 +335,7 @@ public class TestCaseController {
         if (testCase.getHtmlReportPath() != null) existing.setHtmlReportPath(testCase.getHtmlReportPath());
         if (testCase.getFullReportPath() != null) existing.setFullReportPath(testCase.getFullReportPath());
         if (testCase.getCacheContent() != null) existing.setCacheContent(testCase.getCacheContent());
+        existing.setUpdatedBy(authentication != null ? (Long) authentication.getPrincipal() : null);
 
         testCaseService.refreshVariableRefs(existing);
         testCaseService.updateById(existing);
@@ -281,6 +372,20 @@ public class TestCaseController {
     public ResponseEntity<SseEmitter> nlpToYamlStream(@Valid @RequestBody NlpRequest body) {
         SseEmitter emitter = new SseEmitter(0L);
         String nlp = body.getNlp();
+        String stepContexts = body.getStepContexts();
+        // 步骤上下文：生成 YAML 前严格校验（超限/越界直接 400），注入对应 flow item 的 context 字段
+        if (stepContexts != null && !stepContexts.isBlank()) {
+            try {
+                Map<Integer, String> normalized = com.smarttesting.platform.util.StepContexts.normalize(
+                        stepContexts, com.smarttesting.platform.util.StepContexts.countNonEmptyLines(nlp));
+                stepContexts = normalized.isEmpty() ? null : com.smarttesting.platform.util.StepContexts.toJsonChecked(normalized);
+            } catch (IllegalArgumentException e) {
+                return ResponseEntity.badRequest().build();
+            }
+        } else {
+            stepContexts = null;
+        }
+        final String stepContextsForPrompt = stepContexts;
         HttpHeaders headers = new HttpHeaders();
         headers.setCacheControl("no-cache, no-transform");
         headers.set("X-Accel-Buffering", "no");
@@ -316,7 +421,7 @@ public class TestCaseController {
         new Thread(() -> {
             try {
                 log.info("[YamlStream] start, nlpLength={}", nlp.trim().length());
-                String yaml = yamlGeneratorService.generateYamlStream(nlp.trim(),
+                String yaml = yamlGeneratorService.generateYamlStream(nlp.trim(), stepContextsForPrompt,
                         reasoning -> {
                             try {
                                 emitter.send(SseEmitter.event().name("reasoning").data(reasoning));

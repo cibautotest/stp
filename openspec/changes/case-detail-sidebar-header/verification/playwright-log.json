@@ -1,0 +1,227 @@
+[
+  {
+    "name": "左侧基础信息侧栏默认展开且占满详情页高度",
+    "pass": true,
+    "detail": {
+      "sidebar": {
+        "x": 250,
+        "y": 58,
+        "w": 280,
+        "h": 800,
+        "right": 530,
+        "bottom": 858
+      },
+      "view": {
+        "x": 250,
+        "y": 58,
+        "w": 1172,
+        "h": 800,
+        "right": 1422,
+        "bottom": 858
+      }
+    }
+  },
+  {
+    "name": "侧栏展示 用例名称/目录/创建时间/更新时间/最近执行时间/状态",
+    "pass": true,
+    "detail": {
+      "sidebarInfo": [
+        "用例名称这是一个非常非常长的用例名称用于验证主区第一行可以完整展示并且侧边栏展示不下时也不影响布局与操作按钮换行",
+        "目录测试目录1",
+        "创建时间2026-12-22 11:29:02",
+        "更新时间2026-12-22 11:29:02",
+        "最近执行时间-",
+        "状态 未执行"
+      ]
+    }
+  },
+  {
+    "name": "侧栏不展示项目，目录已展示，更新时间有值",
+    "pass": true,
+    "detail": {
+      "hasProject": false,
+      "directory": "",
+      "updatedAt": ""
+    }
+  },
+  {
+    "name": "页面不再展示用例 ID（仅复制按钮）",
+    "pass": true,
+    "detail": {
+      "showsCaseId": false,
+      "copyBtn": {
+        "x": 548,
+        "y": 83,
+        "w": 28,
+        "h": 28,
+        "right": 576,
+        "bottom": 111
+      },
+      "caseName": {
+        "x": 579,
+        "y": 70,
+        "w": 825,
+        "h": 54,
+        "right": 1404,
+        "bottom": 124
+      }
+    }
+  },
+  {
+    "name": "主区第一行整行展示用例名称（长名称可完整显示区域）",
+    "pass": true,
+    "detail": {
+      "nameW": 825,
+      "nameTextLen": 52
+    }
+  },
+  {
+    "name": "状态后紧跟眼睛图标",
+    "pass": true,
+    "detail": {
+      "statusRight": 387,
+      "eyeLeft": 397
+    }
+  },
+  {
+    "name": "复制按钮复制用例 ID 且提示",
+    "pass": true,
+    "detail": {
+      "clip": "2135216009580093441",
+      "toast": "用例 ID 已复制"
+    }
+  },
+  {
+    "name": "第二行展示全部操作按钮且无更多菜单",
+    "pass": true,
+    "detail": {
+      "opsText": "登录选项CAS 登录 · admin环境选择不使用执行配置 用例变量 执行 保存 替换预览查看缓存",
+      "hasMoreBtn": false,
+      "loginSelectText": "CAS 登录 · admin"
+    }
+  },
+  {
+    "name": "登录选项为下拉框（与环境选择同形态）",
+    "pass": true,
+    "detail": {
+      "loginSelectText": "CAS 登录 · admin",
+      "envSelectExists": true
+    }
+  },
+  {
+    "name": "登录下拉包含 免登录/已配置登录方式/登录方式管理",
+    "pass": true,
+    "detail": {
+      "options": [
+        "免登录",
+        "CAS 登录 · admin\n未缓存",
+        "本地登录 · sysadmin（已禁用）\n已缓存",
+        "登录方式管理…"
+      ]
+    }
+  },
+  {
+    "name": "下拉切换登录选项立即保存（切为免登录）",
+    "pass": true,
+    "detail": {
+      "status": 200,
+      "loginMethodId": "",
+      "selectText": "免登录"
+    }
+  },
+  {
+    "name": "下拉可切回绑定登录方式",
+    "pass": true,
+    "detail": {
+      "loginMethodId": "2111011116222115841",
+      "selectText": "CAS 登录 · admin"
+    }
+  },
+  {
+    "name": "下拉末项“登录方式管理…”打开管理弹窗",
+    "pass": true
+  },
+  {
+    "name": "侧栏可收起为窄栏",
+    "pass": true,
+    "detail": {
+      "sidebar": {
+        "x": 250,
+        "y": 58,
+        "w": 46,
+        "h": 800,
+        "right": 296,
+        "bottom": 858
+      },
+      "collapsed": true
+    }
+  },
+  {
+    "name": "侧栏可重新展开",
+    "pass": true,
+    "detail": {
+      "sidebar": {
+        "x": 250,
+        "y": 58,
+        "w": 280,
+        "h": 800,
+        "right": 530,
+        "bottom": 858
+      }
+    }
+  },
+  {
+    "name": "新布局下脚本面板展开 50/50 且蓝色按钮可收起",
+    "pass": true,
+    "detail": {
+      "mScript": {
+        "open": true,
+        "desc": 421,
+        "script": 421
+      },
+      "mScriptClosed": {
+        "open": false,
+        "scriptW": 0
+      }
+    }
+  },
+  {
+    "name": "1366 宽度无横向溢出、名称行完整、操作区按钮均可见",
+    "pass": true,
+    "detail": {
+      "scrollW": 1366,
+      "nameW": 921,
+      "maxRight": 1227.0625,
+      "opsH": 32
+    }
+  },
+  {
+    "name": "1280 宽度无横向溢出、名称行完整、操作区按钮均可见",
+    "pass": true,
+    "detail": {
+      "scrollW": 1280,
+      "nameW": 837,
+      "maxRight": 1226,
+      "opsH": 32
+    }
+  },
+  {
+    "name": "1100 宽度无横向溢出、名称行完整、操作区按钮均可见",
+    "pass": true,
+    "detail": {
+      "scrollW": 1100,
+      "nameW": 657,
+      "maxRight": 1058,
+      "opsH": 70
+    }
+  },
+  {
+    "name": "有报告的用例状态后眼睛图标可点击",
+    "pass": true,
+    "detail": {
+      "eye": {
+        "disabled": false
+      }
+    }
+  }
+]

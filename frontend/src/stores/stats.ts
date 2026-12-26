@@ -27,10 +27,15 @@ export const useConfigStore = defineStore('config', () => {
           browserMode: (res as any).browserHeadless === false ? 'headful' : 'headless',
           codeScreenshotMode: (res as any).codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR',
           execBaseUrl: (res as any).execBaseUrl || '',
-          // 后端返回的是脱敏占位（****xxxx），不能回传；留空=不修改
+          // API Key 明文返回，直接回填便于复制；留空保存时后端保留原 key
           execApiKey: (res as any).execApiKey || '',
           execModelName: (res as any).execModelName || '',
-          execModelFamily: (res as any).execModelFamily || ''
+          execModelFamily: (res as any).execModelFamily || '',
+          visionBaseUrl: (res as any).visionBaseUrl || '',
+          // 视觉识别模型 API Key 同样明文回填
+          visionApiKey: (res as any).visionApiKey || '',
+          visionModelName: (res as any).visionModelName || '',
+          visionModelFamily: (res as any).visionModelFamily || ''
         }
       }
     } catch (error) {
@@ -51,9 +56,14 @@ export const useConfigStore = defineStore('config', () => {
         codeScreenshotMode: config.codeScreenshotMode === 'ALL' ? 'ALL' : 'ERROR',
         execBaseUrl: config.execBaseUrl?.trim() ?? '',
         execApiKey: config.execApiKey?.trim() ?? '',
-        // 模型名称留空即清除执行模型（后端按空串识别）
+        // 模型名称留空即清除执行规划模型（后端按空串识别）
         execModelName: config.execModelName?.trim() ?? '',
-        execModelFamily: config.execModelFamily?.trim() ?? ''
+        execModelFamily: config.execModelFamily?.trim() ?? '',
+        visionBaseUrl: config.visionBaseUrl?.trim() ?? '',
+        visionApiKey: config.visionApiKey?.trim() ?? '',
+        // 视觉识别模型名称留空即清除；执行规划模型未配置时执行沿用视觉识别模型
+        visionModelName: config.visionModelName?.trim() ?? '',
+        visionModelFamily: config.visionModelFamily?.trim() ?? ''
       })
       aiConfig.value = { ...config }
       return true
@@ -66,7 +76,7 @@ export const useConfigStore = defineStore('config', () => {
   const updateBrowserMode = async (mode: 'headless' | 'headful') => {
     try {
       const config = { ...aiConfig.value, browserMode: mode }
-      // aiConfig.apiKey 是后端脱敏占位（****xxxx），不能回传；留空=不修改，后端保留原 key
+      // 只切换浏览器模式时不下发密钥，留空保存后端保留原 key
       await saveAIConfig({
         baseUrl: config.baseUrl,
         apiKey: '',

@@ -124,7 +124,7 @@
           <span class="review-text">{{ reviewIssues.join('；') }}</span>
         </div>
         <div class="steps-box">
-          <StepBubbles v-model="displaySteps" :editable="!enabled.length && !failed" empty-text="AI 优化尚未返回步骤" />
+          <StepBubbles v-model="displaySteps" :editable="!enabled.length && !failed" :context-editable="false" empty-text="AI 优化尚未返回步骤" />
         </div>
         <p v-if="enabled.length" class="steps-hint">替换生效期间步骤不可编辑；如需手动改步骤，请先撤销全部替换。</p>
         <p v-else-if="failed" class="steps-hint">AI 没有返回结果，右栏是原文。可以重试，或点「用原文继续」。</p>
@@ -152,6 +152,7 @@ import { CircleCheck, CircleClose, Loading, MagicStick, WarningFilled } from '@e
 import StepBubbles from './StepBubbles.vue'
 import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
 import { nlpToSteps, normalizeInstruction, resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
+import { applyContextsToSteps, attachContextsBySourceIndex, nonEmptyLines, parseStepContexts } from '@/utils/stepContexts'
 import {
   applyReplacements, popReplacement, removeReplacement, upsertReplacement,
   type ReplaceCfg, type ReplaceSource,
@@ -183,12 +184,15 @@ const props = withDefaults(defineProps<{
   /** 用例变量 JSON 字符串（页面草稿）：候选同时来自用例变量与环境变量，变量名带 case. / env. 前缀 */
   caseVariables?: string | null
   source?: 'create' | 'detail'
+  /** 当前步骤上下文（JSON 稀疏对象，键为原 nlp 非空行序号），应用优化结果时按 sourceIndex 回挂到输出步骤 */
+  stepContexts?: string
 }>(), {
   projectId: null,
   environmentId: null,
   environmentName: null,
   caseVariables: null,
   source: 'detail',
+  stepContexts: '{}',
 })
 
 const emit = defineEmits<{
@@ -381,7 +385,8 @@ const resetState = () => {
   reasoning.value = ''
   optimizeId.value = null
   baseSteps.value = []
-  originalSteps.value = nlpToSteps(props.nlp || '', 'manual')
+  // 原文气泡保留当前步骤上下文，失败 / 用原文继续时不丢上下文
+  originalSteps.value = applyContextsToSteps(nlpToSteps(props.nlp || '', 'manual'), parseStepContexts(props.stepContexts))
   enabled.value = []
   cards.value = []
   newParams.value = []
@@ -417,7 +422,13 @@ const onStage = (event: NlpOptimizeStageEvent) => {
 const onComplete = (payload: NlpOptimizeStreamComplete) => {
   const result: NlpOptimizeResult | undefined = payload?.result
   if (result) {
-    baseSteps.value = resultToSteps(result)
+    // 应用优化结果时按 sourceIndex（原步骤行号）回挂步骤上下文：拆分多条时每条继承同一 context
+    const mapped = attachContextsBySourceIndex(
+      resultToSteps(result),
+      nonEmptyLines(props.nlp || ''),
+      parseStepContexts(props.stepContexts),
+    )
+    baseSteps.value = mapped
     optimizeId.value = payload.optimizeId || result.optimizeId || null
   }
   applyProposal(payload?.proposal)

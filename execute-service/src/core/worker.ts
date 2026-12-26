@@ -11,11 +11,12 @@ import { getConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { ApiExchangeProducer } from '../observability/kafka.js';
 import { renderTaskInput, cacheIdFor } from './placeholder.js';
-import { uploadCacheFile } from './cache-upload.js';
+import { uploadCacheFile, removeCacheFileIfExists } from './cache-upload.js';
 import { applyExecutionModel } from './execution-model.js';
 import { buildStepPlan } from './step-plan.js';
 import { StepReporter } from './step-reporter.js';
 import { StepTracker, type StepContext } from './step-tracker.js';
+import { browserRegistry } from './browser-registry.js';
 
 export class Worker {
   private runner = new YamlRunner();
@@ -48,6 +49,7 @@ export class Worker {
       loginMethod,
       executionModel,
       targetUrl,
+      stepContexts,
       params,
       cacheKey,
       deepLocate,
@@ -82,7 +84,7 @@ export class Worker {
     // 参数渲染入口：用平台下发的 params 表渲染 nlp / yamlScript / script / targetUrl / 登录方式五字段。
     // 未下发 params 时与原文一致；未解析占位符原样保留并告警（不拦截）。
     // 原始文本（nlp / yamlScript / targetUrl）保留给录制器做"值→占位符"反向还原。
-    const rendered = renderTaskInput({ nlp, yamlScript, script, targetUrl, loginMethod }, params);
+    const rendered = renderTaskInput({ nlp, yamlScript, script, targetUrl, loginMethod, stepContexts }, params);
     if (rendered.unresolved.length > 0) {
       logger.warn({ executionId, caseId, unresolved: rendered.unresolved }, '未解析占位符（按原文执行）');
     }
@@ -95,6 +97,7 @@ export class Worker {
       yamlScript: rendered.yamlScript,
       script: rendered.script,
       loginMethod: rendered.loginMethod,
+      targetUrl: rendered.targetUrl,
     });
     const stepReporter = new StepReporter(executionId, task.reportId);
     const stepTracker = new StepTracker(stepReporter);
@@ -102,13 +105,14 @@ export class Worker {
     await stepReporter.reportPlan(stepPlan.steps);
 
     try {
+      if (this.cancelManager.isCancelled(executionId)) throw new Error('执行已取消');
       executionProducer = await ApiExchangeProducer.create(this.kafkaConfigForExecution(kafkaConfig, executionId));
       const result = await this.withTimeout(
         effectiveMode === 'CODE'
-          ? this.codeRunner.run(executionId, caseId, name, rendered.script, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, screenshotMode, cacheKey, stepContext)
+          ? this.codeRunner.run(executionId, caseId, name, rendered.script, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, screenshotMode, cacheKey, stepContext, { deepLocate, replanningCycleLimit })
           : effectiveMode === 'YAML'
             ? this.runner.run(executionId, caseId, rendered.yamlScript, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit }, stepContext)
-            : this.runner.runNlp(executionId, caseId, rendered.nlp, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit }, stepContext),
+            : this.runner.runNlp(executionId, caseId, rendered.nlp, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit }, stepContext, rendered.stepContexts),
         timeout,
       );
       await executionProducer?.stop();
@@ -116,9 +120,10 @@ export class Worker {
 
       const duration = Date.now() - startTime;
       const reportUrl = await this.uploadReportIfPresent(executionId, reportFileName);
-      await this.uploadCacheIfPresent(caseId, cacheKey);
+      const cacheUploaded = await this.uploadCacheIfPresent(caseId, cacheKey);
 
       // 录制：NLP/YAML 执行成功后生成 Playwright 重放脚本并上传平台（关联用例）
+      // 录制器需要读取本地缓存文件，因此本地缓存清理放在录制之后
       if (result.status === 'completed' && (effectiveMode === 'NLP' || effectiveMode === 'YAML')) {
         await this.recordAndUploadScript(
           executionId, caseId, name, effectiveMode,
@@ -126,6 +131,7 @@ export class Worker {
           { rawNlp: nlp, rawYamlScript: yamlScript, rawTargetUrl: targetUrl, cacheId: cacheIdFor(caseId, cacheKey), params },
         );
       }
+      if (cacheUploaded) await this.removeLocalCacheFile(caseId, cacheKey);
 
       result.reportUrl = reportUrl;
       await stepReporter.reportSnapshot();
@@ -159,7 +165,9 @@ export class Worker {
       const duration = Date.now() - startTime;
       const message = (err as Error).message;
       const reportUrl = await this.uploadReportIfPresent(executionId, reportFileName);
-      await this.uploadCacheIfPresent(caseId, cacheKey);
+      if (await this.uploadCacheIfPresent(caseId, cacheKey)) {
+        await this.removeLocalCacheFile(caseId, cacheKey);
+      }
       const cancelled = this.cancelManager.isCancelled(executionId);
       await stepReporter.reportSnapshot();
       await this.notifyPlatform(task, cancelled ? 'CANCELLED' : 'FAILED', reportUrl, duration, null, message);
@@ -188,6 +196,7 @@ export class Worker {
       }
     } finally {
       // 取消控制器生命周期由 Worker 管理（确保 catch 中 isCancelled 判定有效）
+      await browserRegistry.closeExecution(executionId);
       this.cancelManager.remove(executionId);
     }
   }
@@ -195,10 +204,20 @@ export class Worker {
   /**
    * 回传 Midscene 缓存到平台：读本次执行使用的缓存文件（分片时为 caseId__{cacheKey}），
    * 带 cacheKey 时由平台写入 (caseId, cacheKey) 分片；不带时覆盖用例单一缓存（现状）。失败只告警。
+   * 返回是否上传成功（用于决定能否清理本地缓存文件）。
    */
-  private async uploadCacheIfPresent(caseId: string, cacheKey?: string): Promise<void> {
-    const file = `${process.cwd()}/midscene_run/cache/${cacheIdFor(caseId, cacheKey)}.cache.yaml`;
-    await uploadCacheFile('caches', caseId, file, cacheKey);
+  private async uploadCacheIfPresent(caseId: string, cacheKey?: string): Promise<boolean> {
+    const file = this.localCacheFile(caseId, cacheKey);
+    return (await uploadCacheFile('caches', caseId, file, cacheKey)) === 'uploaded';
+  }
+
+  /** 缓存已上传平台后删除执行机本地缓存文件，避免平台删除缓存后仍被本地旧文件命中 */
+  private async removeLocalCacheFile(caseId: string, cacheKey?: string): Promise<void> {
+    await removeCacheFileIfExists(this.localCacheFile(caseId, cacheKey));
+  }
+
+  private localCacheFile(caseId: string, cacheKey?: string): string {
+    return `${process.cwd()}/midscene_run/cache/${cacheIdFor(caseId, cacheKey)}.cache.yaml`;
   }
 
   /**

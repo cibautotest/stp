@@ -173,6 +173,20 @@ public class JobQueueService {
         wakeAll();
     }
 
+    /**
+     * 本地批次占位作业（engineVersion 为空、status=SUCCESS、已封口）升级为平台批次作业：
+     * 同批次存在本地成功记录、后续用例回退平台节点时原地复用同一作业记录，保留 planId/expectedTotal。
+     */
+    public ExecutionJob promoteLocalBatchJob(ExecutionJob job, String engineVersion) {
+        job.setEngineVersion(engineVersion);
+        job.setStatus(ExecutionJob.STATUS_QUEUED);
+        job.setSealed(0);
+        executionJobMapper.updateById(job);
+        log.info("[JobQueue] 本地批次占位作业已升级为平台节点作业: jobId={}, batchId={}, engineVersion={}",
+                job.getId(), job.getBatchId(), engineVersion);
+        return job;
+    }
+
     /** 批次提交完成后封口该批次的作业 */
     public void sealBatch(String batchId) {
         ExecutionJob job = findBatchJob(batchId);
@@ -235,6 +249,8 @@ public class JobQueueService {
         List<Map<String, Object>> items = new ArrayList<>();
         Map<String, Object> model = null;
         String executionConcurrency = null;
+        // 环境域名解析映射：作业项按 seq 升序，同名域名以先入队用例为准（后入队不同 IP 忽略并告警）
+        Map<String, String> mergedHosts = new LinkedHashMap<>();
         for (ExecutionJobItem item : executionJobItemMapper.selectByJobId(job.getId())) {
             Map<String, Object> json = readJson(item.getRequestJson());
             items.add(json);
@@ -242,6 +258,11 @@ public class JobQueueService {
             if (json.get("executionConcurrency") instanceof String) {
                 executionConcurrency = ((String) json.get("executionConcurrency")).trim().toUpperCase();
             }
+            mergeHostMapping(job.getId(), json.get("hostMapping"), mergedHosts);
+        }
+        List<String> extraHosts = new ArrayList<>();
+        for (Map.Entry<String, String> entry : mergedHosts.entrySet()) {
+            extraHosts.add(entry.getKey() + ":" + entry.getValue());
         }
         Map<String, Object> jobFile = new LinkedHashMap<>();
         jobFile.put("jobId", job.getId());
@@ -252,7 +273,26 @@ public class JobQueueService {
         if (job.getBatchId() != null && !job.getBatchId().isBlank()) {
             jobFile.put("merge", Map.of("reportId", mergedReportId(job.getBatchId())));
         }
-        return new NodeJobPayload(job.getId(), job.getEngineVersion(), job.getMaxRuntimeSec(), buildEnv(model), jobFile);
+        return new NodeJobPayload(job.getId(), job.getEngineVersion(), job.getMaxRuntimeSec(), buildEnv(model), jobFile,
+                extraHosts.isEmpty() ? null : extraHosts);
+    }
+
+    /** 合并作业项携带的环境域名解析快照（域名 → IPv4）；先入队者优先，冲突时记录告警 */
+    private void mergeHostMapping(String jobId, Object raw, Map<String, String> merged) {
+        if (!(raw instanceof Map)) return;
+        for (Map.Entry<?, ?> entry : ((Map<?, ?>) raw).entrySet()) {
+            if (entry.getKey() == null || !(entry.getValue() instanceof String)) continue;
+            String domain = entry.getKey().toString().trim().toLowerCase();
+            String ip = ((String) entry.getValue()).trim();
+            if (domain.isEmpty() || ip.isEmpty()) continue;
+            String existing = merged.get(domain);
+            if (existing == null) {
+                merged.put(domain, ip);
+            } else if (!existing.equals(ip)) {
+                log.warn("[JobQueue] 作业 {} 域名解析冲突：{} 已映射到 {}（先入队用例），忽略后入队用例的 {}",
+                        jobId, domain, existing, ip);
+            }
+        }
     }
 
     /**
@@ -274,12 +314,41 @@ public class JobQueueService {
         env.put("BROWSER_HEADLESS", "true");
         env.put("TZ", "Asia/Shanghai");
         if (executionModel != null) {
-            putIfPresent(env, "MIDSCENE_MODEL_BASE_URL", executionModel.get("baseUrl"));
-            putIfPresent(env, "MIDSCENE_MODEL_API_KEY", executionModel.get("apiKey"));
-            putIfPresent(env, "MIDSCENE_MODEL_NAME", executionModel.get("modelName"));
-            putIfPresent(env, "MIDSCENE_MODEL_FAMILY", executionModel.get("modelFamily"));
+            boolean hasVision = isNonBlankText(executionModel.get("visionBaseUrl"))
+                    && isNonBlankText(executionModel.get("visionModelName"));
+            boolean hasPlanning = isNonBlankText(executionModel.get("baseUrl"))
+                    && isNonBlankText(executionModel.get("modelName"));
+            // 默认槽位（Midscene Locate 视觉定位）：视觉模型优先，未配置视觉模型时使用基础四项
+            if (hasVision) {
+                putModelEnv(env, "MIDSCENE_MODEL_", executionModel,
+                        "visionBaseUrl", "visionApiKey", "visionModelName", "visionModelFamily");
+            } else {
+                putModelEnv(env, "MIDSCENE_MODEL_", executionModel, "baseUrl", "apiKey", "modelName", "modelFamily");
+            }
+            // 规划槽位：执行规划模型（基础四项）；未配置时 Midscene 规划回退默认槽位（视觉模型）
+            if (hasPlanning) {
+                putModelEnv(env, "MIDSCENE_PLANNING_MODEL_", executionModel, "baseUrl", "apiKey", "modelName", "modelFamily");
+            }
+            // 视觉识别槽位（aiQuery/aiAssert 等）：视觉模型
+            if (hasVision) {
+                putModelEnv(env, "MIDSCENE_INSIGHT_MODEL_", executionModel,
+                        "visionBaseUrl", "visionApiKey", "visionModelName", "visionModelFamily");
+            }
         }
         return env;
+    }
+
+    /** 把模型中四个字段按 suffix 映射为环境变量（缺省/空白项不下发） */
+    private static void putModelEnv(Map<String, String> env, String prefix, Map<String, Object> model,
+                                    String baseUrlKey, String apiKeyKey, String modelNameKey, String modelFamilyKey) {
+        putIfPresent(env, prefix + "BASE_URL", model.get(baseUrlKey));
+        putIfPresent(env, prefix + "API_KEY", model.get(apiKeyKey));
+        putIfPresent(env, prefix + "NAME", model.get(modelNameKey));
+        putIfPresent(env, prefix + "FAMILY", model.get(modelFamilyKey));
+    }
+
+    private static boolean isNonBlankText(Object value) {
+        return value instanceof String && !((String) value).isBlank();
     }
 
     @SuppressWarnings("unchecked")

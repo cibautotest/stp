@@ -19,6 +19,10 @@ export interface BubbleStep {
   method: string
   /** 步骤指令，同时就是 NLP 里的一行 */
   instruction: string
+  /** 步骤级补充上下文：仅作为该步 Midscene 提示，不进入业务描述（NLP）文本 */
+  context?: string
+  /** NLP 优化结果对应的原始步骤行号（1-based，仅优化结果气泡携带，用于上下文回挂） */
+  sourceIndex?: number
   status: BubbleStatus
   issues: string[]
   /** ai：由优化服务产出；manual：由用户输入的 NLP 按行拆出 */
@@ -169,6 +173,7 @@ export function resultToSteps(result: NlpOptimizeResult): BubbleStep[] {
       id: `ai-${s?.stepId ?? index}-${index}`,
       method: parseFormFill(instruction) ? FORM_FILL_METHOD : method,
       instruction,
+      ...(typeof s?.sourceIndex === 'number' ? { sourceIndex: s.sourceIndex } : {}),
       status: instruction ? status : 'manual_review',
       issues: Array.isArray(s?.issues) ? s.issues.filter(Boolean) : [],
       source: 'ai' as const,
@@ -199,6 +204,12 @@ export function moveStep<T>(steps: T[], from: number, to: number): T[] {
 }
 
 export type DropPosition = 'before' | 'after'
+
+/** 在指定位置插入步骤，返回新数组（不修改原数组）；位置越界时收敛到首/尾 */
+export function insertStep<T>(steps: T[], at: number, step: T): T[] {
+  const pos = Number.isFinite(at) ? Math.max(0, Math.min(steps.length, Math.trunc(at))) : steps.length
+  return [...steps.slice(0, pos), step, ...steps.slice(pos)]
+}
 
 /** 拖拽放置：把 from 处的步骤插到 over 处的前/后，返回新数组 */
 export function dropStep<T>(steps: T[], from: number, over: number, position: DropPosition): T[] {

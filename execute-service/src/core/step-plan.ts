@@ -45,6 +45,21 @@ export interface StepPlanInput {
   yamlScript?: string;
   script?: string;
   loginMethod?: LoginMethodPayload | null;
+  /** NLP 模式目标地址（用于识别“打开页面”步骤 0） */
+  targetUrl?: string | null;
+}
+
+/** NLP 模式“打开页面”前置步骤序号（业务步骤仍从 1 开始） */
+export const OPEN_PAGE_STEP_INDEX = 0;
+export const OPEN_PAGE_STEP_LABEL = '打开页面';
+
+/** NLP 模式是否会先打开页面：有登录阶段看登录地址，免登录看目标地址 */
+export function hasOpenPageStep(input: Pick<StepPlanInput, 'mode' | 'targetUrl' | 'loginMethod'>): boolean {
+  if (input.mode !== 'NLP') return false;
+  if (hasLoginStage(input.loginMethod)) {
+    return !!(input.loginMethod?.loginUrl && input.loginMethod.loginUrl.trim());
+  }
+  return !!(input.targetUrl && input.targetUrl.trim());
 }
 
 const LOGIN_TASK_NAME = '登录';
@@ -180,9 +195,12 @@ export function codeActionSteps(script: string | undefined): { labels: string[];
   return { labels, byLine };
 }
 
-/** 构建完整步骤计划（登录步骤在前，业务步骤在后） */
+/** 构建完整步骤计划（登录步骤在前，业务步骤在后；NLP 打开页面为独立步骤 0） */
 export function buildStepPlan(input: StepPlanInput): StepPlan {
   const steps: StepPlanItem[] = [];
+  if (hasOpenPageStep(input)) {
+    steps.push({ index: OPEN_PAGE_STEP_INDEX, label: OPEN_PAGE_STEP_LABEL, phase: 'business' });
+  }
   let loginCount = 0;
   if (hasLoginStage(input.loginMethod)) {
     const loginPlan = buildLoginPlan(input.loginMethod as LoginMethodPayload);
@@ -194,8 +212,10 @@ export function buildStepPlan(input: StepPlanInput): StepPlan {
   const businessOffset = loginCount;
   const codeStepsByLine: Record<number, number> = {};
 
+  // 业务步骤序号按登录偏移连续编号（不依赖 steps.length，避免“打开页面”步骤 0 造成序号偏移）
+  let nextBusinessIndex = businessOffset + 1;
   const addStep = (label: string, phase: StepPhase) => {
-    const index = steps.length + 1;
+    const index = nextBusinessIndex++;
     steps.push({ index, label: truncateText(label, 500) || `步骤 ${index}`, phase });
   };
   if (input.mode === 'NLP') {

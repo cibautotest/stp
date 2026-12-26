@@ -25,7 +25,7 @@ public class ReportStepSnapshotRequest {
     @Data
     public static class StepItem {
         @NotNull(message = "index is required")
-        @Min(value = 1, message = "index must be >= 1")
+        @Min(value = 0, message = "index must be >= 0")
         private Integer index;
 
         @NotBlank(message = "status is required")

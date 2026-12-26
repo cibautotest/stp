@@ -307,7 +307,7 @@ POST http://localhost:3001/execute/async
 ## 7. AI 协作规范（摘要，细则见 `.codebuddy/rules`）
 
 - **变更纳管**：功能级修改在 `openspec/changes/<change-name>/` 下建 `proposal.md`、`design.md`、`tasks.md`（checkbox 是进度唯一事实源）、`specs/<capability>/spec.md`、`verification/{test-cases,evidence,report}.md`；纯 bug 修复与文档调整可直接改。
-- **完成定义**：后端 compile 通过 + API 实测 + 引擎 `tsc` 通过 + 前端零诊断错误 + 端到端跑通受影响链路；编译通过不算完成。
+- **完成定义（用户已明确，覆盖 `.codebuddy/rules` 中的全流程验收要求）**：**不需要 AI 做端到端验证**，只需完成功能开发 + 编译通过 + 基础单元测试即可。具体为：后端 `mvn compile` 通过 + 执行引擎 `tsc` 通过 + 前端改动文件零诊断错误 + 覆盖改动的基础单元测试通过；**不要求** AI 启动服务做 API 实测、直连执行机冒烟、端到端链路验收或派 e2e-verifier（如需这些验证，由用户明确要求后再做）。
 - **单测**：纯函数 / 复杂分支 / bug 修复走 red-green；后端 JUnit5 + Mockito（Mock Mapper 不连库），引擎与前端 Vitest。
 - **最小影响**：优先 `replace_in_file` 精准编辑，参照同目录同类文件的模式，不为单点需求引入新框架/依赖/目录层级。
 - **Git 红线**：未经用户明确要求不 `commit`；禁止 `amend`、`push --force`、`reset --hard`；不提交 `logs/`、`.env`、`node_modules`、运行态数据。

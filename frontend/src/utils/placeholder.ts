@@ -1,5 +1,5 @@
 import type { Environment, PlaceholderResolution, PlaceholderSource } from '@/types'
-import { isValidPath, lookupPath, parsePath, type JsonValue, type PathSegment } from '@/utils/variableTree'
+import { flattenLeaves, isValidPath, lookupPath, parsePath, type JsonValue, type PathSegment } from '@/utils/variableTree'
 
 /**
  * 占位符工具（前端纯函数）。
@@ -378,6 +378,38 @@ export function suggestPaths(
   const starts = all.filter((c) => c.label.toLowerCase().startsWith(q)).sort((a, b) => a.label.localeCompare(b.label))
   const contains = all.filter((c) => !c.label.toLowerCase().startsWith(q) && c.label.toLowerCase().includes(q)).sort((a, b) => a.label.localeCompare(b.label))
   return [...starts, ...contains].slice(0, limit)
+}
+
+/**
+ * 变量名模糊搜索：在变量树的全部叶子中按路径 / 值包含关键字过滤（大小写不敏感），
+ * 供 `${` 联想弹窗顶部的搜索框使用。带来源的虚拟树路径保留 `case.` / `env.` 前缀并带 source，
+ * 路径命中排在仅值命中之前；最多返回 limit 条。
+ */
+export function searchVariableCandidates(
+  root: JsonValue | null | undefined,
+  keyword: string,
+  limit = 50,
+): PathCandidate[] {
+  const q = (keyword || '').trim().toLowerCase()
+  if (!q || !root) return []
+  const namespaced = isNamespacedRoot(root)
+  const byPath: PathCandidate[] = []
+  const byValue: PathCandidate[] = []
+  for (const leaf of flattenLeaves(root)) {
+    const pathHit = leaf.path.toLowerCase().includes(q)
+    const valueHit = !pathHit && leaf.value.toLowerCase().includes(q)
+    if (!pathHit && !valueHit) continue
+    const candidate: PathCandidate = {
+      label: leaf.path,
+      kind: 'leaf',
+      path: leaf.path,
+      value: leaf.value,
+      source: namespaced ? variableSourceOf(leaf.path) : undefined,
+    }
+    if (pathHit) byPath.push(candidate)
+    else byValue.push(candidate)
+  }
+  return [...byPath, ...byValue].slice(0, limit)
 }
 
 /** 前缀路径所属的变量组：`case.订单` → case；`env` → env；普通环境变量树返回 undefined */

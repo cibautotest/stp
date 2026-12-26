@@ -5,6 +5,7 @@ import {
   codeActionSteps,
   nlpStepLines,
   yamlTaskLabels,
+  hasOpenPageStep,
 } from '../src/core/step-plan.js';
 import { StepReporter } from '../src/core/step-reporter.js';
 import { StepTracker } from '../src/core/step-tracker.js';
@@ -17,6 +18,34 @@ describe('step-plan：步骤清单构建', () => {
     expect(plan.steps.every((s) => s.phase === 'business')).toBe(true);
     expect(plan.steps.map((s) => s.index)).toEqual([1, 2, 3]);
     expect(nlpStepLines('a\n\n b ')).toEqual(['a', 'b']);
+  });
+
+  it('NLP：存在目标地址时新增“打开页面”步骤 0，业务步骤序号仍从 1 开始', () => {
+    const plan = buildStepPlan({ mode: 'NLP', nlp: '输入账号\n点击登录', targetUrl: 'http://example.com' });
+    expect(plan.steps.map((s) => [s.index, s.label, s.phase])).toEqual([
+      [0, '打开页面', 'business'],
+      [1, '输入账号', 'business'],
+      [2, '点击登录', 'business'],
+    ]);
+    expect(plan.loginCount).toBe(0);
+    expect(plan.businessOffset).toBe(0);
+  });
+
+  it('NLP：登录阶段 + 目标地址时步骤 0 在最前，登录步骤 1..k，业务步骤从 k+1 开始', () => {
+    const plan = buildStepPlan({
+      mode: 'NLP',
+      nlp: '查询订单',
+      targetUrl: 'http://example.com',
+      loginMethod: { id: 'lm1', type: 'local', loginUrl: 'http://example.com/login', username: 'u', password: 'p' },
+    });
+    expect(plan.loginCount).toBe(4);
+    expect(plan.businessOffset).toBe(4);
+    expect(plan.steps.map((s) => s.index)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(plan.steps[0]).toMatchObject({ index: 0, label: '打开页面', phase: 'business' });
+    expect(plan.steps[5]).toMatchObject({ index: 5, label: '查询订单', phase: 'business' });
+    expect(hasOpenPageStep({ mode: 'NLP', loginMethod: { id: 'lm1', type: 'local', loginUrl: 'http://example.com/login' } })).toBe(true);
+    expect(hasOpenPageStep({ mode: 'NLP', targetUrl: 'http://example.com', loginMethod: { id: 'lm1', type: 'local' } })).toBe(false);
+    expect(hasOpenPageStep({ mode: 'YAML', targetUrl: 'http://example.com' })).toBe(false);
   });
 
   it('登录阶段：账号/密码/补充步骤/点击登录/等待登录完成，排在业务步骤之前', () => {
@@ -152,6 +181,25 @@ describe('StepReporter：HTTP 上报协议与失败策略', () => {
 });
 
 describe('StepTracker：耗时与截图', () => {
+  it('步骤 0（打开页面）也能开始计时、截图并上报', async () => {
+    const posts: any[] = [];
+    const reporter = {
+      finishStep: vi.fn(async (input: any) => { posts.push(input); }),
+    } as unknown as StepReporter;
+    const tracker = new StepTracker(reporter);
+    const shot = Buffer.from('open-page');
+    const fakePage: any = {
+      isClosed: () => false,
+      screenshot: vi.fn(async () => shot),
+    };
+    tracker.setPage(fakePage);
+    tracker.start(0);
+    await tracker.finish(0, 'success');
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ index: 0, status: 'success', screenshot: shot.toString('base64') });
+    expect(typeof posts[0].durationMs).toBe('number');
+  });
+
   it('finish 截取 JPEG 并按步上报，截图失败不影响状态', async () => {
     const posts: any[] = [];
     const reporter = {

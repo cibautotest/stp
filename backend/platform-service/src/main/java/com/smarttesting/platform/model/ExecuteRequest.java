@@ -1,5 +1,6 @@
 package com.smarttesting.platform.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -88,8 +89,16 @@ public class ExecuteRequest {
     @Schema(description = "Target page URL for NLP mode (navigate before executing steps)", maxLength = 1000)
     private String targetUrl;
 
+    @Schema(description = "Per-step supplementary context (key = 0-based non-empty NLP line index, value = context); NLP mode only")
+    private Map<String, String> stepContexts;
+
     @Schema(description = "Resolved parameter values (name → value) for ${name} placeholders. The execute service renders nlp / yamlScript / script / targetUrl / loginMethod fields with it. Absent when the case has no placeholders.")
     private Map<String, String> params;
+
+    /** 环境域名解析映射快照（域名 → IPv4）：仅平台节点作业容器消费（agent 注入 --add-host），本地执行机忽略 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "Environment domain resolution snapshot (domain → IPv4) for platform-node job containers; ignored by the execute engine and local executors")
+    private Map<String, String> hostMapping;
 
     @Size(max = 64, message = "cacheKey length must be at most 64")
     @Schema(description = "Cache shard key for parameterized cases (env_{environmentId} / base); null = legacy single cache", maxLength = 64)
@@ -149,7 +158,7 @@ public class ExecuteRequest {
     @Data
     @NoArgsConstructor
     @AllArgsConstructor
-    @Schema(description = "Execution model applied by the execute engine (mapped to MIDSCENE_MODEL_* env vars)")
+    @Schema(description = "Execution model applied by the execute engine (mapped to Midscene model env vars)")
     public static class ExecutionModel {
         @Size(max = 255, message = "baseUrl length must be at most 255")
         @Schema(description = "API base URL", maxLength = 255)
@@ -167,6 +176,30 @@ public class ExecuteRequest {
         @Size(max = 50, message = "modelFamily length must be at most 50")
         @Schema(description = "Midscene model family id, e.g. qwen3-vl", maxLength = 50)
         private String modelFamily;
+
+        @Size(max = 255, message = "visionBaseUrl length must be at most 255")
+        @Schema(description = "Vision (insight) model API base URL; omitted when vision model is not configured", maxLength = 255)
+        private String visionBaseUrl;
+
+        @Size(max = 512, message = "visionApiKey length must be at most 512")
+        @Schema(description = "Vision (insight) model API key", maxLength = 512)
+        private String visionApiKey;
+
+        @Size(max = 100, message = "visionModelName length must be at most 100")
+        @Schema(description = "Vision (insight) model name; omitted when vision model is not configured", maxLength = 100)
+        private String visionModelName;
+
+        @Size(max = 50, message = "visionModelFamily length must be at most 50")
+        @Schema(description = "Vision (insight) model family id, e.g. qwen3-vl", maxLength = 50)
+        private String visionModelFamily;
+
+        /** 兼容只传四项执行规划模型的既有构造调用 */
+        public ExecutionModel(String baseUrl, String apiKey, String modelName, String modelFamily) {
+            this.baseUrl = baseUrl;
+            this.apiKey = apiKey;
+            this.modelName = modelName;
+            this.modelFamily = modelFamily;
+        }
     }
 
     @Data

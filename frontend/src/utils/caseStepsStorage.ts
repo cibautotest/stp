@@ -1,4 +1,5 @@
 import { nlpToSteps, type BubbleStep } from './stepBubbles'
+import { contextsFromSteps, reconcileContextsByLines } from './stepContexts'
 
 /**
  * 用例详情页的步骤气泡。
@@ -24,9 +25,15 @@ const memoryOf = () => {
 export function stepsFromText(nlp: string, known: BubbleStep[] = []): BubbleStep[] {
   const base = nlpToSteps(nlp, 'manual', { unlabeled: true })
   const methodOf = new Map(known.filter(s => s.method).map(s => [s.instruction, s.method]))
-  return base.map(step => ({
+  // 上下文按行匹配迁移：文本相同的行保留；等长替换沿用原行；插入/删除/拆分区间丢弃
+  const knownLines = known.filter(s => (s.instruction ?? '').trim()).map(s => s.instruction.trim())
+  const knownContexts = contextsFromSteps(known)
+  const nextLines = base.map(s => s.instruction.trim())
+  const migrated = reconcileContextsByLines(knownLines, knownContexts, nextLines)
+  return base.map((step, index) => ({
     ...step,
     method: step.method === 'formFill' ? step.method : (methodOf.get(step.instruction) ?? ''),
+    ...(migrated[index] ? { context: migrated[index] } : {}),
   }))
 }
 

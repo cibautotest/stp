@@ -16,8 +16,10 @@ import com.smarttesting.platform.util.ReportConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
 
 import javax.annotation.Resource;
+import java.io.IOException;
 import java.time.LocalDateTime;
 
 /**
@@ -75,6 +77,8 @@ public class ExecutionDispatcher {
         private boolean createReport = true;
         /** 本次执行配置快照 JSON（写入报告，报告概览展示） */
         private String executionConfig;
+        /** 实际生效的执行链路（本地不可达自动回退平台节点后为 PLATFORM） */
+        private Route effectiveRoute;
 
         public static DispatchCommand of(ExecuteRequest request, Long userId, String projectId, String caseId, String triggerType) {
             DispatchCommand c = new DispatchCommand();
@@ -165,6 +169,8 @@ public class ExecutionDispatcher {
         public Long getPlanReportId() { return planReportId; }
         public boolean isCreateReport() { return createReport; }
         public String getExecutionConfig() { return executionConfig; }
+        /** 实际生效的链路：本地不可达自动回退后为 PLATFORM */
+        public Route getEffectiveRoute() { return effectiveRoute; }
     }
 
     @Resource
@@ -242,7 +248,7 @@ public class ExecutionDispatcher {
      */
     public void assertExecutable(Long userId, String projectId) {
         if (resolveRoute(userId, projectId) == Route.LOCAL) {
-            executeServiceUrlResolver.resolve(userId, projectId);
+            assertLocalOrPlatformReady(userId, projectId);
             return;
         }
         requirePlatformReady();
@@ -255,7 +261,7 @@ public class ExecutionDispatcher {
     public void assertExecutable(Long userId, String projectId, String dispatchMode) {
         Route explicit = routeOfDispatchMode(dispatchMode);
         if (explicit == Route.LOCAL) {
-            executeServiceUrlResolver.resolve(userId, projectId);
+            assertLocalOrPlatformReady(userId, projectId);
             return;
         }
         if (explicit == Route.PLATFORM) {
@@ -263,6 +269,23 @@ public class ExecutionDispatcher {
             return;
         }
         assertExecutable(userId, projectId);
+    }
+
+    /**
+     * 本地链路提交前校验：能解析出本地执行机地址即可；未配置地址时由平台节点兜底，
+     * 因此要求平台节点已配置镜像与模型（本地不可达时会在派发阶段自动回退平台节点）。
+     */
+    private void assertLocalOrPlatformReady(Long userId, String projectId) {
+        try {
+            executeServiceUrlResolver.resolve(userId, projectId);
+        } catch (IllegalArgumentException localMissing) {
+            try {
+                requirePlatformReady();
+            } catch (IllegalArgumentException platformNotReady) {
+                throw new IllegalArgumentException(
+                        localMissing.getMessage() + "；平台节点不可用：" + platformNotReady.getMessage());
+            }
+        }
     }
 
     private void requirePlatformReady() {
@@ -282,6 +305,7 @@ public class ExecutionDispatcher {
                     ? resolveRouteForCase(command.userId, command.getDispatchMode())
                     : resolveRoute(command.userId, command.projectId);
             if (route == Route.PLATFORM) {
+                command.effectiveRoute = Route.PLATFORM;
                 return dispatchToPlatform(command);
             }
             return dispatchToLocal(command);
@@ -325,31 +349,77 @@ public class ExecutionDispatcher {
         }
     }
 
-    /** 本地执行机链路：解析地址 → 调执行机 → 写账本（原有行为） */
+    /** 本地执行机链路：解析地址 → 调执行机 → 写账本；本地未配置或连不上时自动回退平台节点 */
     private String dispatchToLocal(DispatchCommand command) {
         ExecuteRequest request = command.request;
+        String executeServiceUrl;
+        try {
+            executeServiceUrl = executeServiceUrlResolver.resolve(command.userId, command.projectId);
+        } catch (IllegalArgumentException e) {
+            return fallbackToPlatform(command, null, e);
+        }
+        ExecuteResponse response;
+        try {
+            response = executeServiceGateway.asyncExecute(executeServiceUrl, request);
+        } catch (RuntimeException e) {
+            if (isLocalUnreachable(e)) {
+                return fallbackToPlatform(command, executeServiceUrl, e);
+            }
+            throw e;
+        }
+        if (response == null || response.getExecutionId() == null) {
+            throw new RuntimeException("Execute service 返回无效: " + response);
+        }
+        // 本地链路成功后才创建批次占位作业：避免回退平台节点时留下 engineVersion 为空的本地占位记录
         if (command.batchId != null && !command.batchId.isBlank() && jobQueueService.findBatchJob(command.batchId) == null) {
             // 本地执行机链路的批次记录：只用于批次收尾时的统计与计划结果回写
             jobQueueService.createJob(command.triggerType, command.batchId, command.planId, command.expectedTotal,
                     command.projectId, command.userId, null);
         }
-        String executeServiceUrl = executeServiceUrlResolver.resolve(command.userId, command.projectId);
-        ExecuteResponse response = executeServiceGateway.asyncExecute(executeServiceUrl, request);
-        if (response == null || response.getExecutionId() == null) {
-            throw new RuntimeException("Execute service 返回无效: " + response);
-        }
         if (command.writeRecord) {
             bindReportExecutionId(command, response.getExecutionId());
             insertRecord(command, response.getExecutionId(), executeServiceUrl, "RUNNING", null);
         }
+        command.effectiveRoute = Route.LOCAL;
         log.info("[Dispatch] 已提交到本地执行机: caseId={}, executionId={}, engine={}",
                 command.caseId, response.getExecutionId(), executeServiceUrl);
         return response.getExecutionId();
     }
 
+    /**
+     * 本地执行机不可用（未配置地址或连接失败）时自动切换平台节点：
+     * 仅在平台节点已就绪（已发布镜像且配置模型）时回退，否则保留原始本地错误。
+     */
+    private String fallbackToPlatform(DispatchCommand command, String localUrl, RuntimeException cause) {
+        try {
+            requirePlatformReady();
+        } catch (RuntimeException platformError) {
+            log.warn("[Dispatch] 本地执行机不可用且平台节点未就绪，无法自动回退: caseId={}, url={}, localError={}, platformError={}",
+                    command.caseId, localUrl, cause.getMessage(), platformError.getMessage());
+            throw cause;
+        }
+        log.warn("[Dispatch] 本地执行机不可用，自动切换平台节点执行: caseId={}, url={}, reason={}",
+                command.caseId, localUrl, cause.getMessage());
+        command.effectiveRoute = Route.PLATFORM;
+        return dispatchToPlatform(command);
+    }
+
+    /** 是否属于“本地执行机连不上”（连接拒绝/超时/DNS 等 IO 异常），而非执行机已响应但报错 */
+    static boolean isLocalUnreachable(RuntimeException error) {
+        Throwable current = error;
+        int depth = 0;
+        while (current != null && depth++ < 10) {
+            if (current instanceof ResourceAccessException || current instanceof IOException) return true;
+            if (current.getCause() == current) break;
+            current = current.getCause();
+        }
+        return false;
+    }
+
     /** 平台节点链路：预生成执行 ID → 写 PENDING 账本 → 追加作业项；固定无头，模型由平台下发 */
     String dispatchToPlatform(DispatchCommand command) {
         requirePlatformReady();
+        command.effectiveRoute = Route.PLATFORM;
         ExecuteRequest request = command.request;
         String executionId = JobQueueService.newId();
         // 平台节点是标准环境：固定无头，忽略请求里的有头设置
@@ -365,6 +435,10 @@ public class ExecutionDispatcher {
         boolean newJob = false;
         if (command.batchId != null && !command.batchId.isBlank()) {
             job = jobQueueService.findBatchJob(command.batchId);
+            if (job != null && job.getEngineVersion() == null) {
+                // 同批次先前有用例走本地成功留下的占位作业：原地升级为平台批次作业
+                job = jobQueueService.promoteLocalBatchJob(job, engineImageService.currentImage());
+            }
             if (job == null) {
                 job = jobQueueService.createJob(command.triggerType, command.batchId, command.planId, command.expectedTotal,
                         command.projectId, command.userId, engineImageService.currentImage());

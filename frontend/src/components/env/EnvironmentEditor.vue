@@ -7,8 +7,11 @@
           <span>测试环境（{{ list.length }}）</span>
           <el-button size="small" type="primary" link @click="startCreate">+ 新增</el-button>
         </div>
+        <div class="env-search">
+          <el-input v-model="envKeyword" size="small" clearable placeholder="按名称或 baseUrl 搜索" :prefix-icon="Search" />
+        </div>
         <div
-          v-for="env in list"
+          v-for="env in filteredList"
           :key="env.id"
           class="env-item"
           :class="{ active: form.id === env.id }"
@@ -16,15 +19,22 @@
         >
           <div class="env-item-name">{{ env.name }}</div>
           <div class="env-item-sub">{{ env.baseUrl || '（未设置 baseUrl）' }}</div>
-          <div class="env-item-meta">{{ variableCountOf(env) }} 个变量<template v-if="defaultAccountOf(env)"> · 默认账户 {{ defaultAccountOf(env)?.username || defaultAccountOf(env)?.name }}</template></div>
+          <div class="env-item-meta">{{ variableCountOf(env) }} 个变量<template v-if="hostCountOf(env)"> · 域名解析 {{ hostCountOf(env) }} 条</template><template v-if="defaultAccountOf(env)"> · 默认账户 {{ defaultAccountOf(env)?.username || defaultAccountOf(env)?.name }}</template></div>
         </div>
         <div v-if="!list.length && !loading" class="env-empty">暂无环境</div>
+        <div v-else-if="!filteredList.length && !loading" class="env-empty">没有匹配的环境</div>
       </div>
 
       <!-- 右：编辑表单（基本信息 / 环境变量 双视图） -->
       <div class="env-form">
         <div v-if="!form.id && !creating" class="env-empty">选择左侧环境，或点击"新增"</div>
         <template v-else>
+          <div class="env-actions">
+            <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+            <el-button v-if="form.id" type="danger" plain :disabled="deleting" @click="remove">删除</el-button>
+            <el-button v-if="creating" @click="creating = false; resetForm()">取消</el-button>
+            <span v-if="form.id" class="env-id">ID {{ form.id }}</span>
+          </div>
           <el-tabs v-model="activeTab" class="env-tabs">
             <el-tab-pane label="基本信息" name="basic">
               <el-form label-width="90px" size="default" @submit.prevent>
@@ -184,14 +194,27 @@
                 </aside>
               </div>
             </el-tab-pane>
-          </el-tabs>
 
-          <div class="env-actions">
-            <el-button type="primary" :loading="saving" @click="save">保存</el-button>
-            <el-button v-if="form.id" type="danger" plain :disabled="deleting" @click="remove">删除</el-button>
-            <el-button v-if="creating" @click="creating = false; resetForm()">取消</el-button>
-            <span v-if="form.id" class="env-id">ID {{ form.id }}</span>
-          </div>
+            <el-tab-pane name="hosts">
+              <template #label>
+                域名解析<span v-if="hostRows.length" class="tab-count">{{ hostRows.length }}</span>
+              </template>
+              <div class="host-tip">
+                仅平台节点执行时生效：执行节点会在作业容器启动时把下列映射写入容器内 <code>/etc/hosts</code>（本地执行机使用本机 hosts，不受此配置影响）。同一批次混合多环境执行时，同名域名以先提交的用例所属环境为准。
+              </div>
+              <div class="host-rows">
+                <div v-for="(row, idx) in hostRows" :key="idx" class="host-row">
+                  <el-input v-model="row.domain" class="host-domain" placeholder="域名，如 test1.sit.com" />
+                  <el-input v-model="row.ip" class="host-ip" placeholder="IPv4 地址，如 10.3.71.20" />
+                  <el-button link type="danger" class="host-remove" @click="hostRows.splice(idx, 1)">删除</el-button>
+                </div>
+                <div v-if="!hostRows.length" class="var-empty host-empty">暂无域名解析配置</div>
+              </div>
+              <div class="host-actions">
+                <el-button size="small" type="primary" plain @click="addHostRow">+ 添加一条</el-button>
+              </div>
+            </el-tab-pane>
+          </el-tabs>
         </template>
       </div>
     </div>
@@ -209,7 +232,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown } from '@element-plus/icons-vue'
+import { ArrowDown, Search } from '@element-plus/icons-vue'
 import { getEnvironments, createEnvironment, updateEnvironment, deleteEnvironment } from '@/api'
 import { getVariableUsage, rebuildVariableRefs, getLoginMethods, createLoginMethod, type LoginMethod, type VariableUsageCase } from '@/api/cases'
 import { loginTypeOf, resolveDefaultAccount, type EnvLoginType } from '@/utils/loginAccount'
@@ -245,11 +268,18 @@ const props = defineProps<{ projectId: string }>()
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
 const list = ref<Environment[]>([])
+const envKeyword = ref('')
+const filteredList = computed(() => {
+  const kw = envKeyword.value.trim().toLowerCase()
+  if (!kw) return list.value
+  return list.value.filter(env =>
+    (env.name || '').toLowerCase().includes(kw) || (env.baseUrl || '').toLowerCase().includes(kw))
+})
 const loading = ref(false)
 const saving = ref(false)
 const deleting = ref(false)
 const creating = ref(false)
-const activeTab = ref<'basic' | 'vars'>('basic')
+const activeTab = ref<'basic' | 'vars' | 'hosts'>('basic')
 const viewMode = ref<'list' | 'json'>('list')
 const form = reactive<{ id: string | null; name: string; baseUrl: string; description: string; defaultLoginMethodId: string }>({ id: null, name: '', baseUrl: '', description: '', defaultLoginMethodId: '' })
 
@@ -412,6 +442,51 @@ const variableCountOf = (env: Environment) => {
   }
 }
 
+// ── 域名解析映射（仅平台节点执行时注入容器 /etc/hosts） ──
+const hostRows = ref<Array<{ domain: string; ip: string }>>([])
+const parseHostMapping = (env: Environment): Array<{ domain: string; ip: string }> => {
+  try {
+    const parsed = JSON.parse(env.hostMapping || '{}') as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return []
+    return Object.entries(parsed)
+      .filter(([, value]) => typeof value === 'string')
+      .map(([domain, ip]) => ({ domain, ip: ip as string }))
+  } catch {
+    return []
+  }
+}
+const hostCountOf = (env: Environment) => parseHostMapping(env).length
+const addHostRow = () => {
+  hostRows.value.push({ domain: '', ip: '' })
+}
+const IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/
+const HOST_LABEL_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/
+/** 校验并序列化域名解析行：返回 JSON 字符串（空串表示清除）或首条错误（带行号） */
+const buildHostMapping = (): { value?: string; error?: string } => {
+  const map: Record<string, string> = {}
+  for (let i = 0; i < hostRows.value.length; i++) {
+    const rawDomain = (hostRows.value[i].domain || '').trim()
+    const rawIp = (hostRows.value[i].ip || '').trim()
+    if (!rawDomain && !rawIp) continue
+    const line = i + 1
+    const domain = rawDomain.toLowerCase()
+    if (!domain) return { error: `第 ${line} 行：请填写域名` }
+    if (!rawIp) return { error: `第 ${line} 行：请填写 IP` }
+    const labels = domain.split('.')
+    if (domain.length > 253 || labels.length < 2 || labels.some(label => !HOST_LABEL_RE.test(label))) {
+      return { error: `第 ${line} 行：域名不合法（示例 test1.sit.com）` }
+    }
+    if (domain === 'localhost' || domain.endsWith('.localhost')) return { error: `第 ${line} 行：不允许映射 localhost` }
+    if (domain === 'host.docker.internal') return { error: `第 ${line} 行：不允许覆盖 host.docker.internal（平台回调依赖）` }
+    if (!IPV4_RE.test(rawIp)) return { error: `第 ${line} 行：仅支持 IPv4 地址（如 10.3.71.20）` }
+    if (rawIp.startsWith('127.')) return { error: `第 ${line} 行：不能映射到回环地址（容器内 127.x.x.x 指向容器自身）` }
+    if (Object.prototype.hasOwnProperty.call(map, domain)) return { error: `第 ${line} 行：域名重复 ${domain}` }
+    map[domain] = rawIp
+  }
+  if (Object.keys(map).length > 100) return { error: '域名解析最多配置 100 条' }
+  return { value: Object.keys(map).length ? JSON.stringify(map) : '' }
+}
+
 /** 列表视图无法表达的结构（空对象 / 空数组）：提示改用 JSON 视图 */
 const opaqueTip = computed(() =>
   hasEmptyContainer(tree.value) ? '该环境含空对象或空数组，列表视图无法展示这些节点，请切到 JSON 视图编辑' : '')
@@ -427,6 +502,7 @@ const resetForm = () => {
   tree.value = {}
   varRows.value = []
   variableSources.value = {}
+  hostRows.value = []
   rowErrors.value = {}
   jsonText.value = '{}'
   jsonError.value = null
@@ -471,6 +547,7 @@ const select = (env: Environment) => {
   tree.value = parseEnvVariables(env)
   variableSources.value = parseEnvSources(env)
   varRows.value = rowsOfTree(tree.value)
+  hostRows.value = parseHostMapping(env)
   rowErrors.value = {}
   jsonText.value = JSON.stringify(tree.value, null, 2)
   jsonError.value = null
@@ -682,6 +759,17 @@ const save = async () => {
     ElMessage.warning(`环境变量 JSON 长度不能超过 ${MAX_JSON_LENGTH}`)
     return
   }
+  const hostBuilt = buildHostMapping()
+  if (hostBuilt.error) {
+    activeTab.value = 'hosts'
+    ElMessage.warning(hostBuilt.error)
+    return
+  }
+  const hostMapping = hostBuilt.value || ''
+  // 规范化展示：去掉空行，域名统一小写
+  hostRows.value = hostMapping
+    ? Object.entries(JSON.parse(hostMapping) as Record<string, string>).map(([domain, ip]) => ({ domain, ip }))
+    : []
 
   saving.value = true
   try {
@@ -693,11 +781,20 @@ const save = async () => {
       variables,
       // 变量来源随变量一起保存；没有记录的路径后端按手工处理
       variableSources: variables ? JSON.stringify(variableSources.value) : undefined,
+      // 域名解析映射：空串表示清除（更新显式置空，新建等同未配置）
+      hostMapping,
       // 更新：空串表示清除默认账户；新建：没有选就不传
       defaultLoginMethodId: form.id ? form.defaultLoginMethodId : (form.defaultLoginMethodId || undefined),
     }
     if (form.id) await updateEnvironment(form.id, payload)
-    else await createEnvironment(payload as Environment)
+    else {
+      const created = await createEnvironment(payload as Environment) as unknown as Environment
+      if (created?.id) {
+        // 新建成功后切到编辑态，避免再次点击保存重复新增环境
+        form.id = created.id
+        creating.value = false
+      }
+    }
     ElMessage.success('环境已保存')
     // 回填格式化后的 JSON，让用户立刻看到"值已统一成字符串"的结果
     if (viewMode.value === 'json') jsonText.value = JSON.stringify(tree.value, null, 2)
@@ -788,6 +885,14 @@ defineExpose({ reload: load })
   background: var(--color-bg-page);
   z-index: 1;
 }
+.env-search {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-border-light);
+  position: sticky;
+  top: 41px;
+  background: var(--color-bg-page);
+  z-index: 1;
+}
 .env-item {
   padding: 10px 12px;
   cursor: pointer;
@@ -839,6 +944,20 @@ defineExpose({ reload: load })
   code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 4px; border-radius: 3px; }
 }
 .var-alert { margin-bottom: 10px; }
+.host-tip {
+  margin-bottom: 10px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--color-text-secondary);
+  code { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 0 4px; border-radius: 3px; }
+}
+.host-rows { display: flex; flex-direction: column; gap: 8px; }
+.host-row { display: flex; align-items: center; gap: 10px; }
+.host-domain { flex: 1; min-width: 0; }
+.host-ip { width: 220px; }
+.host-remove { flex: 0 0 auto; }
+.host-empty { padding: 12px 0; }
+.host-actions { margin-top: 10px; }
 .var-json-tip {
   margin-bottom: 8px;
   font-size: 12px;
@@ -938,9 +1057,9 @@ defineExpose({ reload: load })
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--color-border-light);
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border-light);
 }
 .env-id { margin-left: auto; font-size: 12px; color: var(--color-text-placeholder); }
 </style>

@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -49,6 +50,103 @@ public class NlpStandardizationService {
         if (nlp == null || nlp.isBlank()) return nlp;
         String cleaned = nlp.trim();
         return keepFormFillLines(cleaned, (block) -> standardizeBlock(block));
+    }
+
+    /** 标准化结果 + 同步重排后的步骤上下文（JSON 稀疏对象） */
+    public static final class StandardizeResult {
+        private final String nlp;
+        private final String stepContexts;
+
+        public StandardizeResult(String nlp, String stepContexts) {
+            this.nlp = nlp;
+            this.stepContexts = stepContexts;
+        }
+
+        public String getNlp() {
+            return nlp;
+        }
+
+        public String getStepContexts() {
+            return stepContexts;
+        }
+    }
+
+    /**
+     * 带步骤上下文的标准化：
+     * - 带 context 的原始行与「批量填写：…」行一样原样保护（不送模型改写，避免拆句/合并导致步骤错位）；
+     * - 其余连续块照常标准化；
+     * - 输出后按块输出行数重算被保护行的步骤序号，context 随原步骤行迁移。
+     */
+    public StandardizeResult standardizeWithContexts(String nlp, String stepContextsJson) {
+        Map<Integer, String> contexts = com.smarttesting.platform.util.StepContexts.parseLenient(stepContextsJson);
+        if (nlp == null || nlp.isBlank() || contexts.isEmpty()) {
+            String outNlp = nlp == null || nlp.isBlank() ? nlp : standardize(nlp);
+            return new StandardizeResult(outNlp, com.smarttesting.platform.util.StepContexts.toJson(contexts));
+        }
+        String cleaned = nlp.trim();
+        String[] rawLines = cleaned.split("\\R", -1);
+        // 原始行索引 → 该行对应的非空行序号（0-based）
+        int[] stepIndex = new int[rawLines.length];
+        boolean[] hasContext = new boolean[rawLines.length];
+        int seq = 0;
+        for (int i = 0; i < rawLines.length; i++) {
+            String line = rawLines[i].trim();
+            if (line.isEmpty()) {
+                stepIndex[i] = -1;
+                continue;
+            }
+            stepIndex[i] = seq;
+            hasContext[i] = contexts.containsKey(seq);
+            seq++;
+        }
+        List<String> outLines = new ArrayList<>();
+        Map<Integer, String> outContexts = new java.util.TreeMap<>();
+        StringBuilder run = new StringBuilder();
+        for (int i = 0; i <= rawLines.length; i++) {
+            boolean protectedLine = false;
+            if (i < rawLines.length) {
+                String line = rawLines[i].trim();
+                boolean validFormFill = false;
+                if (com.smarttesting.platform.util.FormFillInstruction.isFormFill(line)) {
+                    try {
+                        com.smarttesting.platform.util.FormFillInstruction.parse(line);
+                        validFormFill = true;
+                    } catch (IllegalArgumentException ignored) {
+                        // 格式不对的批量填写行按普通步骤处理（与既有行为一致）
+                    }
+                }
+                protectedLine = !line.isEmpty() && (validFormFill || hasContext[i]);
+            }
+            if (i < rawLines.length && !protectedLine) {
+                if (run.length() > 0) run.append('\n');
+                run.append(rawLines[i]);
+                continue;
+            }
+            if (run.length() > 0) {
+                String standardized = standardizeBlock(run.toString());
+                if (standardized != null && !standardized.isBlank()) {
+                    for (String line : standardized.trim().split("\\R")) {
+                        if (!line.isBlank()) outLines.add(line);
+                    }
+                }
+                run.setLength(0);
+            }
+            if (i < rawLines.length) {
+                String line = rawLines[i].trim();
+                if (line.isEmpty()) {
+                    // 空行不产出步骤，也不改变序号
+                    continue;
+                }
+                int newIndex = outLines.size();
+                outLines.add(line);
+                if (hasContext[i]) {
+                    String ctx = contexts.get(stepIndex[i]);
+                    if (ctx != null && !ctx.trim().isEmpty()) outContexts.put(newIndex, ctx.trim());
+                }
+            }
+        }
+        String resultNlp = outLines.isEmpty() ? nlp : String.join("\n", outLines).trim();
+        return new StandardizeResult(resultNlp, com.smarttesting.platform.util.StepContexts.toJson(outContexts));
     }
 
     /**

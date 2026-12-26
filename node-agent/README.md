@@ -9,8 +9,10 @@
 ## 1. 构建镜像
 
 ```powershell
-docker build -t stp/node-agent:dev .
+docker build --pull=false -t stp/node-agent:dev .
 ```
+
+Dockerfile 默认基础镜像指向 `docker.m.daocloud.io/library/`（与本机已缓存镜像一致），本机已拉取过一次后再次构建不会访问外网拉镜像；`--pull=false` 明确禁止构建时联网检查基础镜像。
 
 内网可以把三个基础镜像和 Maven 仓库指向制品库：
 
@@ -69,7 +71,7 @@ docker run -d --name stp-agent --restart unless-stopped `
 | `STP_CPU_LIMIT` | 否 | `2` | 单个作业容器的 CPU 上限 |
 | `STP_SHM_SIZE` | 否 | `1g` | 单个作业容器的共享内存大小（Chrome 需要） |
 | `STP_HEARTBEAT_INTERVAL_MS` | 否 | `10000` | 心跳间隔 |
-| `STP_MONITOR_INTERVAL_MS` | 否 | `5000` | 检查作业容器是否退出的间隔 |
+| `STP_MONITOR_INTERVAL_MS` | 否 | `2000` | 检查作业容器是否退出/收到取消的间隔 |
 | `STP_POLL_TIMEOUT_MS` | 否 | `30000` | 长轮询的超时（平台侧 25 秒无作业即返回 204） |
 
 ### 作业容器的运行方式
@@ -78,6 +80,8 @@ docker run -d --name stp-agent --restart unless-stopped `
 
 - 容器名 `stp-job-<作业ID>`，标签 `stp.job.id=<作业ID>`
 - 作业目录以只读方式挂载到 `/stp/job`（挂载带 `z` 标签，兼容开启 SELinux 的主机）
+- 作业容器里的平台回调地址（`PLATFORM_BASE_URL`、`PLATFORM_CALLBACK_URL`、`PLATFORM_REPORT_UPLOAD_URL` 等）由 agent 用自身配置的 `STP_PLATFORM_URL` 重写，不再依赖容器内解析 `host.docker.internal`
+- `--add-host=host.docker.internal:host-gateway` 仅在 Docker 20.10+ 注入，作为 `host.docker.internal` 解析兜底（例如作业配置里仍带 `host.docker.internal` 的 Kafka 地址）；更老的 Docker 守护进程不支持该取值（会报 `invalid ip address in add-host "host-gateway"`），agent 会自动省略该参数并打告警日志，此时作业配置里的 Kafka 等地址需直接写节点可达地址，或升级节点 Docker 到 20.10+
 - 资源限制：内存、CPU、共享内存、进程数上限（512）；丢弃全部 Linux 能力（`--cap-drop ALL`），禁止提权（`no-new-privileges`）
 - 以非 root 用户运行，容器内没有宿主机的其他目录
 - agent 不拉取镜像：`docker run` 带 `--pull=never`，节点本地缺少平台配置的镜像时直接启动失败并上报错误

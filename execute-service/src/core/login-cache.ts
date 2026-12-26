@@ -61,7 +61,7 @@ export async function uploadLoginCacheIfChanged(args: {
   carried: string | undefined | null;
   cwd?: string;
   cacheKey?: string | null;
-}): Promise<'uploaded' | 'unchanged' | 'missing' | 'sharded'> {
+}): Promise<'uploaded' | 'unchanged' | 'missing' | 'sharded' | 'failed'> {
   const { loginMethodId, carried } = args;
   if (isShardedLoginCache(loginMethodId, args.cacheKey)) {
     logger.info({ loginMethodId, cacheKey: args.cacheKey }, '按环境分片的登录缓存不由平台保存，跳过回传');

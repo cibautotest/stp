@@ -1,86 +1,90 @@
 <template>
-  <div class="detail-view">
-    <CaseMetaBar
-      :detail="detail"
-      :login-label="loginLabel"
-      :login-cache-status="currentLoginMethod?.cacheStatus"
-      :login-disabled="loginDisabled"
-      :running="executing"
-      :saving="saving"
-      :dirty="dirty"
-      :report-available="reportAvailable"
-      :has-recent-report="hasRecentReport"
-      @back="goBack"
-      @save="handleSave()"
-      @execute="handleExecute"
-      @stop="handleStop"
-      @view-steps="openStepsDrawer"
-      @config="openExecutionConfig"
-      @preview="previewVisible = true"
-      @view-cache="viewCache"
-      @view-report="goReport"
-      @edit-login="openLoginDialog"
-      @rename="handleRename"
-    />
+  <div class="detail-page">
+    <div class="detail-view">
+      <!-- 左侧：用例基础信息（占满详情页高度，默认展开，可收起） -->
+      <CaseInfoSidebar
+        :detail="detail"
+        :directory-name="directoryName"
+        :running="executing"
+        :report-available="reportAvailable"
+        :collapsed="infoSidebarCollapsed"
+        @back="goBack"
+        @toggle="infoSidebarCollapsed = !infoSidebarCollapsed"
+        @view-report="goReport"
+      />
 
-    <div class="workspace">
-      <!-- 左：原始描述 -->
+      <!-- 右侧主区：第一行用例名称 + 第二行起全部操作按钮 + 工作区 -->
+      <div class="main-col">
+        <CaseMetaBar
+          :detail="detail"
+          :running="executing"
+          :saving="saving"
+          :dirty="dirty"
+          :has-recent-report="hasRecentReport"
+          :environment-id="caseEnvId"
+          :case-var-count="caseVarCount"
+          :case-vars-dirty="caseVarsDirty"
+          :login-method-id="loginSelectValue"
+          :login-options="loginOptions"
+          :login-empty-label="loginEmptyLabel"
+          :login-loading="loginSwitching"
+          @save="handleSave()"
+          @execute="handleExecute"
+          @stop="handleStop"
+          @view-steps="openStepsDrawer"
+          @config="openExecutionConfig"
+          @preview="previewVisible = true"
+          @view-cache="viewCache"
+          @rename="handleRename"
+          @update:environment-id="caseEnvId = $event"
+          @open-vars="openVarsDrawer"
+          @select-login="selectLoginMethod"
+          @manage-login="openLoginDialog"
+        />
+
+        <div
+          ref="workspaceRef"
+          class="workspace"
+          :class="{ 'is-code-open': scriptPanelOpen, 'is-resizing': resizing }"
+          :style="{ '--split-width': scriptPaneWidthCss }"
+        >
+      <!-- 左：原始描述（默认占满工作区；代码面板展开后按分割比例让出右侧） -->
       <section class="desc-pane">
         <div class="pane-head">
           <span class="idx">01</span>
           <h2>测试描述</h2>
           <span class="hint">原始输入 · AI 据此解析或生成脚本</span>
         </div>
-        <!-- 页签：测试描述 / 用例变量（用例变量随用例一起保存） -->
-        <el-tabs v-model="descTab" class="desc-tabs">
-          <el-tab-pane label="测试描述" name="desc" />
-          <el-tab-pane name="vars">
-            <template #label>
-              用例变量<span v-if="caseVarCount" class="desc-tab-count">{{ caseVarCount }}</span>
-              <span v-if="caseVarsDirty" class="desc-tab-dirty" title="用例变量有未保存的修改">●</span>
-            </template>
-          </el-tab-pane>
-        </el-tabs>
-        <div v-show="descTab === 'desc'" class="desc-body">
-          <div class="url-row">
-            <label class="url-label">测试地址</label>
-            <PlaceholderInput
-              v-model="testUrl"
-              class="url-input"
-              :disabled="urlLocked"
-              :placeholder="urlPlaceholder"
-              clearable
-              :variables="variables"
-              :resolution="resolution"
-             
-              :environment-name="environmentName"
-            />
-            <el-tag v-if="urlLocked" size="small" type="success" effect="plain" class="url-tag">
-              取自登录缓存
-            </el-tag>
-            <el-tag v-else-if="urlRequired && !testUrl.trim()" size="small" type="danger" effect="plain" class="url-tag">
-              必填
-            </el-tag>
-            <el-tooltip v-else-if="!urlRequired" :content="urlOptionalTip" placement="top">
-              <el-tag size="small" type="info" effect="plain" class="url-tag">可选</el-tag>
-            </el-tooltip>
-          </div>
-
-          <!-- 执行环境：用例自己的环境（仅对该用例生效），随用例保存；不选 = 不使用环境 -->
-          <div class="url-row env-row">
-            <label class="url-label">执行环境</label>
-            <EnvironmentSelect
-              v-model="caseEnvId"
-              :project-id="detail.projectId"
-              placeholder="不使用环境"
-            />
-            <span class="env-tip">仅对本用例生效；${env.路径} 从所选环境取值，${case.路径} 取用例变量</span>
-          </div>
+        <div class="desc-body">
+          <div class="desc-inner">
+            <div class="url-row">
+              <label class="url-label">测试地址</label>
+              <PlaceholderInput
+                v-model="testUrl"
+                class="url-input"
+                size="small"
+                :disabled="urlLocked"
+                :placeholder="urlPlaceholder"
+                clearable
+                :variables="variables"
+                :resolution="resolution"
+                :environment-name="environmentName"
+              />
+              <el-tag v-if="urlLocked" size="small" type="success" effect="plain" class="url-tag">
+                取自登录缓存
+              </el-tag>
+              <el-tag v-else-if="urlRequired && !testUrl.trim()" size="small" type="danger" effect="plain" class="url-tag">
+                必填
+              </el-tag>
+              <el-tooltip v-else-if="!urlRequired" :content="urlOptionalTip" placement="top">
+                <el-tag size="small" type="info" effect="plain" class="url-tag">可选</el-tag>
+              </el-tooltip>
+            </div>
 
 
           <!-- 测试描述：默认以步骤气泡展示（一步一行一个气泡，可直接改、增删、排序），可切换回文本编辑 -->
           <transition name="fade" mode="out-in">
-            <StepBubbles v-if="stepsVisible" v-model="steps" :picker="pick.picker" class="desc-steps" />
+            <StepBubbles v-if="stepsVisible" v-model="steps" :picker="pick.picker" class="desc-steps" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
             <PlaceholderEditor
               v-else
               v-model="nlpText"
@@ -92,53 +96,79 @@
               :environment-name="environmentName"
             />
           </transition>
-          <div class="desc-foot">
-            <span class="stat">{{ nlpLineCount }} 行 · {{ nlpText.length }} 字符</span>
-            <div class="desc-foot-actions">
-              <el-button link class="desc-foot-btn" @click="stepsVisible ? switchToText() : switchToSteps()">
-                <el-icon><Switch /></el-icon>
-                {{ stepsVisible ? '切换为文本编辑' : '切换为步骤气泡' }}
-              </el-button>
-              <el-button link type="primary" :disabled="!nlpText.trim()" @click="parameterizeVisible = true">
-                <el-icon><Operation /></el-icon>智能参数化
-              </el-button>
-              <el-button link type="primary" :disabled="!nlpText.trim()" @click="openOptimize">
-                <el-icon><MagicStick /></el-icon>AI 优化
-              </el-button>
-              <el-button
-                link
-                type="primary"
-                :loading="generatingScript"
-                @click="openGenerateScript"
-              >
-                <el-icon><Refresh /></el-icon>根据描述重新生成脚本
-              </el-button>
+            <div class="desc-foot">
+              <span class="stat">{{ nlpLineCount }} 行 · {{ nlpText.length }} 字符</span>
+              <div class="desc-foot-actions">
+                <el-button link class="desc-foot-btn" @click="stepsVisible ? switchToText() : switchToSteps()">
+                  <el-icon><Switch /></el-icon>
+                  {{ stepsVisible ? '切换为文本编辑' : '切换为步骤气泡' }}
+                </el-button>
+                <el-button link type="primary" :disabled="!nlpText.trim()" @click="parameterizeVisible = true">
+                  <el-icon><Operation /></el-icon>智能参数化
+                </el-button>
+                <el-button link type="primary" :disabled="!nlpText.trim()" @click="openOptimize">
+                  <el-icon><MagicStick /></el-icon>AI 优化
+                </el-button>
+                <el-button
+                  link
+                  type="primary"
+                  :loading="generatingScript"
+                  @click="openGenerateScript"
+                >
+                  <el-icon><Refresh /></el-icon>根据描述重新生成脚本
+                </el-button>
+              </div>
             </div>
           </div>
         </div>
-        <div v-show="descTab === 'vars'" class="desc-body desc-vars">
-          <CaseVariablesEditor
-            v-model="caseVariablesDraft"
-            v-model:sources="caseVariableSourcesDraft"
-            :reference-count="caseRefCount"
-          />
-        </div>
       </section>
 
-      <!-- 右：脚本 -->
-      <ScriptPanel
-        :yaml="yamlContent"
-        :script="scriptDraft"
-        :script-status="scriptStatus"
-        :script-dirty="scriptDirty"
-        :saving-script="savingScript"
-        :placeholder-resolution="resolution"
-        :variables="variables"
-       
-        :environment-name="environmentName"
-        @update:script="scriptDraft = $event"
-        @save-script="saveScript"
-      />
+      <!-- 折叠态入口：右侧边缘中部竖排「脚本」标签，带未保存与错误角标 -->
+      <button
+        v-if="!scriptPanelOpen"
+        type="button"
+        class="script-handle"
+        title="展开脚本面板（YAML / Playwright）"
+        @click="openScriptPanel"
+      >
+        <el-icon class="handle-icon"><ArrowLeft /></el-icon>
+        <span class="handle-text">脚本</span>
+        <span v-if="scriptDirty" class="handle-dirty" title="脚本有未保存的修改" />
+        <span v-if="scriptErrors" class="handle-err" :title="`Playwright 脚本有 ${scriptErrors} 个错误`">{{ scriptErrors }}</span>
+      </button>
+
+      <!-- 展开态分隔线：拖拽调整宽度，双击恢复 50/50 -->
+      <div
+        v-if="scriptPanelOpen"
+        class="split-divider"
+        title="拖拽调整宽度，双击恢复 50/50"
+        @pointerdown="startSplitResize"
+        @dblclick="resetSplitRatio"
+      >
+        <span class="split-grip" />
+      </div>
+
+      <!-- 右：脚本面板（保持挂载，收起时不销毁编辑状态） -->
+      <aside class="script-pane" :aria-hidden="!scriptPanelOpen">
+        <ScriptPanel
+          ref="scriptPanelRef"
+          collapsible
+          :yaml="yamlContent"
+          :script="scriptDraft"
+          :script-status="scriptStatus"
+          :script-dirty="scriptDirty"
+          :saving-script="savingScript"
+          :placeholder-resolution="resolution"
+          :variables="variables"
+          :environment-name="environmentName"
+          @update:script="scriptDraft = $event"
+          @save-script="saveScript"
+          @collapse="scriptPanelOpen = false"
+        />
+      </aside>
+    </div>
+      </div>
+    </div>
 
     <!-- 用例级执行配置：保存后点击执行直接按此配置执行，不再每次弹框 -->
     <ExecuteConfirmDialog
@@ -186,6 +216,7 @@
       :environment-id="caseEnvId"
       :environment-name="caseEnvName"
       :case-variables="caseVariablesDraft"
+      :step-contexts="currentStepContexts"
       source="detail"
       @update:environment-id="caseEnvId = $event"
       @adopt="onParameterizeAdopt"
@@ -199,14 +230,14 @@
       :environment-id="caseEnvId"
       :environment-name="caseEnvName"
       :case-variables="caseVariablesDraft"
+      :step-contexts="currentStepContexts"
       source="detail"
       @update:environment-id="caseEnvId = $event"
       @apply="onOptimizeApply"
       @discard="onOptimizeDiscard"
     />
-    </div>
 
-    <!-- 缓存查看（无缓存时不打开，由 viewCache 决定） -->
+    <!-- 缓存查看（无缓存时不打开，由 viewCache 决定）：基础缓存 + 各环境分片页签，节点可折叠，支持删除 -->
     <CacheDialog
       v-model="cacheDialog"
       :content="cacheText"
@@ -214,7 +245,64 @@
       :case-name="detail.name"
       :shards="cacheShards"
       :shard-labels="shardLabels"
+      :environment-id="caseEnvId"
+      :deleting-key="cacheDeletingKey"
+      :deleting-all="cacheDeletingAll"
+      @delete-tab="handleDeleteCacheTab"
+      @delete-all="handleDeleteAllCache"
     />
+
+    <!-- 用例变量抽屉：编辑草稿停留在此，底部保存只提交用例变量；未保存关闭时三选确认 -->
+    <el-drawer
+      v-model="varsDrawerVisible"
+      size="min(840px, 94vw)"
+      append-to-body
+      class="case-vars-drawer"
+      :before-close="handleVarsDrawerBeforeClose"
+    >
+      <template #header>
+        <div class="vars-drawer-head">
+          <span class="title">用例变量</span>
+          <span class="meta">{{ caseVarCount }} 个变量</span>
+          <span v-if="caseVarsDirty" class="dirty-flag">未保存</span>
+        </div>
+      </template>
+      <div class="vars-drawer-body">
+        <p class="vars-drawer-tip">仅在当前用例内生效；修改后点击下方「保存」提交，未保存关闭时会提示是否保存。</p>
+        <CaseVariablesEditor
+          v-model="caseVariablesDraft"
+          v-model:sources="caseVariableSourcesDraft"
+          :reference-count="caseRefCount"
+        />
+      </div>
+      <template #footer>
+        <div class="vars-drawer-footer">
+          <span v-if="caseVarsDirty" class="footer-hint">有未保存的修改</span>
+          <span v-else class="footer-hint is-saved">已保存</span>
+          <div class="grow" />
+          <el-button @click="requestCloseVarsDrawer">关闭</el-button>
+          <el-button type="primary" :loading="savingVars" :disabled="!caseVarsDirty" @click="saveCaseVariables()">保存</el-button>
+        </div>
+      </template>
+    </el-drawer>
+
+    <!-- 关闭用例变量抽屉前的三选确认：保存并关闭 / 不保存 / 取消 -->
+    <el-dialog
+      v-model="varsCloseConfirmVisible"
+      title="用例变量未保存"
+      width="440px"
+      append-to-body
+      :close-on-click-modal="false"
+      class="vars-close-dialog"
+      @update:model-value="onVarsCloseConfirmVisibility"
+    >
+      <p class="vars-close-text">用例变量有未保存的修改，是否保存后再关闭？</p>
+      <template #footer>
+        <el-button @click="cancelVarsClose">取消</el-button>
+        <el-button type="danger" plain :disabled="savingVars" @click="discardVarsAndClose">不保存</el-button>
+        <el-button type="primary" :loading="savingVars" @click="saveVarsAndClose">保存并关闭</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 执行记录抽屉（步骤状态 + 截图；提交执行后自动打开一次，之后可通过「查看测试记录」再次打开） -->
     <el-drawer
@@ -355,10 +443,10 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MagicStick, Plus, Refresh, Switch } from '@element-plus/icons-vue'
-import { CaseMetaBar, ScriptPanel, CacheDialog, ExecutionStepsPanel } from '@/components/detail'
+import { ArrowLeft, MagicStick, Plus, Refresh, Switch } from '@element-plus/icons-vue'
+import { CaseMetaBar, CaseInfoSidebar, ScriptPanel, CacheDialog, ExecutionStepsPanel } from '@/components/detail'
 import { AiScriptGeneratorDialog, ExecuteConfirmDialog, PlaceholderInput, ResolvedPreview, NlpOptimizeWorkbench, NlpParameterizeWorkbench, StepBubbles } from '@/components/common'
 import { PlaceholderEditor } from '@/components/code'
 import { usePlaceholderResolution } from '@/composables/usePlaceholderResolution'
@@ -375,22 +463,31 @@ import { parseCaseExecutionConfig, serializeCaseExecutionConfig } from '@/utils/
 import { modeOptionState } from '@/utils/executionOptions'
 import type { CaseExecutionConfig } from '@/types'
 import { confirmSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
+import {
+  applyContextsToSteps, contextsFromSteps, parseStepContexts, serializeStepContexts,
+  stepContextsPayload, validateStepsContexts,
+} from '@/utils/stepContexts'
 import { loadCaseSteps, saveCaseSteps, stepsFromText } from '@/utils/caseStepsStorage'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
 import { reportOptimizeAdoption } from '@/api/nlp'
 import { useCaseStore, useConfigStore, useAuthStore } from '@/stores'
-import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
+import { analyzeScript } from '@/utils/script-diagnostics'
+import {
+  SPLIT_DEFAULT_RATIO, SPLIT_HANDLE_WIDTH, clampSplitRatio, nextSplitRatio,
+} from '@/utils/detailLayout'
 import { getCase, getCaseCaches, updateCase, streamNlpToYaml, getEnvironments } from '@/api'
-import { getLoginMethods, createLoginMethod, updateLoginMethod, deleteLoginMethod, type LoginMethod, type LoginMethodType } from '@/api/cases'
+import { getLoginMethods, createLoginMethod, updateLoginMethod, deleteLoginMethod, deleteCaseBaseCache, deleteCaseCacheShard, deleteAllCaseCaches, getCaseDirectories, type CaseDirectory, type LoginMethod, type LoginMethodType } from '@/api/cases'
+import type { DeleteCacheTabPayload } from '@/utils/cacheView'
+import { resolveDirectoryPath } from '@/utils/caseDirectory'
 import { cancelReport, getReportSteps } from '@/api/reports'
 import type { CaseCacheShard, Environment, TestCase } from '@/types'
 
 /**
  * 用例详情工作台
- * - 顶部：元信息 + 执行方式 + 执行 / 查看缓存 / 保存
- * - 左栏：原始描述（撑满列高）
- * - 右栏：YAML 原始内容与 Playwright IDE 互斥切换
- * - 底部：运行日志（执行过程实时展示，默认收起）
+ * - 左侧：基础信息侧栏（用例名称、目录、时间、状态 + 报告入口，可收起/展开，默认展开）
+ * - 主区顶部：第一行用例名称（前置复制 ID 按钮），第二行起全部操作按钮（登录选项/环境选择下拉等）
+ * - 主区工作区：测试描述（默认占满；右侧竖排「脚本」标签可展开代码面板 50/50 可拖拽）
+ * - 用例变量：顶部按钮打开的右侧抽屉（独立保存）
  */
 const route = useRoute()
 const router = useRouter()
@@ -409,6 +506,87 @@ const saving = ref(false)
 const executing = ref(false)
 const savingScript = ref(false)
 const generatingScript = ref(false)
+const loginSwitching = ref(false)
+
+// ── 左侧基础信息侧栏（默认展开，当前页面内切换，不持久化） ──
+const infoSidebarCollapsed = ref(false)
+const directories = ref<CaseDirectory[]>([])
+const directoryName = computed(() => resolveDirectoryPath(directories.value, detail.value.directoryId))
+
+// ── 描述 / 脚本双栏布局：默认收起，展开后 50/50 可拖拽（不记忆任何状态） ──
+const workspaceRef = ref<HTMLElement | null>(null)
+const scriptPanelRef = ref<InstanceType<typeof ScriptPanel> | null>(null)
+const scriptPanelOpen = ref(false)
+const splitRatio = ref(SPLIT_DEFAULT_RATIO)
+const resizing = ref(false)
+let resizeStartX = 0
+let resizeStartRatio = SPLIT_DEFAULT_RATIO
+let resizeUsableWidth = 0
+
+/** 右栏宽度 = (1 - 左栏占比) × (容器宽度 - 分隔线宽) */
+const scriptPaneWidthCss = computed(() => {
+  const right = 1 - splitRatio.value
+  return `calc(${(right * 100).toFixed(4)}% - ${(right * SPLIT_HANDLE_WIDTH).toFixed(2)}px)`
+})
+
+/** 收起状态下在竖向标签上提示 Playwright 诊断错误数（展开后由面板内部展示） */
+const scriptErrors = computed(() =>
+  scriptPanelOpen.value
+    ? 0
+    : analyzeScript(scriptDraft.value || '').filter(issue => issue.severity === 'error').length,
+)
+
+/** 当前工作区可用于左右双栏的宽度（内容宽 - 分隔线） */
+const currentUsableSplitWidth = (): number => {
+  const ws = workspaceRef.value
+  if (!ws) return 0
+  const style = window.getComputedStyle(ws)
+  const inner = ws.clientWidth - parseFloat(style.paddingLeft || '0') - parseFloat(style.paddingRight || '0')
+  return Math.max(0, inner - SPLIT_HANDLE_WIDTH)
+}
+
+const clampCurrentSplitRatio = () => {
+  if (resizing.value) return
+  const usable = currentUsableSplitWidth()
+  if (usable <= 0) return
+  splitRatio.value = clampSplitRatio(splitRatio.value, usable)
+}
+
+const openScriptPanel = () => {
+  clampCurrentSplitRatio()
+  scriptPanelOpen.value = true
+}
+const resetSplitRatio = () => { splitRatio.value = SPLIT_DEFAULT_RATIO }
+
+const onSplitResizeMove = (e: PointerEvent) => {
+  if (!resizing.value) return
+  splitRatio.value = nextSplitRatio(resizeStartRatio, e.clientX - resizeStartX, resizeUsableWidth)
+}
+
+const stopSplitResize = () => {
+  window.removeEventListener('pointermove', onSplitResizeMove)
+  window.removeEventListener('pointerup', stopSplitResize)
+  window.removeEventListener('pointercancel', stopSplitResize)
+  resizing.value = false
+}
+
+const startSplitResize = (e: PointerEvent) => {
+  if (e.button !== 0) return
+  const ws = workspaceRef.value
+  if (!ws) return
+  const leftWidth = ws.querySelector<HTMLElement>('.desc-pane')?.getBoundingClientRect().width ?? 0
+  const rightWidth = ws.querySelector<HTMLElement>('.script-pane')?.getBoundingClientRect().width ?? 0
+  const usable = leftWidth + rightWidth
+  if (usable <= 0) return
+  e.preventDefault()
+  resizeStartX = e.clientX
+  resizeStartRatio = splitRatio.value
+  resizeUsableWidth = usable
+  resizing.value = true
+  window.addEventListener('pointermove', onSplitResizeMove)
+  window.addEventListener('pointerup', stopSplitResize)
+  window.addEventListener('pointercancel', stopSplitResize)
+}
 
 // ── 执行记录（最近报告状态恢复 / 停止 / 抽屉） ──
 const hasRecentReport = computed(() => Boolean(detail.value.lastReportId))
@@ -483,11 +661,12 @@ const handleStop = async () => {
     return
   }
   try {
-    await cancelReport(reportId)
+    const res = await cancelReport(reportId)
     clearReportWatch()
     executing.value = false
-    detail.value = { ...detail.value, lastReportStatus: 'cancel' }
-    ElMessage.success('已停止执行')
+    detail.value = { ...detail.value, lastReportStatus: 'cancel', status: 'FAILED' }
+    if (res?.warning) ElMessage.warning(res.warning)
+    else ElMessage.success('已停止执行')
   } catch (e: any) {
     ElMessage.error(e?.response?.data?.error || e?.message || '停止执行失败')
   } finally {
@@ -499,11 +678,9 @@ const handleStop = async () => {
 /** 用例自己的执行环境（草稿，保存后写入 test_cases.environment_id）；null = 不使用环境 */
 const caseEnvId = ref<string | null>(null)
 const savedEnvId = computed(() => detail.value.environmentId || null)
-/** 用例变量草稿（JSON 字符串）：修改先留在页面，随用例保存一并提交；null = 没有用例变量 */
+/** 用例变量草稿（JSON 字符串）：修改先留在抽屉草稿，由抽屉底部「保存」独立提交；null = 没有用例变量 */
 const caseVariablesDraft = ref<string | null>(null)
 const caseVariableSourcesDraft = ref<string | null>(null)
-/** 描述区页签：desc 测试描述 / vars 用例变量 */
-const descTab = ref<'desc' | 'vars'>('desc')
 const savedCaseVariables = computed(() => detail.value.caseVariables || null)
 /** 本用例对各用例变量的引用数：统计草稿文本里 `${case.路径}` 的出现次数（录制脚本只看代码） */
 const caseRefCounts = computed(() => {
@@ -520,6 +697,92 @@ const caseRefCounts = computed(() => {
 const caseRefCount = (path: string) => caseRefCounts.value[`case.${path}`] || 0
 const caseVarsDirty = computed(() => (caseVariablesDraft.value || null) !== (savedCaseVariables.value || null))
 const caseVarCount = computed(() => countLeaves(caseVariablesTree(caseVariablesDraft.value)))
+
+// ── 用例变量抽屉：独立保存，未保存关闭三选确认 ──
+const varsDrawerVisible = ref(false)
+const varsCloseConfirmVisible = ref(false)
+const savingVars = ref(false)
+let pendingVarsCloseDone: (() => void) | null = null
+
+/** 把抽屉草稿恢复到最近一次已保存的用例变量（不保存关闭时使用） */
+const resetCaseVariablesDraft = () => {
+  caseVariablesDraft.value = detail.value.caseVariables || null
+  caseVariableSourcesDraft.value = detail.value.caseVariableSources || null
+}
+
+const openVarsDrawer = () => {
+  resetCaseVariablesDraft()
+  varsDrawerVisible.value = true
+}
+
+/** 保存用例变量：只提交 caseVariables / caseVariableSources，不改页面其他字段草稿 */
+const saveCaseVariables = async (): Promise<boolean> => {
+  const id = detail.value.id
+  if (!id) { ElMessage.warning('缺少用例 ID'); return false }
+  savingVars.value = true
+  try {
+    const updated = await updateCase(String(id), {
+      caseVariables: caseVariablesDraft.value || '{}',
+      caseVariableSources: caseVariableSourcesDraft.value || undefined,
+    }) as unknown as TestCase
+    const nextVars = updated?.caseVariables ?? null
+    const nextSources = updated?.caseVariableSources ?? null
+    detail.value = { ...detail.value, caseVariables: nextVars, caseVariableSources: nextSources }
+    caseVariablesDraft.value = nextVars
+    caseVariableSourcesDraft.value = nextSources
+    ElMessage.success('用例变量已保存')
+    return true
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '保存用例变量失败')
+    return false
+  } finally {
+    savingVars.value = false
+  }
+}
+
+const finishVarsClose = () => {
+  varsCloseConfirmVisible.value = false
+  const done = pendingVarsCloseDone
+  pendingVarsCloseDone = null
+  if (done) done()
+  else varsDrawerVisible.value = false
+}
+
+const cancelVarsClose = () => {
+  varsCloseConfirmVisible.value = false
+  pendingVarsCloseDone = null
+}
+
+/** 确认弹窗自身被关闭（X / ESC）等同取消 */
+const onVarsCloseConfirmVisibility = (visible: boolean) => {
+  if (!visible) cancelVarsClose()
+}
+
+/** 抽屉底部「关闭」按钮：无改动直接关，有改动走三选确认 */
+const requestCloseVarsDrawer = () => {
+  if (!varsDrawerVisible.value) return
+  if (!caseVarsDirty.value) { varsDrawerVisible.value = false; return }
+  pendingVarsCloseDone = null
+  varsCloseConfirmVisible.value = true
+}
+
+/** 抽屉 X / 遮罩 / ESC 关闭前的拦截 */
+const handleVarsDrawerBeforeClose = (done: () => void) => {
+  if (!caseVarsDirty.value) { done(); return }
+  pendingVarsCloseDone = done
+  varsCloseConfirmVisible.value = true
+}
+
+const discardVarsAndClose = () => {
+  resetCaseVariablesDraft()
+  finishVarsClose()
+}
+
+const saveVarsAndClose = async () => {
+  if (savingVars.value) return
+  const ok = await saveCaseVariables()
+  if (ok) finishVarsClose()
+}
 /** 执行确认弹窗参与解析的文本（以界面当前内容为准，与执行时自动保存的内容一致） */
 // 录制脚本只扫描代码：整行注释里的示例占位符（如头部说明里的 ${name}）不是用例引用的参数
 const confirmTexts = computed(() => [nlpText.value, yamlContent.value, stripLineComments(scriptDraft.value), testUrl.value])
@@ -534,15 +797,14 @@ const openOptimize = () => { if (nlpText.value.trim()) optimizeVisible.value = t
 /** 智能参数化工作台（描述区底部按钮打开）：进入只做本地精确匹配，AI 解析需手动触发 */
 const parameterizeVisible = ref(false)
 
-/** 采纳参数化结果：写回描述草稿；气泡显示中时按新文本重建，并清掉历史警告（采纳=用户已确认） */
+/** 采纳参数化结果：写回描述草稿；步骤按新文本重建（参数化不改行结构，上下文按行位置保留） */
 const onParameterizeAdopt = ({ nlp }: { nlp: string }) => {
-  if (stepsVisible.value) {
-    syncing = true
-    steps.value = confirmSteps(stepsFromText(nlp, steps.value))
-    saveCaseSteps(route.params.id as string, steps.value)
-    void nextTick(() => { syncing = false })
-  }
+  const nextSteps = confirmSteps(stepsFromText(nlp, steps.value))
+  syncing = true
+  steps.value = nextSteps
+  if (stepsVisible.value) saveCaseSteps(route.params.id as string, nextSteps)
   nlpText.value = nlp
+  void nextTick(() => { syncing = false })
   ElMessage.success(yamlContent.value.trim() ? '参数化结果已采纳；YAML 脚本需根据新描述重新生成' : '参数化结果已采纳，保存后生效')
 }
 
@@ -556,18 +818,17 @@ const onOptimizeApply = ({ nlp, steps: appliedSteps, optimizeId, candidates }: {
   optimizeId?: string | null
   candidates?: Parameters<typeof pick.reset>[0]
 }) => {
-  if (appliedSteps?.length) {
-    // 应用后直接以气泡展示优化结果（带操作类型、可继续修改）；
-    // 应用=用户已确认，清掉「需人工检查 / 待确认」标记，详情页不再标红
-    const accepted = confirmSteps(appliedSteps)
-    syncing = true
-    steps.value = accepted
-    stepsVisible.value = true
-    // 记住这批气泡的操作类型：刷新或从列表回到本页后仍带操作类型
-    saveCaseSteps(route.params.id as string, accepted)
-    void nextTick(() => { syncing = false })
-  }
+  const accepted = appliedSteps?.length
+    ? confirmSteps(appliedSteps)
+    : confirmSteps(stepsFromText(nlp, steps.value))
+  // 应用=用户已确认，清掉「需人工检查 / 待确认」标记；上下文已由工作台按 sourceIndex 回挂
+  syncing = true
+  steps.value = accepted
+  stepsVisible.value = true
+  // 记住这批气泡的操作类型：刷新或从列表回到本页后仍带操作类型
+  saveCaseSteps(route.params.id as string, accepted)
   nlpText.value = nlp
+  void nextTick(() => { syncing = false })
   pick.reset(candidates ?? null)
   void reportOptimizeAdoption(optimizeId, { action: 'apply', caseId: detail.value.id, finalNlp: nlp })
   ElMessage.success(yamlContent.value.trim() ? '测试描述已更新；YAML 脚本需根据新描述重新生成' : '测试描述已更新，保存后生效')
@@ -577,13 +838,16 @@ const onOptimizeApply = ({ nlp, steps: appliedSteps, optimizeId, candidates }: {
 const steps = ref<BubbleStep[]>([])
 const stepsVisible = ref(false)
 const pick = useParameterCandidates(steps)
+/** 当前步骤上下文（JSON 稀疏对象），传给工作台做 sourceIndex 回挂 / 只读展示 */
+const currentStepContexts = computed(() => serializeStepContexts(contextsFromSteps(steps.value)))
 /** 同一轮更新内由程序互相写入时不回头再同步，避免气泡对象被反复重建 */
 let syncing = false
 
-/** 加载用例后：默认按气泡展示；操作类型从会话记录里恢复（对不上则不标操作类型） */
+/** 加载用例后：默认按气泡展示；操作类型从会话记录恢复，步骤上下文从用例 stepContexts 回填 */
 const initSteps = () => {
   syncing = true
-  steps.value = loadCaseSteps(route.params.id as string, nlpText.value) ?? stepsFromText(nlpText.value)
+  const base = loadCaseSteps(route.params.id as string, nlpText.value) ?? stepsFromText(nlpText.value)
+  steps.value = applyContextsToSteps(base, parseStepContexts(detail.value.stepContexts))
   pick.reset(null)
   stepsVisible.value = !!nlpText.value.trim()
   void nextTick(() => { syncing = false })
@@ -598,26 +862,31 @@ const switchToSteps = () => {
 
 watch(steps, () => {
   if (syncing || !stepsVisible.value) return
+  const text = stepsToNlp(steps.value)
+  if (text === nlpText.value) return
   syncing = true
-  nlpText.value = stepsToNlp(steps.value)
+  nlpText.value = text
   saveCaseSteps(route.params.id as string, steps.value)
   void nextTick(() => { syncing = false })
 }, { deep: true })
 
-// 文本在别处被改（切到文本编辑后修改、生成脚本回写）：切回气泡时以文本为准，操作类型沿用指令相同的步骤
+// 文本被直接修改（文本编辑模式 / 生成脚本回写）或气泡增删改：始终按行匹配同步步骤，保留能对上的上下文
 watch(nlpText, () => {
-  if (syncing || !stepsVisible.value) return
+  if (syncing) return
+  if (nlpText.value === stepsToNlp(steps.value)) return
   syncing = true
   steps.value = stepsFromText(nlpText.value, steps.value)
-  saveCaseSteps(route.params.id as string, steps.value)
+  if (stepsVisible.value) saveCaseSteps(route.params.id as string, steps.value)
   void nextTick(() => { syncing = false })
 })
 
-// ── 缓存查看 ──
+// ── 缓存查看 / 删除 ──
 const cacheDialog = ref(false)
 const cacheText = ref('')
 const cacheLoading = ref(false)
 const cacheShards = ref<CaseCacheShard[]>([])
+const cacheDeletingKey = ref<string | null>(null)
+const cacheDeletingAll = ref(false)
 /** 分片 cacheKey → 环境名称 */
 const shardLabels = ref<Record<string, string>>({})
 
@@ -652,8 +921,36 @@ const dirty = computed(() =>
   || testUrl.value.trim() !== (detail.value.url || '').trim()
   || executionMode.value !== (detail.value.executionMode || 'NLP')
   || caseEnvId.value !== savedEnvId.value
-  || caseVarsDirty.value,
+  || caseVarsDirty.value
+  || serializeStepContexts(contextsFromSteps(steps.value)) !== serializeStepContexts(parseStepContexts(detail.value.stepContexts)),
 )
+
+/** 离开页面 / 刷新前是否要提醒：页面草稿或脚本草稿有未保存改动 */
+const hasUnsavedChanges = computed(() => dirty.value || scriptDirty.value)
+
+const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+  if (!hasUnsavedChanges.value) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+
+const handleWindowResize = () => {
+  if (scriptPanelOpen.value) clampCurrentSplitRatio()
+}
+
+onBeforeRouteLeave(async () => {
+  if (!hasUnsavedChanges.value) return true
+  try {
+    await ElMessageBox.confirm(
+      '当前页面有未保存的修改，离开后将丢失，确定离开吗？',
+      '未保存提醒',
+      { type: 'warning', confirmButtonText: '离开', cancelButtonText: '留在此页' },
+    )
+    return true
+  } catch {
+    return false
+  }
+})
 
 
 
@@ -718,8 +1015,15 @@ const fetchCaseDetail = async () => {
       ? 'YAML'
       : (savedMode === 'CODE' && res?.scriptStatus === 'RECORDED' ? 'CODE' : 'NLP')
     if (res?.projectId) {
-      try { loginMethods.value = await getLoginMethods(res.projectId) as unknown as LoginMethod[] } catch { loginMethods.value = [] }
-      try { environments.value = await getEnvironments(res.projectId) as unknown as Environment[] } catch { environments.value = [] }
+      const pid = res.projectId
+      const [lms, envs, dirs] = await Promise.all([
+        getLoginMethods(pid).catch(() => []),
+        getEnvironments(pid).catch(() => []),
+        getCaseDirectories(pid).catch(() => []),
+      ])
+      loginMethods.value = lms as unknown as LoginMethod[]
+      environments.value = envs as unknown as Environment[]
+      directories.value = dirs as unknown as CaseDirectory[]
     }
   } catch {
     ElMessage.error('获取用例详情失败')
@@ -742,6 +1046,7 @@ const refreshExecutionResult = async () => {
       lastReportStatus: res.lastReportStatus,
       scriptStatus: res.scriptStatus,
       scriptRecordedAt: res.scriptRecordedAt,
+      updatedAt: res.updatedAt ?? detail.value.updatedAt,
     }
     if (!scriptDirty.value && res.script) scriptDraft.value = res.script
   } catch { /* 刷新失败不阻断 */ }
@@ -855,10 +1160,17 @@ const handleSave = async (silent = false): Promise<boolean> => {
   // 环境有改动才提交（清空 = ''，后端归一为 null）
   const envChanged = caseEnvId.value !== savedEnvId.value
   const varsChanged = caseVarsDirty.value
+  // 步骤上下文以当前文本对齐后的步骤为准：nlp 与 stepContexts 成对提交，避免行结构变化时错位
+  const finalNlp = nlpText.value.trim()
+  const stepsForSave = stepsFromText(finalNlp, steps.value)
+  const contextError = validateStepsContexts(stepsForSave)
+  if (contextError) { ElMessage.warning(contextError); return false }
+  const stepContextsJson = serializeStepContexts(contextsFromSteps(stepsForSave))
   saving.value = true
   try {
     const updated = await updateCase(String(id), {
-      nlp: nlpText.value.trim(),
+      nlp: finalNlp,
+      stepContexts: stepContextsJson,
       yamlFlow: yamlContent.value,
       url: testUrl.value.trim(),
       executionMode: executionMode.value,
@@ -870,7 +1182,8 @@ const handleSave = async (silent = false): Promise<boolean> => {
     detail.value = {
       ...detail.value,
       ...(updated || {}),
-      nlp: nlpText.value.trim(),
+      nlp: finalNlp,
+      stepContexts: updated?.stepContexts ?? stepContextsJson,
       yamlFlow: yamlContent.value,
       url: testUrl.value.trim(),
       executionMode: executionMode.value,
@@ -894,8 +1207,8 @@ const handleRename = async (name: string) => {
   const id = detail.value.id
   if (!id) return
   try {
-    await updateCase(String(id), { name })
-    detail.value = { ...detail.value, name }
+    const updated = await updateCase(String(id), { name }) as unknown as TestCase
+    detail.value = { ...detail.value, ...(updated || {}), name }
     ElMessage.success('名称已更新')
   } catch {
     ElMessage.error('名称更新失败')
@@ -919,38 +1232,102 @@ const saveScript = async () => {
 }
 
 // ── 缓存 / 报告 / 导航 ──
+/** 拉取用例缓存数据（单一基础缓存 + 环境分片）并解析分片环境名称 */
+const fetchCaseCacheData = async (id: string, showEmptyTip: boolean): Promise<boolean> => {
+  const res = await getCaseCaches(String(id)) as unknown as { cacheContent: string; shards: CaseCacheShard[] }
+  const text = String(res?.cacheContent ?? '')
+  cacheText.value = text
+  cacheShards.value = Array.isArray(res?.shards) ? res.shards : []
+  // 分片 cacheKey = env_{环境ID} → 环境名称（已删除的环境回退显示 cacheKey）
+  const envIds = cacheShards.value.map(s => s.cacheKey.replace(/^env_/, ''))
+  if (detail.value.projectId && envIds.length) {
+    try {
+      const envs = await getEnvironments(detail.value.projectId) as unknown as any[]
+      const labels: Record<string, string> = {}
+      for (const env of (Array.isArray(envs) ? envs : [])) if (envIds.includes(String(env.id))) labels[`env_${env.id}`] = env.name
+      shardLabels.value = labels
+    } catch { shardLabels.value = {} }
+  } else {
+    shardLabels.value = {}
+  }
+  const hasAny = !!text.trim() || cacheShards.value.length > 0
+  if (!hasAny && showEmptyTip) {
+    cacheDialog.value = false
+    ElMessage.info('该用例暂无缓存文件')
+  }
+  return hasAny
+}
+
 const viewCache = async () => {
   const id = detail.value.id
   if (!id) return
   cacheLoading.value = true
   cacheDialog.value = true
+  cacheText.value = ''
   cacheShards.value = []
+  shardLabels.value = {}
   try {
-    const res = await getCaseCaches(String(id)) as unknown as { cacheContent: string; shards: CaseCacheShard[] }
-    const text = String(res?.cacheContent ?? '')
-    cacheText.value = text
-    cacheShards.value = Array.isArray(res?.shards) ? res.shards : []
-    // 分片 cacheKey = env_{环境ID} → 环境名称（已删除的环境回退显示 cacheKey）
-    const envIds = cacheShards.value.map(s => s.cacheKey.replace(/^env_/, ''))
-    if (detail.value.projectId && envIds.length) {
-      try {
-        const envs = await getEnvironments(detail.value.projectId) as unknown as any[]
-        const labels: Record<string, string> = {}
-        for (const env of (Array.isArray(envs) ? envs : [])) if (envIds.includes(String(env.id))) labels[`env_${env.id}`] = env.name
-        shardLabels.value = labels
-      } catch { shardLabels.value = {} }
-    } else {
-      shardLabels.value = {}
-    }
-    if (!text.trim() && !cacheShards.value.length) {
-      cacheDialog.value = false
-      ElMessage.info('该用例暂无缓存文件')
-    }
+    await fetchCaseCacheData(String(id), true)
   } catch {
     cacheDialog.value = false
     ElMessage.info('该用例暂无缓存文件')
   } finally {
     cacheLoading.value = false
+  }
+}
+
+/** 删除单个页签对应的缓存（基础缓存 / 某个环境分片） */
+const handleDeleteCacheTab = async (payload: DeleteCacheTabPayload) => {
+  const id = detail.value.id
+  if (!id || cacheDeletingKey.value || cacheDeletingAll.value) return
+  try {
+    await ElMessageBox.confirm(
+      `确定删除「${payload.label}」缓存吗？删除后该环境下次执行将重新生成缓存，不再复用已有定位/节点结果。`,
+      '删除缓存',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  cacheDeletingKey.value = payload.key
+  try {
+    if (payload.kind === 'legacy') await deleteCaseBaseCache(String(id))
+    else await deleteCaseCacheShard(String(id), payload.cacheKey || '')
+    const hasAny = await fetchCaseCacheData(String(id), false)
+    if (!hasAny) {
+      cacheDialog.value = false
+      ElMessage.success('缓存已全部删除')
+    } else {
+      ElMessage.success(`已删除「${payload.label}」缓存`)
+    }
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '删除缓存失败')
+  } finally {
+    cacheDeletingKey.value = null
+  }
+}
+
+/** 删除当前用例全部缓存（基础缓存 + 所有环境分片） */
+const handleDeleteAllCache = async () => {
+  const id = detail.value.id
+  if (!id || cacheDeletingAll.value || cacheDeletingKey.value) return
+  try {
+    await ElMessageBox.confirm(
+      '确定删除该用例的全部缓存吗（基础缓存 + 所有环境分片）？删除后各环境下次执行都将重新生成缓存。',
+      '删除全部缓存',
+      { type: 'warning', confirmButtonText: '全部删除', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  cacheDeletingAll.value = true
+  try {
+    await deleteAllCaseCaches(String(id))
+    cacheText.value = ''
+    cacheShards.value = []
+    shardLabels.value = {}
+    cacheDialog.value = false
+    ElMessage.success('全部缓存已删除')
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '删除全部缓存失败')
+  } finally {
+    cacheDeletingAll.value = false
   }
 }
 
@@ -966,12 +1343,17 @@ const goBack = () => router.push('/cases')
 const generateScript = async (nlp = generatorNlp.value) => {
   if (!nlp.trim()) { ElMessage.warning('请输入测试描述'); return }
   generatorNlp.value = nlp
+  // 当前描述对应的步骤上下文（按行匹配迁移到弹窗里可能被编辑过的 nlp）
+  const stepsForGenerate = stepsFromText(nlp, steps.value)
+  const contextError = validateStepsContexts(stepsForGenerate)
+  if (contextError) { ElMessage.warning(contextError); return }
+  const stepContexts = stepContextsPayload(stepsForGenerate)
   generatingScript.value = true
   streamedScript.value = ''
   streamedReasoning.value = ''
   streamDialog.value = true
   try {
-    const yaml = await streamNlpToYaml(nlp.trim(), chunk => { streamedScript.value += chunk }, reasoning => { streamedReasoning.value += reasoning })
+    const yaml = await streamNlpToYaml(nlp.trim(), chunk => { streamedScript.value += chunk }, reasoning => { streamedReasoning.value += reasoning }, stepContexts)
     streamedScript.value = yaml
   } catch (e: any) {
     ElMessage.error(e.message || '脚本生成失败')
@@ -998,12 +1380,24 @@ const openGenerateScript = async () => {
 const confirmGeneratedScript = async ({ nlp, yaml }: { nlp: string; yaml: string }) => {
   const id = detail.value.id
   if (!id) return
-  nlpText.value = nlp.trim()
-  yamlContent.value = yaml
+  const nextNlp = nlp.trim()
+  // 回写文本可能改过行结构：步骤与上下文按行匹配迁移后与 nlp 成对提交
+  const nextSteps = stepsFromText(nextNlp, steps.value)
+  const contextError = validateStepsContexts(nextSteps)
+  if (contextError) { ElMessage.warning(contextError); return }
+  const stepContextsJson = serializeStepContexts(contextsFromSteps(nextSteps))
   try {
-    const updated = await updateCase(String(id), { nlp: nlpText.value, yamlFlow: yaml }) as unknown as TestCase
-    detail.value = { ...detail.value, ...(updated || {}), nlp: nlpText.value, yamlFlow: yaml }
+    const updated = await updateCase(String(id), { nlp: nextNlp, stepContexts: stepContextsJson, yamlFlow: yaml }) as unknown as TestCase
+    syncing = true
+    steps.value = nextSteps
+    nlpText.value = nextNlp
+    yamlContent.value = yaml
+    void nextTick(() => { syncing = false })
+    detail.value = { ...detail.value, ...(updated || {}), nlp: nextNlp, stepContexts: updated?.stepContexts ?? stepContextsJson, yamlFlow: yaml }
     streamDialog.value = false
+    // 生成脚本回写后自动展开代码面板并切到 YAML 页签，方便立刻检查新脚本
+    scriptPanelRef.value?.setActiveTab('yaml')
+    scriptPanelOpen.value = true
     ElMessage.success('测试描述与 YAML 脚本已回写')
   } catch (e: any) {
     ElMessage.error(e?.message || '回写用例失败')
@@ -1029,19 +1423,6 @@ const currentLoginMethod = computed(() => {
   if (direct) return direct
   const envDefaultId = caseEnv.value?.defaultLoginMethodId
   return envDefaultId ? loginMethods.value.find(m => m.id === envDefaultId) : undefined
-})
-const usesEnvDefaultLogin = computed(() => !directLoginMethod.value && !!currentLoginMethod.value)
-/** 统一登录是否被禁用（缺省视为启用，与后端 isLoginEnabled 语义一致） */
-const loginDisabled = computed(() => {
-  const m = currentLoginMethod.value
-  return !!m && (m.enabled ?? 1) === 0
-})
-const loginLabel = computed(() => {
-  const m = currentLoginMethod.value
-  if (!m) return '免登录'
-  const base = `${m.type === 'cas' ? 'CAS 登录' : '本地登录'} · ${m.username || m.name}`
-  const label = usesEnvDefaultLogin.value ? `环境默认 · ${base}` : base
-  return loginDisabled.value ? `${label}（已禁用）` : label
 })
 /** 登录方式弹窗里"不绑定"一项的含义：所选环境有默认账户时，不绑定 = 使用环境默认账户 */
 const unbindLoginLabel = computed(() => (
@@ -1125,6 +1506,43 @@ watch(loginSelectedId, id => {
 const openLoginDialog = () => {
   loginSelectedId.value = detail.value.loginMethodId || ''
   loginDialog.value = true
+}
+
+// ── 顶部「登录选项」下拉框：与环境下拉同形态，切换即保存绑定；末项进入登录方式管理弹窗 ──
+const loginMethodOptionLabel = (m: LoginMethod) => `${m.type === 'cas' ? 'CAS 登录' : '本地登录'} · ${m.username || m.name}${(m.enabled ?? 1) === 0 ? '（已禁用）' : ''}`
+const loginOptions = computed(() => bindableLoginMethods.value.map(m => ({
+  id: m.id,
+  label: loginMethodOptionLabel(m),
+  cacheStatus: (m.cacheStatus === 'cached' ? 'cached' : m.cacheStatus === 'uncached' ? 'uncached' : '') as 'cached' | 'uncached' | '',
+})))
+const loginSelectValue = computed(() => {
+  const id = detail.value.loginMethodId || ''
+  return bindableLoginMethods.value.some(m => m.id === id) ? id : ''
+})
+const loginEmptyLabel = computed(() => {
+  const envDefaultId = caseEnv.value?.defaultLoginMethodId
+  const m = envDefaultId ? loginMethods.value.find(item => item.id === envDefaultId) : undefined
+  if (!m) return '免登录'
+  return `跟随环境默认（${loginMethodOptionLabel(m)}）`
+})
+
+/** 下拉切换登录选项：立即绑定/解绑用例登录方式（与登录方式管理弹窗的保存语义一致） */
+const selectLoginMethod = async (value: string) => {
+  const caseId = detail.value.id
+  if (!caseId) return
+  if ((detail.value.loginMethodId || '') === value) return
+  loginSwitching.value = true
+  try {
+    const updated = await updateCase(String(caseId), { loginMethodId: value }) as unknown as TestCase
+    detail.value = { ...detail.value, ...(updated || {}), loginMethodId: updated?.loginMethodId ?? value }
+    ElMessage.success(value
+      ? '登录选项已切换'
+      : (caseEnv.value?.defaultLoginMethodId ? '已改为跟随环境默认登录账户' : '已改为免登录'))
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || e?.message || '切换登录选项失败')
+  } finally {
+    loginSwitching.value = false
+  }
 }
 
 const validateLoginForm = (): string | null => {
@@ -1237,20 +1655,23 @@ const removeLoginMethod = async () => {
 }
 
 onMounted(async () => {
+  window.addEventListener('beforeunload', handleBeforeUnload)
+  window.addEventListener('resize', handleWindowResize)
   await configStore.fetchAIConfig()
   await caseStore.fetchCases()
   await fetchCaseDetail()
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+  window.removeEventListener('resize', handleWindowResize)
+  if (resizing.value) stopSplitResize()
   clearReportWatch()
 })
 </script>
 
 <style scoped lang="scss">
-.detail-view {
-  display: flex;
-  flex-direction: column;
+.detail-page {
   /* 抵消 MainLayout 的 20px 内边距，撑满内容区（header 60px + 上下 20px） */
   margin: -20px;
   height: calc(100vh - 100px);
@@ -1258,16 +1679,34 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+.detail-view {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.main-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .workspace {
+  position: relative;
   flex: 1;
   min-height: 0;
   padding: 16px 20px 18px;
-  display: grid;
-  grid-template-columns: clamp(320px, 36%, 480px) minmax(0, 1fr);
-  gap: 16px;
+  display: flex;
+  align-items: stretch;
 }
 
 .desc-pane {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -1303,27 +1742,20 @@ onBeforeUnmount(() => {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 12px 14px 10px;
+  padding: 10px 14px 8px;
   min-height: 0;
 }
 
-/* 描述区页签：测试描述 / 用例变量 */
-.desc-tabs {
-  flex: 0 0 auto;
-  padding: 0 14px;
-  :deep(.el-tabs__header) { margin: 0; }
-  :deep(.el-tabs__content) { display: none; }
+/* 描述内容最大宽度 960px 居中：代码面板收起、描述区撑满时避免超长行难扫读 */
+.desc-inner {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
 }
-.desc-tab-count {
-  margin-left: 4px;
-  padding: 0 5px;
-  border-radius: 8px;
-  background: var(--color-bg-hover);
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-.desc-tab-dirty { margin-left: 4px; color: var(--color-primary); font-size: 10px; }
-.desc-vars { overflow: auto; }
 
 /* 测试地址：用例级权威地址，登录缓存就绪时锁定为登录地址 */
 .url-row {
@@ -1331,7 +1763,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-bottom: 10px;
+  padding-bottom: 8px;
 
   .url-label {
     flex: 0 0 auto;
@@ -1345,17 +1777,136 @@ onBeforeUnmount(() => {
   .url-tag { flex: 0 0 auto; }
 }
 
-// 执行环境：提示文字另起一行，不被下拉挤成窄条
-.env-row {
-  flex-wrap: wrap;
+/* ── 脚本面板：默认收起，右侧竖排标签展开；展开后 50/50 可拖拽 ── */
+.script-handle {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 26px;
+  padding: 9px 0 10px;
+  border: 1px solid var(--color-border-base);
+  border-right: none;
+  border-radius: 8px 0 0 8px;
+  background: var(--color-bg-card);
+  color: var(--color-text-regular);
+  box-shadow: var(--shadow-light);
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-standard);
 
-  .env-tip {
-    flex: 1 0 100%;
-    padding-left: 54px;
-    line-height: 1.5;
-    color: var(--color-text-secondary);
-    font-size: 12px;
+  &:hover {
+    border-color: var(--color-primary-border);
+    background: var(--color-primary-soft);
+    color: var(--color-primary-text);
   }
+
+  .handle-icon { font-size: 12px; }
+
+  .handle-text {
+    writing-mode: vertical-rl;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 2px;
+    line-height: 1;
+  }
+
+  .handle-dirty {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-warning);
+  }
+
+  .handle-err {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+    border: 1px solid var(--color-danger-border);
+    border-radius: 8px;
+    background: var(--color-danger-soft);
+    color: var(--color-danger-text);
+    font-family: Consolas, monospace;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+  }
+}
+
+.split-divider {
+  flex: 0 0 10px;
+  width: 10px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+
+  .split-grip {
+    width: 4px;
+    height: 40px;
+    border-radius: 999px;
+    background: var(--color-border-dark);
+    transition: background var(--duration-fast) var(--ease-standard), height var(--duration-fast) var(--ease-standard);
+  }
+
+  &:hover .split-grip {
+    height: 56px;
+    background: var(--color-primary);
+  }
+}
+
+.workspace.is-resizing .split-grip {
+  height: 56px;
+  background: var(--color-primary);
+}
+
+.script-pane {
+  flex: 0 0 auto;
+  width: 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  opacity: 0;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+  transition:
+    width var(--duration-base) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard),
+    visibility 0s linear var(--duration-base);
+
+  :deep(.script-panel) {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.workspace.is-code-open .script-pane {
+  width: var(--split-width);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    width var(--duration-base) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard),
+    visibility 0s linear 0s;
+}
+
+.workspace.is-resizing {
+  cursor: col-resize;
+  user-select: none;
+
+  .script-pane { transition: none; }
 }
 
 .desc-input {
@@ -1482,9 +2033,107 @@ onBeforeUnmount(() => {
   .login-dialog-footer-right { display: flex; gap: 0; }
 }
 
+/* ── 用例变量抽屉 ── */
+:global(.case-vars-drawer .el-drawer__header) {
+  margin-bottom: 0;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-border-lighter);
+  color: var(--color-text-primary);
+}
+
+:global(.case-vars-drawer .el-drawer__body) {
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 20px;
+}
+
+:global(.case-vars-drawer .el-drawer__footer) {
+  padding: 12px 20px;
+  border-top: 1px solid var(--color-border-lighter);
+}
+
+.vars-drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+
+  .meta {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--color-text-secondary);
+  }
+
+  .dirty-flag {
+    padding: 0 6px;
+    border: 1px solid var(--color-warning-border);
+    border-radius: 4px;
+    background: var(--color-warning-soft);
+    color: var(--color-warning-text);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 18px;
+  }
+}
+
+.vars-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vars-drawer-tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.vars-drawer-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+
+  .footer-hint {
+    font-size: 12px;
+    color: var(--color-warning-text);
+
+    &.is-saved { color: var(--color-text-secondary); }
+  }
+}
+
+.vars-close-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--color-text-regular);
+}
+
+/* 窄屏：展开代码面板改为覆盖式滑入，避免两栏都挤到不可用 */
+@media (max-width: 1023px) {
+  .split-divider { display: none; }
+
+  .workspace.is-code-open .script-pane {
+    position: absolute;
+    top: 16px;
+    right: 20px;
+    bottom: 18px;
+    z-index: 6;
+    width: min(720px, calc(100% - 40px));
+    border-radius: 14px;
+    background: var(--color-bg-card);
+    box-shadow: var(--shadow-dark);
+  }
+}
+
 @media (max-width: 760px) {
-  .detail-view { height: auto; overflow: visible; }
-  .workspace { grid-template-columns: 1fr; }
+  .detail-page { height: auto; overflow: visible; }
+  .detail-view { flex-direction: column; height: auto; overflow: visible; }
+  .main-col { min-height: 540px; }
+  .workspace { flex-direction: column; }
   .desc-pane { min-height: 420px; }
+  .workspace.is-code-open .script-pane { width: calc(100% - 40px); }
 }
 </style>

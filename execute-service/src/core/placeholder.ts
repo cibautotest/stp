@@ -95,6 +95,7 @@ export interface PlaceholderRenderable {
   script?: string | null;
   targetUrl?: string | null;
   loginMethod?: LoginMethodPayload | null;
+  stepContexts?: Record<string, string> | null;
 }
 
 export interface RenderedInput {
@@ -103,8 +104,23 @@ export interface RenderedInput {
   script: string;
   targetUrl?: string;
   loginMethod?: LoginMethodPayload;
+  /** NLP 模式步骤上下文（逐个值渲染占位符；无上下文时为 undefined） */
+  stepContexts?: Record<string, string>;
   /** 所有字段中未解析的占位符名（去重，保持顺序） */
   unresolved: string[];
+}
+
+/** 步骤上下文逐值渲染占位符（不改入参） */
+function renderStepContexts(stepContexts: Record<string, string> | null | undefined, params: Params | undefined, unresolved: string[]): Record<string, string> | undefined {
+  if (!stepContexts || typeof stepContexts !== 'object') return undefined;
+  const out: Record<string, string> = {};
+  let any = false;
+  for (const [key, value] of Object.entries(stepContexts)) {
+    if (typeof value !== 'string') continue;
+    out[key] = render(value, params, unresolved);
+    any = true;
+  }
+  return any ? out : undefined;
 }
 
 /**
@@ -119,6 +135,7 @@ export function renderTaskInput(input: PlaceholderRenderable, params?: Params): 
     yamlScript: render(input.yamlScript ?? '', params, unresolved),
     script: render(input.script ?? '', params, unresolved),
     targetUrl: input.targetUrl ? render(input.targetUrl, params, unresolved) : undefined,
+    stepContexts: renderStepContexts(input.stepContexts, params, unresolved),
     loginMethod: lm
       ? {
         ...lm,

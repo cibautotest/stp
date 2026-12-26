@@ -32,30 +32,34 @@ public class AiConfigController {
         if (config == null) {
             return ResponseEntity.ok(Map.of());
         }
-        AiConfig masked = new AiConfig();
-        masked.setId(config.getId());
-        masked.setBaseUrl(config.getBaseUrl());
-        masked.setModelName(config.getModelName());
-        masked.setModelFamily(config.getModelFamily());
-        masked.setBrowserHeadless(config.getBrowserHeadless());
-        masked.setCodeScreenshotMode(config.getCodeScreenshotMode());
-        masked.setApiKey(maskApiKey(config.getApiKey()));
-        // 执行模型：密钥与生成模型密钥一样脱敏
-        masked.setExecBaseUrl(config.getExecBaseUrl());
-        masked.setExecApiKey(maskApiKey(config.getExecApiKey()));
-        masked.setExecModelName(config.getExecModelName());
-        masked.setExecModelFamily(config.getExecModelFamily());
-        return ResponseEntity.ok(masked);
+        AiConfig view = new AiConfig();
+        view.setId(config.getId());
+        view.setBaseUrl(config.getBaseUrl());
+        view.setModelName(config.getModelName());
+        view.setModelFamily(config.getModelFamily());
+        view.setBrowserHeadless(config.getBrowserHeadless());
+        view.setCodeScreenshotMode(config.getCodeScreenshotMode());
+        // API Key 明文返回，配置页需要直接复制；保存时仍用 resolveApiKey 防止空白/旧脱敏占位覆盖真实密钥
+        view.setApiKey(config.getApiKey());
+        view.setExecBaseUrl(config.getExecBaseUrl());
+        view.setExecApiKey(config.getExecApiKey());
+        view.setExecModelName(config.getExecModelName());
+        view.setExecModelFamily(config.getExecModelFamily());
+        view.setVisionBaseUrl(config.getVisionBaseUrl());
+        view.setVisionApiKey(config.getVisionApiKey());
+        view.setVisionModelName(config.getVisionModelName());
+        view.setVisionModelFamily(config.getVisionModelFamily());
+        return ResponseEntity.ok(view);
     }
 
-    /** 脱敏：仅保留末 4 位；过短的 key 原样返回 */
+    /** 脱敏：仅保留末 4 位；过短的 key 原样返回（仅用于兼容旧前端回传的脱敏占位） */
     static String maskApiKey(String apiKey) {
         return apiKey != null && apiKey.length() > 4 ? "****" + apiKey.substring(apiKey.length() - 4) : apiKey;
     }
 
     /**
      * 决定本次保存应落库的 apiKey：
-     * 前端 GET 拿到的是脱敏占位（****xxxx），未修改 key 时会把占位原样回传，此时必须保留库里真实 key，否则会把密钥冲掉。
+     * 空白值保留库里真实 key；兼容旧版前端把脱敏占位（****xxxx）原样回传时不冲掉密钥。
      */
     static String resolveApiKey(String incoming, String current) {
         String key = incoming == null ? "" : incoming.trim();
@@ -99,6 +103,44 @@ public class AiConfigController {
         return null;
     }
 
+    /**
+     * 按本次保存的请求决定视觉识别模型四个字段的落库值，并把它们写到 config 上。
+     * visionModelName 为 null → 本次不修改视觉识别模型（四个字段置 null，按主键更新时会被跳过）；
+     * visionModelName 为空串 → 清除整组视觉识别模型；
+     * visionModelName 非空 → 独立配置（不依赖执行规划模型），Base URL 与密钥必填（密钥缺省沿用旧值）。
+     */
+    static String resolveVisionModel(AiConfig config, AiConfig current) {
+        String name = config.getVisionModelName();
+        if (name == null) {
+            config.setVisionBaseUrl(null);
+            config.setVisionApiKey(null);
+            config.setVisionModelFamily(null);
+            return null;
+        }
+        name = name.trim();
+        if (name.isEmpty()) {
+            config.setVisionBaseUrl("");
+            config.setVisionApiKey("");
+            config.setVisionModelName("");
+            config.setVisionModelFamily("");
+            return null;
+        }
+        String currentKey = current != null ? current.getVisionApiKey() : null;
+        String key = resolveApiKey(config.getVisionApiKey(), currentKey);
+        if (key == null || key.isBlank()) {
+            return "缺少视觉识别模型密钥";
+        }
+        String baseUrl = trimToNull(config.getVisionBaseUrl());
+        if (baseUrl == null) {
+            return "缺少视觉识别模型 Base URL";
+        }
+        config.setVisionModelName(name);
+        config.setVisionApiKey(key);
+        config.setVisionBaseUrl(baseUrl);
+        config.setVisionModelFamily(trimToNull(config.getVisionModelFamily()));
+        return null;
+    }
+
     private static String trimToNull(String value) {
         if (value == null) return null;
         String trimmed = value.trim();
@@ -118,6 +160,10 @@ public class AiConfigController {
         String execModelError = resolveExecModel(config, current);
         if (execModelError != null) {
             return ResponseEntity.badRequest().body(Map.of("error", execModelError));
+        }
+        String visionModelError = resolveVisionModel(config, current);
+        if (visionModelError != null) {
+            return ResponseEntity.badRequest().body(Map.of("error", visionModelError));
         }
         if (current != null) {
             config.setId(current.getId());

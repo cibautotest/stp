@@ -128,6 +128,33 @@ describe('worker placeholder rendering', () => {
       : new Response('{}', { status: 200 })));
     await run({ cacheKey: 'env_e1', params: { custName: '张三' } }, `${CASE_ID}__env_e1.cache.yaml`);
     expect(generateScript).toHaveBeenCalledTimes(1); // 走到这里说明上传失败未抛出
+    // 上传失败时保留本地缓存文件，避免缓存丢失
+    await expect(fs.stat(path.join(CACHE_DIR, `${CASE_ID}__env_e1.cache.yaml`))).resolves.toBeDefined();
+  });
+
+  it('缓存上传成功后删除执行机本地缓存文件', async () => {
+    await run({ cacheKey: 'env_e1', params: { custName: '张三' } }, `${CASE_ID}__env_e1.cache.yaml`);
+    await expect(fs.stat(path.join(CACHE_DIR, `${CASE_ID}__env_e1.cache.yaml`))).rejects.toBeDefined();
+  });
+
+  it('录制器生成脚本先于删除本地缓存文件', async () => {
+    await fs.writeFile(path.join(CACHE_DIR, `${CASE_ID}.cache.yaml`), 'cache: []', 'utf8');
+    const { worker, store } = makeWorker();
+    store.set('ex-1', { executionId: 'ex-1', status: 'queued' });
+    const w = worker as unknown as {
+      runner: { runNlp: (...a: unknown[]) => Promise<unknown> };
+      codeRecorder: { generateScript: (...a: unknown[]) => Promise<unknown> };
+    };
+    vi.spyOn(w.runner, 'runNlp').mockResolvedValue({ executionId: 'ex-1', status: 'completed', tasks: [], reportUrl: null });
+    let cacheVisibleDuringRecording = false;
+    vi.spyOn(w.codeRecorder, 'generateScript').mockImplementation(async () => {
+      await fs.access(path.join(CACHE_DIR, `${CASE_ID}.cache.yaml`));
+      cacheVisibleDuringRecording = true;
+      return '// script';
+    });
+    await worker.execute(task({}) as never);
+    expect(cacheVisibleDuringRecording).toBe(true);
+    await expect(fs.stat(path.join(CACHE_DIR, `${CASE_ID}.cache.yaml`))).rejects.toBeDefined();
   });
 
   function cachePutUrl(): string | undefined {

@@ -216,7 +216,7 @@ public class ReportController {
     @GetMapping("/{id}/steps/{index}/screenshot")
     public ResponseEntity<?> getStepScreenshot(
             @Positive @PathVariable Long id,
-            @Min(1) @PathVariable Integer index,
+            @Min(0) @PathVariable Integer index,
             Authentication authentication) {
         Report report = reportService.getById(id);
         if (report == null) {
@@ -251,8 +251,11 @@ public class ReportController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Forbidden"));
         }
         try {
-            reportCancelService.cancel(id);
-            return ResponseEntity.ok(Map.of("success", true));
+            String warning = reportCancelService.cancel(id);
+            Map<String, Object> body = new java.util.HashMap<>();
+            body.put("success", true);
+            if (warning != null && !warning.isBlank()) body.put("warning", warning);
+            return ResponseEntity.ok(body);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
         } catch (IllegalStateException e) {

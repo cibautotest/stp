@@ -23,6 +23,8 @@ export interface QueueTask {
   /** 平台下发的执行模型；未配置时为空 */
   executionModel?: ExecutionModel | null;
   targetUrl?: string;
+  /** NLP 模式步骤级补充上下文：key 为 nlp 非空行 0-based 序号，value 为该步 context 文本 */
+  stepContexts?: Record<string, string>;
   /** Midscene 深度定位 / 重规划次数（请求透传，缺省按默认） */
   deepLocate?: boolean | null;
   replanningCycleLimit?: number | null;

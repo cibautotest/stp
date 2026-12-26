@@ -1,6 +1,8 @@
 package com.smarttesting.platform.service;
 
 import com.smarttesting.platform.entity.TestCase;
+import com.smarttesting.platform.entity.User;
+import com.smarttesting.platform.mapper.UserMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +29,9 @@ class TestCaseServiceTest {
 
     @Mock
     private ProjectService projectService;
+
+    @Mock
+    private UserMapper userMapper;
 
     @InjectMocks
     private TestCaseService testCaseService;
@@ -69,5 +74,34 @@ class TestCaseServiceTest {
         assertThat(result).isNotEqualTo(raw);
         // 差异判断是 standardizeBatch 执行 updateById 的条件
         assertThat(!result.isBlank() && !result.equals(raw)).isTrue();
+    }
+
+    @Test
+    @DisplayName("fillUserNames: 批量补充创建人/更新人展示名，无记录保持为空")
+    void fillCreatorNames_mapsDisplayNameAndUsername() {
+        User u1 = new User();
+        u1.setId(1L);
+        u1.setUsername("alice");
+        u1.setDisplayName("爱丽丝");
+        User u2 = new User();
+        u2.setId(2L);
+        u2.setUsername("bob");
+        when(userMapper.selectBatchIds(anyCollection())).thenReturn(java.util.List.of(u1, u2));
+
+        TestCase c1 = new TestCase();
+        c1.setCreatedBy(1L);
+        c1.setUpdatedBy(2L);
+        TestCase c2 = new TestCase();
+        c2.setCreatedBy(2L);
+        TestCase c3 = new TestCase();
+
+        testCaseService.fillUserNames(java.util.List.of(c1, c2, c3));
+
+        assertThat(c1.getCreatedByName()).isEqualTo("爱丽丝");
+        assertThat(c1.getUpdatedByName()).isEqualTo("bob");
+        assertThat(c2.getCreatedByName()).isEqualTo("bob");
+        assertThat(c2.getUpdatedByName()).isNull();
+        assertThat(c3.getCreatedByName()).isNull();
+        assertThat(c3.getUpdatedByName()).isNull();
     }
 }

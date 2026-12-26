@@ -66,7 +66,7 @@ class TestCaseControllerCreateTest {
         when(nlpStandardizationService.standardize(OPTIMIZED_NLP)).thenReturn("标准化后的步骤");
         when(testCaseService.save(any(TestCase.class))).thenReturn(true);
 
-        ResponseEntity<?> resp = controller.create(payload(null));
+        ResponseEntity<?> resp = controller.create(payload(null), null);
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         ArgumentCaptor<TestCase> saved = ArgumentCaptor.forClass(TestCase.class);
@@ -81,7 +81,7 @@ class TestCaseControllerCreateTest {
         when(environmentService.normalizeCaseEnvironment(anyString(), any())).thenReturn(null);
         when(testCaseService.save(any(TestCase.class))).thenReturn(true);
 
-        ResponseEntity<?> resp = controller.create(payload(Boolean.TRUE));
+        ResponseEntity<?> resp = controller.create(payload(Boolean.TRUE), null);
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         verify(nlpStandardizationService, never()).standardize(anyString());
@@ -117,7 +117,7 @@ class TestCaseControllerCreateTest {
 
         TestCase patch = new TestCase();
         patch.setEnvironmentId("");
-        ResponseEntity<?> resp = controller.update("c1", patch);
+        ResponseEntity<?> resp = controller.update("c1", patch, null);
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(testCaseService).clearEnvironment("c1");
@@ -130,7 +130,7 @@ class TestCaseControllerCreateTest {
 
         TestCase patch = new TestCase();
         patch.setName("改名");
-        ResponseEntity<?> resp = controller.update("c1", patch);
+        ResponseEntity<?> resp = controller.update("c1", patch, null);
 
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(testCaseService, never()).clearEnvironment(anyString());

@@ -5,9 +5,11 @@
 #   BUILDER_IMAGE     构建阶段镜像（含 Maven 与 JDK）
 #   DOCKER_CLI_IMAGE  提供 docker 命令行二进制的镜像
 #   MAVEN_MIRROR      Maven 仓库地址（内网制品库）
-ARG BASE_IMAGE=eclipse-temurin:11-jre
-ARG BUILDER_IMAGE=maven:3.8-eclipse-temurin-11
-ARG DOCKER_CLI_IMAGE=docker:27-cli
+# 默认基础镜像使用本机已缓存的镜像源地址，避免每次构建访问 Docker Hub；
+# 内网/制品库环境可通过 --build-arg 覆盖为内部镜像地址。
+ARG BASE_IMAGE=docker.m.daocloud.io/library/eclipse-temurin:11-jre
+ARG BUILDER_IMAGE=docker.m.daocloud.io/library/maven:3.8-eclipse-temurin-11
+ARG DOCKER_CLI_IMAGE=docker.m.daocloud.io/library/docker:27-cli
 
 # ── 阶段 1：Maven 构建 ──
 FROM ${BUILDER_IMAGE} AS build

@@ -6,7 +6,7 @@
       :loading="projectStore.environmentsLoading"
       :disabled="disabled"
       clearable
-      style="width: 220px"
+      :style="{ width }"
       popper-class="env-select-popper"
       @change="onChange"
     >
@@ -39,10 +39,13 @@ const props = withDefaults(defineProps<{
   modelValue?: string | null
   placeholder?: string
   disabled?: boolean
+  /** 下拉宽度，默认 220px；顶部操作区等紧凑位置可传入更窄的值 */
+  width?: string
 }>(), {
   modelValue: null,
   placeholder: '不使用环境',
   disabled: false,
+  width: '220px',
 })
 
 const emit = defineEmits<{ (e: 'update:modelValue', v: string | null): void; (e: 'change', v: string | null): void; (e: 'changed'): void }>()

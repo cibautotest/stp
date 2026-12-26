@@ -91,16 +91,24 @@ class PlatformClientTest {
         assertThat(client.poll()).isNull();
 
         pollStatus = 200;
-        pollBody = json.writeValueAsString(json.createObjectNode()
-                .put("jobId", "job-1").put("image", "stp/execute:1.0.0").put("maxRuntimeSec", 600)
-                .set("env", json.createObjectNode().put("PLATFORM_BASE_URL", "http://host.docker.internal:8081")));
+        com.fasterxml.jackson.databind.node.ObjectNode pollJson = json.createObjectNode();
+        pollJson.put("jobId", "job-1").put("image", "stp/execute:1.0.0").put("maxRuntimeSec", 600);
+        pollJson.set("env", json.createObjectNode().put("PLATFORM_BASE_URL", "http://host.docker.internal:8081"));
+        pollJson.set("extraHosts", json.createArrayNode().add("test.example.com:10.1.2.3").add("api.example.com:10.1.2.4"));
+        pollBody = json.writeValueAsString(pollJson);
         JobPayload job = client.poll();
 
         assertThat(job.jobId).isEqualTo("job-1");
         assertThat(job.image).isEqualTo("stp/execute:1.0.0");
         assertThat(job.maxRuntimeSec).isEqualTo(600L);
         assertThat(job.env).containsEntry("PLATFORM_BASE_URL", "http://host.docker.internal:8081");
+        assertThat(job.extraHosts).containsExactly("test.example.com:10.1.2.3", "api.example.com:10.1.2.4");
         assertThat(hits.get(1)).isEqualTo("POST /api/platform/internal/nodes/poll token=secret-token");
+
+        // 老版本平台不下发 extraHosts：按空列表处理
+        pollBody = json.writeValueAsString(json.createObjectNode()
+                .put("jobId", "job-2").put("image", "stp/execute:1.0.0").put("maxRuntimeSec", 600));
+        assertThat(client.poll().extraHosts).isEmpty();
     }
 
     @Test

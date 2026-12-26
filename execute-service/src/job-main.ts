@@ -24,6 +24,10 @@ function finish(code: number, message: string): never {
   process.exit(code);
 }
 
+// 平台节点取消作业时 agent 会 docker stop 容器：收到终止信号后立即退出，容器内浏览器随容器一并结束
+process.on('SIGTERM', () => finish(0, '收到停止信号，作业容器退出'));
+process.on('SIGINT', () => finish(0, '收到中断信号，作业容器退出'));
+
 async function main(): Promise<void> {
   // 配置缺失（如 REPORT_UPLOAD_TOKEN）时 getConfig 自行输出"环境变量配置错误"并退出
   const config = getConfig();

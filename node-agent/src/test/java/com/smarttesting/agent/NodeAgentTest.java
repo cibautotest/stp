@@ -156,6 +156,92 @@ class NodeAgentTest {
         assertThat(docker.removed).containsExactly("stp-job-job-2");
     }
 
+    @Test
+    @DisplayName("作业 extraHosts：过滤非法条目后按 --add-host 传给 docker run")
+    void passesExtraHostsToDockerRun() {
+        JobPayload payload = new JobPayload("job-1", "img", 600, java.util.Collections.emptyMap(),
+                JsonNodeFactory.instance.objectNode(),
+                java.util.Arrays.asList("Test.Example.com:10.1.2.3", "localhost:10.1.2.3", "loop.example.com:127.0.0.1"));
+
+        assertThat(agent.tryReserveSlot()).isTrue();
+        agent.accept(payload);
+
+        assertThat(docker.lastRunArgs).contains("--add-host", "test.example.com:10.1.2.3");
+        assertThat(docker.lastRunArgs).doesNotContain("localhost:10.1.2.3", "loop.example.com:127.0.0.1");
+    }
+
+    @Test
+    @DisplayName("作业容器环境变量：用 agent 的 STP_PLATFORM_URL 重写所有平台回调地址，其余变量原样保留")
+    void rewritesPlatformUrlsForJobContainer() {
+        java.util.Map<String, String> env = new java.util.LinkedHashMap<>();
+        env.put("PLATFORM_BASE_URL", "http://host.docker.internal:8081");
+        env.put("PLATFORM_CALLBACK_URL", "http://host.docker.internal:8081/api/platform/callback/execution-result");
+        env.put("PLATFORM_STARTED_CALLBACK_URL", "http://host.docker.internal:8081/api/platform/callback/execution-started");
+        env.put("PLATFORM_REPORT_UPLOAD_URL", "http://host.docker.internal:8081/api/platform/internal/reports");
+        env.put("PLATFORM_REPORT_PUBLIC_BASE_URL", "http://host.docker.internal:8081/api/platform/reports/content");
+        env.put("REPORT_UPLOAD_TOKEN", "token-1");
+        env.put("MIDSCENE_MODEL_BASE_URL", "https://maas.example.com/compatible-mode/v1");
+        JobPayload payload = new JobPayload("job-1", "img", 600, env, JsonNodeFactory.instance.objectNode());
+
+        assertThat(agent.tryReserveSlot()).isTrue();
+        agent.accept(payload);
+
+        assertThat(docker.lastRunArgs).contains(
+                "PLATFORM_BASE_URL=http://p",
+                "PLATFORM_CALLBACK_URL=http://p/api/platform/callback/execution-result",
+                "PLATFORM_STARTED_CALLBACK_URL=http://p/api/platform/callback/execution-started",
+                "PLATFORM_REPORT_UPLOAD_URL=http://p/api/platform/internal/reports",
+                "PLATFORM_REPORT_PUBLIC_BASE_URL=http://p/api/platform/reports/content",
+                "REPORT_UPLOAD_TOKEN=token-1",
+                "MIDSCENE_MODEL_BASE_URL=https://maas.example.com/compatible-mode/v1");
+        assertThat(docker.lastRunArgs).noneMatch(arg -> arg.startsWith("PLATFORM_") && arg.contains("host.docker.internal"));
+    }
+
+    @Test
+    @DisplayName("重写平台回调地址：去掉平台地址尾部斜杠，非平台地址不改动；缺 PLATFORM_BASE_URL 时从任一平台 URL 推断来源")
+    void rewritePlatformUrlEdgeCases() {
+        java.util.Map<String, String> env = new java.util.LinkedHashMap<>();
+        env.put("PLATFORM_BASE_URL", "http://host.docker.internal:8081/");
+        env.put("PLATFORM_CALLBACK_URL", "http://host.docker.internal:8081/api/platform/callback/execution-result");
+        env.put("OTHER_URL", "http://host.docker.internal:8081/keep");
+        java.util.Map<String, String> rewritten = NodeAgent.rewritePlatformUrls(env, "http://118.178.89.227:8081/");
+
+        assertThat(rewritten)
+                .containsEntry("PLATFORM_BASE_URL", "http://118.178.89.227:8081")
+                .containsEntry("PLATFORM_CALLBACK_URL", "http://118.178.89.227:8081/api/platform/callback/execution-result")
+                .containsEntry("OTHER_URL", "http://host.docker.internal:8081/keep");
+
+        java.util.Map<String, String> withoutBase = new java.util.LinkedHashMap<>();
+        withoutBase.put("PLATFORM_REPORT_UPLOAD_URL", "http://host.docker.internal:8081/api/platform/internal/reports");
+        withoutBase.put("PLATFORM_BASE_URL", "");
+        java.util.Map<String, String> inferred = NodeAgent.rewritePlatformUrls(withoutBase, "http://118.178.89.227:8081");
+        assertThat(inferred)
+                .containsEntry("PLATFORM_BASE_URL", "http://118.178.89.227:8081")
+                .containsEntry("PLATFORM_REPORT_UPLOAD_URL", "http://118.178.89.227:8081/api/platform/internal/reports");
+    }
+
+    @Test
+    @DisplayName("旧版 Docker（< 20.10）：不传 --add-host host-gateway，作业正常启动")
+    void omitsHostGatewayOnOldDocker() {
+        docker.version = "19.03.13";
+        assertThat(agent.tryReserveSlot()).isTrue();
+
+        agent.accept(job("job-1", 600));
+
+        assertThat(eventTypes()).containsExactly("STARTED");
+        assertThat(docker.lastRunArgs).doesNotContain("--add-host", "host.docker.internal:host-gateway");
+    }
+
+    @Test
+    @DisplayName("新版 Docker（>= 20.10）：注入 host.docker.internal → host-gateway 映射")
+    void addsHostGatewayOnNewDocker() {
+        assertThat(agent.tryReserveSlot()).isTrue();
+
+        agent.accept(job("job-1", 600));
+
+        assertThat(docker.lastRunArgs).contains("--add-host", "host.docker.internal:host-gateway");
+    }
+
     /** 单测用的假平台：记录心跳与事件，按队列返回作业 */
     static class FakePlatform implements Platform {
         final List<Event> events = new ArrayList<>();
@@ -202,10 +288,13 @@ class NodeAgentTest {
         final java.util.Map<String, Integer> exitCodes = new java.util.concurrent.ConcurrentHashMap<>();
         RuntimeException runFailure;
         List<String> labeled = new ArrayList<>();
+        List<String> lastRunArgs = new ArrayList<>();
+        String version = "27.0.0";
 
-        @Override public String version() { return "27.0.0"; }
+        @Override public String version() { return version; }
         @Override public String run(List<String> args) {
             if (runFailure != null) throw runFailure;
+            lastRunArgs = new ArrayList<>(args);
             String name = args.get(args.indexOf("--name") + 1);
             running.put(name, true);
             return name;

@@ -7,7 +7,7 @@
       </el-radio-group>
       <span class="cve-tip">
         只在当前用例内生效，用 <code>{{ refExample }}</code> 引用（环境变量写 <code>{{ envExample }}</code>）；
-        随用例一起保存
+        保存后生效
       </span>
       <el-button size="small" plain @click="importVisible = true">导入</el-button>
       <el-dropdown size="small" :disabled="!leafCount" @command="onExport">
@@ -249,6 +249,9 @@ const onViewModeChange = () => {
 }
 
 const onJsonParsed = (value: unknown) => {
+  // 列表视图下 JSON 编辑器仅处于隐藏挂载态：其 onMounted 的首次解析回调不是用户编辑，
+  // 忽略它，避免一打开用例/抽屉就被误判为「有未保存修改」。
+  if (viewMode.value !== 'json') return
   if (jsonError.value || !value || typeof value !== 'object' || Array.isArray(value)) return
   tree.value = normalizeTree(value as never) as JsonObject
   rows.value = rowsOfTree(tree.value)
@@ -257,6 +260,7 @@ const onJsonParsed = (value: unknown) => {
 }
 
 const onJsonError = (error: string | null) => {
+  if (viewMode.value !== 'json') return
   jsonError.value = error
 }
 
@@ -278,7 +282,7 @@ const onImported = (next: JsonObject) => {
     if (!previous.has(row.path)) variableSources.value[row.path] = 'import'
   }
   emitTree()
-  ElMessage.success(`已导入 ${countLeaves(tree.value)} 个变量，保存用例后生效`)
+  ElMessage.success(`已导入 ${countLeaves(tree.value)} 个变量，保存后生效`)
 }
 
 const download = (text: string, filename: string, mime: string, withBom = false) => {

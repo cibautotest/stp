@@ -15,6 +15,7 @@ import javax.annotation.Resource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.io.BufferedReader;
@@ -68,9 +69,44 @@ public class YamlGeneratorService {
             "5. 用户步骤中的 [动态] 标记只用于判定缓存，不要保留在最终 YAML 的 prompt 文本里。\n" +
             "占位符规则（重要）：形如 ${name} 的占位符（美元符+花括号+名称）是参数引用，必须原样保留在生成 YAML 的 prompt / value 文本中，不得改写、翻译、拆分或替换为具体值；占位符不视为动态内容，不要因其添加 cacheable: false。";
 
+    /**
+     * 生成 YAML 时注入步骤上下文（仅当请求带 stepContexts 时追加）：
+     * 把上下文写进对应动作的 context 字段，不污染业务指令文本。
+     */
+    static final String STEP_CONTEXT_SYSTEM_PROMPT =
+            "\n步骤上下文规则（重要）：\n" +
+            "1. 用户消息末尾的【步骤上下文补充】只用于生成 YAML 的 context 字段，不是业务步骤，也不要写成动作。\n" +
+            "2. 某一步带有 [步骤上下文] 时，必须在该步骤对应的所有 flow 动作上添加 context 字段（YAML 字符串，可用 | 多行块），内容照抄上下文原文，不得改写、翻译、省略或合并；上下文中的 ${...} 占位符必须原样保留。\n" +
+            "3. 上下文只写在 context 字段里，绝不能写进 aiAct/aiTap/aiInput 等动作的提示词或 value 文本里。\n" +
+            "4. 上下文只属于它标注的那一步；该步拆出的多个动作都带同一 context；不要给没有标注上下文的步骤添加 context。\n" +
+            "5. 没有 [步骤上下文] 标注的步骤不要生成 context 字段。";
+
     private static final Pattern URL_PATTERN = Pattern.compile(
             "https?://[^\\s，,，\\u4e00-\\u9fa5]+"
     );
+
+    /** 组装实际发给模型的系统提示词：仅当带步骤上下文时追加 context 生成规则 */
+    static String buildSystemPrompt(String stepContexts) {
+        boolean hasContexts = com.smarttesting.platform.util.StepContexts.parseLenient(stepContexts).size() > 0;
+        return hasContexts ? YAML_SYSTEM_PROMPT + STEP_CONTEXT_SYSTEM_PROMPT : YAML_SYSTEM_PROMPT;
+    }
+
+    /**
+     * 组装用户消息：原样保留 nlp 文本，末尾追加步骤上下文补充（非空行序号 0-based → 展示为第 N+1 行）。
+     * 这样上下文不会混入业务步骤描述，模型可明确按行号对应到生成的动作上。
+     */
+    static String buildUserContent(String nlp, String stepContexts) {
+        Map<Integer, String> contexts = com.smarttesting.platform.util.StepContexts.parseLenient(stepContexts);
+        if (contexts.isEmpty()) return nlp;
+        StringBuilder sb = new StringBuilder(nlp);
+        sb.append("\n\n【步骤上下文补充（仅用于生成 YAML 的 context 字段，不是业务步骤）】\n");
+        for (Map.Entry<Integer, String> e : contexts.entrySet()) {
+            String ctx = e.getValue().trim();
+            if (ctx.isEmpty()) continue;
+            sb.append("- 第 ").append(e.getKey() + 1).append(" 行：[步骤上下文] ").append(ctx).append("\n");
+        }
+        return sb.toString().trim();
+    }
 
     @Resource
     private AiConfigService aiConfigService;
@@ -91,6 +127,11 @@ public class YamlGeneratorService {
      * 调用 AI 模型智能拆解步骤 + 匹配最合适的 action 类型
      */
     public String generateYaml(String nlp) {
+        return generateYaml(nlp, null);
+    }
+
+    /** 带步骤上下文生成 YAML（stepContexts 为 JSON 稀疏对象字符串；null/空时与旧行为一致） */
+    public String generateYaml(String nlp, String stepContexts) {
         if (nlp == null || nlp.isBlank()) {
             throw new IllegalArgumentException("NLP instruction must not be empty");
         }
@@ -105,11 +146,11 @@ public class YamlGeneratorService {
             JSONArray messages = new JSONArray();
             JSONObject system = new JSONObject();
             system.set("role", "system");
-            system.set("content", YAML_SYSTEM_PROMPT);
+            system.set("content", buildSystemPrompt(stepContexts));
             messages.add(system);
             JSONObject user = new JSONObject();
             user.set("role", "user");
-            user.set("content", nlp);
+            user.set("content", buildUserContent(nlp, stepContexts));
             messages.add(user);
             body.set("messages", messages);
             String apiUrl = config.getBaseUrl().replaceAll("/+$", "") + "/chat/completions";
@@ -130,6 +171,11 @@ public class YamlGeneratorService {
 
     /** Streams the model response and returns the complete response after the stream ends. */
     public String generateYamlStream(String nlp, Consumer<String> onReasoning, Consumer<String> onChunk) {
+        return generateYamlStream(nlp, null, onReasoning, onChunk);
+    }
+
+    /** 带步骤上下文流式生成 YAML（stepContexts 为 JSON 稀疏对象字符串；null/空时与旧行为一致） */
+    public String generateYamlStream(String nlp, String stepContexts, Consumer<String> onReasoning, Consumer<String> onChunk) {
         if (nlp == null || nlp.isBlank()) throw new IllegalArgumentException("NLP instruction must not be empty");
         AiConfig config = aiConfigService.getCurrentConfig();
         if (config == null || config.getApiKey() == null || config.getApiKey().isBlank()) throw new IllegalStateException("AI configuration is unavailable");
@@ -137,8 +183,8 @@ public class YamlGeneratorService {
             JSONObject body = new JSONObject();
             body.set("model", config.getModelName()); body.set("temperature", 0.1); body.set("stream", true);
             JSONArray messages = new JSONArray();
-            messages.add(new JSONObject().set("role", "system").set("content", YAML_SYSTEM_PROMPT));
-            messages.add(new JSONObject().set("role", "user").set("content", nlp)); body.set("messages", messages);
+            messages.add(new JSONObject().set("role", "system").set("content", buildSystemPrompt(stepContexts)));
+            messages.add(new JSONObject().set("role", "user").set("content", buildUserContent(nlp, stepContexts))); body.set("messages", messages);
             String apiUrl = config.getBaseUrl().replaceAll("/+$", "") + "/chat/completions";
             StringBuilder complete = new StringBuilder();
             HttpURLConnection connection = (HttpURLConnection) new URL(apiUrl).openConnection();

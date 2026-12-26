@@ -1,0 +1,29 @@
+version: '3.8'
+
+services:
+  # 执行节点 agent（与宿主机 Docker 通信，按平台下发的作业拉起引擎容器）
+  stp-agent:
+    image: stp-node:1226
+    container_name: stp-agent
+    restart: unless-stopped
+    volumes:
+      # 通过宿主机 Docker 套接字拉起作业容器（stp-job-<作业ID>）
+      - /var/run/docker.sock:/var/run/docker.sock
+      # 作业目录：必须挂载到宿主机，引擎容器要挂载其中的作业文件
+      - "C:/stp-jobs:/stp-jobs"
+    environment:
+      # 必须是 agent 容器内可达的平台地址；Linux 用宿主机 IP 或主机名，
+      # localhost 仅当容器使用 host 网络时可用
+      - STP_PLATFORM_URL=${STP_PLATFORM_URL:-http://host.docker.internal:8081}
+      - STP_NODE_TOKEN=${STP_NODE_TOKEN:-21f0e709e9b46319cc314841a5c8265ff4cb09645f3b69da28f66f15dba8e4b7}
+      # 可选：作业目录在容器内固定为 /stp-jobs
+      # - STP_JOBS_DIR=/stp-jobs
+      # Windows（Docker Desktop）必填：宿主机路径与容器内 /stp-jobs 不同，
+      # agent 会用该路径拼出传给 Docker 的挂载源（引擎容器要挂载作业目录）
+      - STP_JOBS_HOST_DIR=C:\stp-jobs
+      # 可选：节点名称、并发数、单作业资源上限（默认见 node-agent/README.md）
+      # - STP_NODE_NAME=node-1
+      # - STP_MAX_CONCURRENT=2
+      # - STP_MEMORY_LIMIT=2g
+      # - STP_CPU_LIMIT=2
+      # - STP_SHM_SIZE=1g

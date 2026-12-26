@@ -1,0 +1,283 @@
+[
+  {
+    "name": "默认收起：脚本面板不可见且无分隔线",
+    "pass": true,
+    "detail": {
+      "script": {
+        "x": 1402,
+        "y": 140,
+        "w": 0,
+        "h": 700,
+        "right": 1402
+      },
+      "handle": {
+        "x": 1376,
+        "y": 447,
+        "w": 26,
+        "h": 89,
+        "right": 1402
+      }
+    }
+  },
+  {
+    "name": "顶部含执行环境/用例变量且无描述区页签与环境行",
+    "pass": true,
+    "detail": {
+      "hasEnvTop": true,
+      "hasDescTabs": false,
+      "hasEnvRow": false,
+      "opsOrder": [
+        "[环境]",
+        "执行配置",
+        "用例变量 3",
+        "执行",
+        "保存",
+        "更多"
+      ]
+    }
+  },
+  {
+    "name": "顶部操作顺序为 [环境] 执行配置 用例变量 执行 保存 更多",
+    "pass": true,
+    "detail": {
+      "orderText": "[环境]|执行配置|用例变量 3|执行|保存|更多"
+    }
+  },
+  {
+    "name": "默认白色竖排脚本标签显示 Playwright 错误角标",
+    "pass": true,
+    "detail": {
+      "handleErr": "1"
+    }
+  },
+  {
+    "name": "描述内容区限宽 960 且居中",
+    "pass": true,
+    "detail": {
+      "descInner": {
+        "x": 356,
+        "y": 197,
+        "w": 960,
+        "h": 634,
+        "right": 1316
+      },
+      "desc": {
+        "x": 270,
+        "y": 140,
+        "w": 1132,
+        "h": 700,
+        "right": 1402
+      }
+    }
+  },
+  {
+    "name": "展开后左右约 50/50",
+    "pass": true,
+    "detail": {
+      "desc": 561,
+      "script": 561,
+      "ratio": 0.5
+    }
+  },
+  {
+    "name": "展开后标签隐藏、分隔线与折叠按钮出现",
+    "pass": true,
+    "detail": {
+      "handle": null,
+      "divider": {
+        "x": 831,
+        "y": 140,
+        "w": 10,
+        "h": 700,
+        "right": 841
+      }
+    }
+  },
+  {
+    "name": "拖拽分隔线可调整比例（在 30%-70% 内）",
+    "pass": true,
+    "detail": {
+      "desc": 711,
+      "script": 411,
+      "ratio": 0.366
+    }
+  },
+  {
+    "name": "双击分隔线恢复 50/50",
+    "pass": true,
+    "detail": {
+      "ratio": 0.5
+    }
+  },
+  {
+    "name": "编辑 Playwright 脚本后出现未保存状态",
+    "pass": true,
+    "detail": {
+      "saveDirty": false,
+      "dirtyFlag": 1
+    }
+  },
+  {
+    "name": "折叠后脚本面板宽度为 0",
+    "pass": true,
+    "detail": {
+      "script": {
+        "x": 1402,
+        "y": 140,
+        "w": 0,
+        "h": 700,
+        "right": 1402
+      }
+    }
+  },
+  {
+    "name": "折叠态标签显示脚本未保存圆点",
+    "pass": true,
+    "detail": {
+      "handleDirty": true
+    }
+  },
+  {
+    "name": "再次展开保留 Playwright 页签与编辑内容",
+    "pass": true,
+    "detail": {
+      "tab": "Playwright 脚本 1"
+    }
+  },
+  {
+    "name": "用例变量抽屉打开且展示已有变量",
+    "pass": true,
+    "detail": {
+      "initialRows": 3,
+      "drawerBox": {
+        "x": 600,
+        "y": 0,
+        "width": 840,
+        "height": 900
+      }
+    }
+  },
+  {
+    "name": "打开变量抽屉不会误标未保存（初始即已保存态）",
+    "pass": true,
+    "detail": {
+      "dirtyFlag": 0,
+      "footer": "已保存",
+      "saveDisabled": true
+    }
+  },
+  {
+    "name": "变量抽屉头部出现未保存标记",
+    "pass": true,
+    "detail": {
+      "head": "用例变量\n4 个变量\n未保存"
+    }
+  },
+  {
+    "name": "未保存关闭弹出三选确认",
+    "pass": true,
+    "detail": {
+      "confirmText": "用例变量未保存 用例变量有未保存的修改，是否保存后再关闭？ 取消 不保存 保存并关闭"
+    }
+  },
+  {
+    "name": "选择取消后留在抽屉且未保存编辑仍在",
+    "pass": true
+  },
+  {
+    "name": "选择不保存后抽屉关闭",
+    "pass": true
+  },
+  {
+    "name": "重新打开后草稿回退（未保存的变量被丢弃）",
+    "pass": true
+  },
+  {
+    "name": "抽屉底部保存成功且留在抽屉",
+    "pass": true,
+    "detail": {
+      "status": 200,
+      "caseVariables": "{\"订单\":{\"编号\":\"A001\",\"备注\":\"验证用备注\",\"渠道\":\"内网\",\"备注72893\":\"验证用备注\"}}"
+    }
+  },
+  {
+    "name": "保存后头部未保存标记清除、显示已保存",
+    "pass": true
+  },
+  {
+    "name": "保存并关闭：提交后抽屉关闭",
+    "pass": true
+  },
+  {
+    "name": "顶部用例变量按钮显示最新数量",
+    "pass": true,
+    "detail": {
+      "varsBtn": "用例变量 5"
+    }
+  },
+  {
+    "name": "测试地址修改后顶部保存按钮高亮显示未保存",
+    "pass": true,
+    "detail": {
+      "saveText": "保存 未保存"
+    }
+  },
+  {
+    "name": "有未保存修改离开页面弹出确认",
+    "pass": true,
+    "detail": {
+      "leaveText": "未保存提醒 当前页面有未保存的修改，离开后将丢失，确定离开吗？ 留在此页 离开"
+    }
+  },
+  {
+    "name": "选择留在此页仍停留在详情页",
+    "pass": true,
+    "detail": {
+      "url": "http://localhost:3000/#/detail/2135043420102561793"
+    }
+  },
+  {
+    "name": "1366 宽度顶部操作区不溢出视口且左侧标题可见",
+    "pass": true,
+    "detail": {
+      "opsRight": 1323,
+      "who": {
+        "x": 151,
+        "y": 66,
+        "w": 609,
+        "h": 49,
+        "right": 760
+      },
+      "opsWidth": 549
+    }
+  },
+  {
+    "name": "1280 宽度顶部操作区不溢出视口",
+    "pass": true,
+    "detail": {
+      "opsRight": 1238,
+      "who": {
+        "x": 150,
+        "y": 65,
+        "w": 525,
+        "h": 49,
+        "right": 675
+      }
+    }
+  },
+  {
+    "name": "窄屏展开为覆盖式（无分隔线、面板绝对定位）",
+    "pass": true,
+    "detail": {
+      "dividerDisplay": "none",
+      "scriptPosition": "absolute",
+      "script": {
+        "x": 144,
+        "y": 138,
+        "w": 720,
+        "h": 600,
+        "right": 864
+      }
+    }
+  }
+]

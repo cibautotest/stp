@@ -118,7 +118,7 @@ export const getReportSteps = (reportId: number | string) => {
 
 /** 停止报告对应的执行任务（节点作业取消 / 本地执行机转发取消） */
 export const cancelReport = (reportId: number | string) => {
-  return request.post<{ success: boolean }>(`/platform/reports/${encodeURIComponent(String(reportId))}/cancel`)
+  return request.post<{ success: boolean; warning?: string }>(`/platform/reports/${encodeURIComponent(String(reportId))}/cancel`)
 }
 
 export interface ReportQueryParams {

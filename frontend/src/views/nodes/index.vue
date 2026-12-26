@@ -37,12 +37,6 @@
         <el-table-column label="运行中作业" width="110" align="center">
           <template #default="{ row }">{{ row.runningJobIds?.length || 0 }}</template>
         </el-table-column>
-        <el-table-column label="本地镜像" min-width="220">
-          <template #default="{ row }">
-            <span v-if="!row.localImages?.length" class="muted">—</span>
-            <el-tag v-for="img in row.localImages" :key="img" size="small" class="image-tag">{{ img }}</el-tag>
-          </template>
-        </el-table-column>
         <el-table-column label="容量" width="140" align="center">
           <template #default="{ row }">{{ capacityText(row) }}</template>
         </el-table-column>
@@ -278,7 +272,6 @@ onMounted(fetchNodes)
   .publish-form { margin-bottom: 4px; }
   .hint { line-height: 1.5; color: var(--color-text-secondary); font-size: 12px; margin-bottom: 12px; }
   .muted { color: var(--color-text-secondary); }
-  .image-tag { margin: 2px 6px 2px 0; font-family: monospace; }
   .form-hint { margin-left: 12px; font-size: 12px; color: var(--color-text-secondary); }
   .token-block {
     margin-top: 16px;

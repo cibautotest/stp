@@ -29,6 +29,10 @@ public class DebugExecuteRequest {
     @Schema(description = "Natural-language instruction. Required unless executionMode is YAML.", maxLength = 20000)
     private String nlp;
 
+    @Size(max = 200000, message = "stepContexts length must be at most 200000")
+    @Schema(description = "Per-step supplementary context JSON object (NLP mode only)", maxLength = 200000)
+    private String stepContexts;
+
     @Schema(description = "Whether browser runs in headless mode")
     private Boolean headless;
 

@@ -125,6 +125,12 @@
         />
         <p v-if="!selections.length" class="steps-hint">还没有勾选任何参数化结果，右侧内容与原文一致。</p>
         <p v-else class="steps-hint">勾选 {{ selections.length }} 条，替换后的文本如下；点「采纳」才写回描述。</p>
+        <div v-if="contextItems.length" class="ctx-readonly">
+          <div class="ctx-readonly-title">本用例已配置 {{ contextItems.length }} 处步骤上下文（只读；参数化只替换步骤内取值，上下文随行保留）</div>
+          <div v-for="item in contextItems" :key="item.index" class="ctx-readonly-item" :title="item.text">
+            第 {{ item.index + 1 }} 步：{{ item.text }}
+          </div>
+        </div>
         <p v-if="pendingChoiceCount" class="steps-hint is-warn">
           有 {{ pendingChoiceCount }} 处取值在用例变量和环境变量里同名，尚未选择来源：采纳时这些文字保持原样，不做参数化。
         </p>
@@ -158,6 +164,7 @@ import {
   type ParamCard,
 } from '@/utils/parameterizeCards'
 import { caseVariablesTree, splitVariableName, VARIABLE_SOURCE_LABEL, variableSourceOf } from '@/utils/placeholder'
+import { parseStepContexts } from '@/utils/stepContexts'
 import {
   proposeParameterizationLocal, streamParameterize,
   type ParameterizeProposal,
@@ -181,12 +188,15 @@ const props = withDefaults(defineProps<{
   /** 用例变量 JSON 字符串（页面草稿）：候选同时来自用例变量与环境变量，变量名带 case. / env. 前缀 */
   caseVariables?: string | null
   source?: 'create' | 'detail'
+  /** 当前步骤上下文（JSON 稀疏对象）：只读展示，参数化只替换行内取值、不改行结构 */
+  stepContexts?: string
 }>(), {
   projectId: null,
   environmentId: null,
   environmentName: null,
   caseVariables: null,
   source: 'detail',
+  stepContexts: '{}',
 })
 
 const emit = defineEmits<{
@@ -207,6 +217,10 @@ const errorMsg = ref('')
 const aiSkipped = ref('')
 const environmentName = ref('')
 const reasoning = ref('')
+/** 只读展示已有步骤上下文（按步骤序号升序） */
+const contextItems = computed(() => Object.entries(parseStepContexts(props.stepContexts))
+  .map(([index, text]) => ({ index: Number(index), text: text.replace(/\s+/g, ' ').trim() }))
+  .sort((a, b) => a.index - b.index))
 const stages = ref<StageItem[]>([
   { key: 'exact', label: '本地精确匹配', state: 'pending', elapsedMs: 0 },
   { key: 'ai', label: 'AI 解析参数化', state: 'pending', elapsedMs: 0 },
@@ -496,6 +510,17 @@ watch(() => props.modelValue, (open) => {
 .preview-editor { flex: 1; }
 .preview-editor :deep(.cm-content) { font-size: 13px; }
 .steps-hint { margin: 8px 0 0; font-size: 12px; color: var(--color-text-secondary); }
+.ctx-readonly {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--border-radius-base);
+  background: var(--el-color-primary-light-9);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+.ctx-readonly-title { margin-bottom: 4px; font-weight: 600; color: var(--el-color-primary); }
+.ctx-readonly-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .footer-status { margin-right: 12px; color: var(--color-text-secondary); font-size: 13px; }
 
 @media (max-width: 1200px) {

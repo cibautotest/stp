@@ -59,4 +59,30 @@ class CaseDirectoryServiceTest {
         List<CaseDirectory> all = List.of(dir("root", null));
         assertEquals(Set.of("missing"), CaseDirectoryService.collectDescendantIds(all, "missing"));
     }
+
+    @Test
+    void validateMove_rejectsSelfAndDescendantAndOtherProject() {
+        List<CaseDirectory> all = List.of(
+                dir("root", null),
+                dir("child", "root"),
+                dir("grandchild", "child")
+        );
+        CaseDirectory self = all.get(0);
+        CaseDirectory child = all.get(1);
+        CaseDirectory other = dir("other", null);
+        other.setProjectId("p2");
+        all.get(0).setProjectId("p1");
+        child.setProjectId("p1");
+        all.get(2).setProjectId("p1");
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> CaseDirectoryService.validateMove("root", "p1", "root", self, all));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> CaseDirectoryService.validateMove("root", "p1", "grandchild", all.get(2), all));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> CaseDirectoryService.validateMove("root", "p1", "other", other, all));
+        // 移动到根目录（null）或合法父目录不抛异常
+        CaseDirectoryService.validateMove("root", "p1", null, null, all);
+        CaseDirectoryService.validateMove("grandchild", "p1", "root", self, all);
+    }
 }

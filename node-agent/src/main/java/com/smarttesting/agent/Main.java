@@ -58,7 +58,8 @@ public final class Main {
         jobStore.write(new JobPayload(jobId, image, 0, readEnvFile(envFile), content));
         Docker docker = new DockerCli();
         docker.run(DockerCli.runCommand(DockerCli.buildRunArgs(config, jobId,
-                jobStore.hostDirFor(jobId).toString(), image, readEnvFile(envFile))));
+                jobStore.hostDirFor(jobId).toString(), image, readEnvFile(envFile),
+                DockerCli.supportsHostGateway(docker), java.util.Collections.emptyList())));
 
         String container = DockerCli.containerName(jobId);
         while (docker.isRunning(container)) {

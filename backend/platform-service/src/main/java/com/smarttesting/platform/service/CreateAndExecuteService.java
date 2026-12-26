@@ -88,6 +88,8 @@ public class CreateAndExecuteService {
             testCase.setUrl(request.getTargetUrl().trim());
         }
         testCase.setStatus("PENDING");
+        testCase.setCreatedBy(userId);
+        testCase.setUpdatedBy(userId);
         testCase.setCreatedAt(LocalDateTime.now());
         testCase.setUpdatedAt(LocalDateTime.now());
         // 变量引用索引：nlp / yamlFlow / script / url 中的 

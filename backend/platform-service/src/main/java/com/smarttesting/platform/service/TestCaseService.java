@@ -9,9 +9,11 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.smarttesting.platform.entity.CaseCache;
 import com.smarttesting.platform.entity.Report;
 import com.smarttesting.platform.entity.TestCase;
+import com.smarttesting.platform.entity.User;
 import com.smarttesting.platform.mapper.CaseCacheMapper;
 import com.smarttesting.platform.mapper.ReportMapper;
 import com.smarttesting.platform.mapper.TestCaseMapper;
+import com.smarttesting.platform.mapper.UserMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,37 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
 
     @Resource
     private ReportMapper reportMapper;
+
+    @Resource
+    private UserMapper userMapper;
+
+    /** 批量补充创建人/更新人展示名（按 created_by / updated_by 查 users；无记录时保持空） */
+    public void fillUserNames(List<TestCase> cases) {
+        if (cases == null || cases.isEmpty()) return;
+        Set<Long> userIds = new LinkedHashSet<>();
+        for (TestCase tc : cases) {
+            if (tc == null) continue;
+            if (tc.getCreatedBy() != null) userIds.add(tc.getCreatedBy());
+            if (tc.getUpdatedBy() != null) userIds.add(tc.getUpdatedBy());
+        }
+        Map<Long, String> names = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            List<User> users = userMapper.selectBatchIds(userIds);
+            if (users != null) {
+                for (User user : users) {
+                    if (user == null || user.getId() == null) continue;
+                    String name = user.getDisplayName();
+                    if (name == null || name.isBlank()) name = user.getUsername();
+                    names.put(user.getId(), name);
+                }
+            }
+        }
+        for (TestCase tc : cases) {
+            if (tc == null) continue;
+            tc.setCreatedByName(tc.getCreatedBy() == null ? null : names.get(tc.getCreatedBy()));
+            tc.setUpdatedByName(tc.getUpdatedBy() == null ? null : names.get(tc.getUpdatedBy()));
+        }
+    }
 
     /** 批量补充用例最近报告状态（按 last_report_id 查 reports.status；不改变存储字段） */
     public void fillLastReportStatus(List<TestCase> cases) {
@@ -83,6 +116,10 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
         for (int i = 0; i < texts.length; i++) {
             // 录制脚本：整行注释里的示例占位符（如头部说明里的 ${name}）不算引用
             names.addAll(PlaceholderScanner.names(i == 2 ? PlaceholderScanner.stripLineComments(texts[i]) : texts[i]));
+        }
+        // 步骤级补充上下文中也可能引用 ${env.x} / ${case.x}
+        for (String contextText : com.smarttesting.platform.util.StepContexts.valuesLenient(testCase.getStepContexts())) {
+            names.addAll(PlaceholderScanner.names(contextText));
         }
         return names.isEmpty() ? null : String.join("\n", names);
     }
@@ -229,6 +266,23 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
         caseCacheMapper.delete(new QueryWrapper<CaseCache>().eq("case_id", caseId));
     }
 
+    /** 删除单个分片缓存（cacheKey = env_{环境ID} / base） */
+    public void deleteShardedCache(String caseId, String cacheKey) {
+        caseCacheMapper.delete(new QueryWrapper<CaseCache>()
+                .eq("case_id", caseId).eq("cache_key", cacheKey));
+    }
+
+    /** 清除用例单一缓存（test_cases.cache_content）：updateById 忽略 null，需显式置空 */
+    public void clearSingleCache(String caseId) {
+        baseMapper.update(null, new UpdateWrapper<TestCase>().eq("id", caseId).set("cache_content", null));
+    }
+
+    /** 删除全部缓存：单一缓存 + 所有环境分片 */
+    public void clearAllCaches(String caseId) {
+        clearSingleCache(caseId);
+        deleteShardedCaches(caseId);
+    }
+
     /** 清除用例的执行环境：updateById 忽略 null 字段，清除必须显式置空才能落库 */
     /**
      * 保存时校验并写入用例变量（openspec/changes/case-variables design D1）。
@@ -265,14 +319,25 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
             if (nlp == null || nlp.isBlank()) continue;
             total++;
             try {
-                String standardized = nlpStandardizationService.standardize(nlp);
-                if (standardized != null && !standardized.isBlank() && !standardized.equals(nlp)) {
-                    tc.setNlp(standardized);
-                    // NLP 变更同步失效录制脚本（与单条编辑的 STALE 语义一致）
-                    if (tc.getScript() != null && !tc.getScript().isBlank()
-                            && "RECORDED".equalsIgnoreCase(tc.getScriptStatus())) {
-                        tc.setScriptStatus("STALE");
-                        log.info("[TestCase] 批量标准化变更 NLP，录制脚本置为 STALE: caseId={}", tc.getId());
+                com.smarttesting.platform.service.NlpStandardizationService.StandardizeResult standardized =
+                        nlpStandardizationService.standardizeWithContexts(nlp, tc.getStepContexts());
+                String nextNlp = standardized == null ? null : standardized.getNlp();
+                String nextContexts = standardized == null ? null : standardized.getStepContexts();
+                boolean nlpChanged = nextNlp != null && !nextNlp.isBlank() && !nextNlp.equals(nlp);
+                boolean contextsChanged = nextContexts != null && !nextContexts.equals(
+                        tc.getStepContexts() == null || tc.getStepContexts().isBlank() ? "{}" : tc.getStepContexts());
+                if (nlpChanged || contextsChanged) {
+                    if (nlpChanged) {
+                        tc.setNlp(nextNlp);
+                        // NLP 变更同步失效录制脚本（与单条编辑的 STALE 语义一致）
+                        if (tc.getScript() != null && !tc.getScript().isBlank()
+                                && "RECORDED".equalsIgnoreCase(tc.getScriptStatus())) {
+                            tc.setScriptStatus("STALE");
+                            log.info("[TestCase] 批量标准化变更 NLP，录制脚本置为 STALE: caseId={}", tc.getId());
+                        }
+                    }
+                    if (nextContexts != null && !nextContexts.equals(tc.getStepContexts())) {
+                        tc.setStepContexts(nextContexts);
                     }
                     refreshVariableRefs(tc);
                     updateById(tc);

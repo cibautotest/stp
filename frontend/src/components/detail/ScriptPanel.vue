@@ -22,6 +22,15 @@
           @click="emit('save-script')"
         >保存脚本</el-button>
       </template>
+      <button
+        v-if="collapsible"
+        type="button"
+        class="collapse-btn"
+        title="收起脚本面板"
+        @click="emit('collapse')"
+      >
+        <el-icon><ArrowRight /></el-icon>
+      </button>
     </div>
 
     <!-- YAML 原始内容（只读占位符感知编辑器） -->
@@ -128,6 +137,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { ArrowRight } from '@element-plus/icons-vue'
 import { CodeViewer, PlaceholderEditor } from '@/components/code'
 import { analyzeScript } from '@/utils/script-diagnostics'
 import type { PlaceholderResolution } from '@/types'
@@ -149,6 +159,8 @@ const props = withDefaults(defineProps<{
   environmentName?: string | null
   /** 当前环境的嵌套变量树；传入即启用录制脚本编辑器的 `${` 内逐级补全 */
   variables?: JsonValue | null
+  /** 是否显示收起按钮（详情页展开时传入） */
+  collapsible?: boolean
 }>(), {
   yaml: '',
   script: '',
@@ -158,17 +170,24 @@ const props = withDefaults(defineProps<{
   placeholderResolution: undefined,
   environmentName: null,
   variables: undefined,
+  collapsible: false,
 })
 
 const emit = defineEmits<{
   (e: 'update:script', value: string): void
   (e: 'save-script'): void
+  (e: 'collapse'): void
 }>()
 
 const activeTab = ref<'yaml' | 'code'>('yaml')
 const problemsOpen = ref(false)
 const editorRef = ref<InstanceType<typeof CodeViewer>>()
 const cursor = ref({ line: 1, column: 1 })
+
+defineExpose({
+  /** 供详情页在脚本生成回写后切回 YAML 页签 */
+  setActiveTab: (tab: 'yaml' | 'code') => { activeTab.value = tab },
+})
 
 const issues = computed(() => analyzeScript(props.script || ''))
 const errorCount = computed(() => issues.value.filter(i => i.severity === 'error').length)
@@ -220,6 +239,28 @@ const copyScript = async () => {
   }
 
   h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
+
+  .collapse-btn {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-left: 2px;
+    border: 1px solid var(--color-primary);
+    border-radius: 6px;
+    background: var(--color-primary);
+    color: var(--color-bg-card);
+    cursor: pointer;
+    transition: all var(--duration-fast) var(--ease-standard);
+
+    .el-icon { font-size: 13px; }
+
+    &:hover {
+      border-color: var(--color-primary-text);
+      background: var(--color-primary-text);
+    }
+  }
 }
 
 .grow { flex: 1; }

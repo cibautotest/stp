@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** GET /cases/{id}/caches：单一缓存 + 分片列表；用例不存在 404 */
@@ -58,5 +60,66 @@ class TestCaseCacheViewTest {
     void notFound() {
         when(testCaseService.getById("c9")).thenReturn(null);
         assertThat(controller.getCaches("c9").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("删除单个分片缓存")
+    void deleteShard() {
+        TestCase tc = new TestCase();
+        tc.setId("c1");
+        when(testCaseService.getById("c1")).thenReturn(tc);
+
+        ResponseEntity<?> resp = controller.deleteCacheShard("c1", "env_e1");
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(testCaseService).deleteShardedCache("c1", "env_e1");
+    }
+
+    @Test
+    @DisplayName("非法分片 key → 400，不删除")
+    void deleteShardInvalidKey() {
+        TestCase tc = new TestCase();
+        tc.setId("c1");
+        when(testCaseService.getById("c1")).thenReturn(tc);
+
+        ResponseEntity<?> resp = controller.deleteCacheShard("c1", "env.bad/key");
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(testCaseService, never()).deleteShardedCache("c1", "env.bad/key");
+    }
+
+    @Test
+    @DisplayName("删除单一基础缓存")
+    void deleteLegacyCache() {
+        TestCase tc = new TestCase();
+        tc.setId("c1");
+        when(testCaseService.getById("c1")).thenReturn(tc);
+
+        ResponseEntity<?> resp = controller.deleteCache("c1");
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(testCaseService).clearSingleCache("c1");
+    }
+
+    @Test
+    @DisplayName("删除全部缓存（基础 + 分片）")
+    void deleteAllCaches() {
+        TestCase tc = new TestCase();
+        tc.setId("c1");
+        when(testCaseService.getById("c1")).thenReturn(tc);
+
+        ResponseEntity<?> resp = controller.deleteAllCaches("c1");
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(testCaseService).clearAllCaches("c1");
+    }
+
+    @Test
+    @DisplayName("删除缓存：用例不存在 → 404")
+    void deleteCacheNotFound() {
+        when(testCaseService.getById("c9")).thenReturn(null);
+        assertThat(controller.deleteCache("c9").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(controller.deleteCacheShard("c9", "env_e1").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(controller.deleteAllCaches("c9").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 }

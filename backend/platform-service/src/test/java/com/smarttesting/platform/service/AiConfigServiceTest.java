@@ -35,6 +35,51 @@ class AiConfigServiceTest {
         assertThat(model.getApiKey()).isEqualTo("sk-exec");
         assertThat(model.getModelName()).isEqualTo("qwen3-vl-plus");
         assertThat(model.getModelFamily()).isEqualTo("qwen3-vl");
+        assertThat(model.getVisionModelName()).isNull();
+        assertThat(model.getVisionBaseUrl()).isNull();
+    }
+
+    @Test
+    @DisplayName("仅配置视觉识别模型：执行规划模型未配置时，执行规划与视觉识别都使用视觉模型")
+    void visionOnlyFallsBackToExecutionModel() {
+        AiConfig config = new AiConfig();
+        config.setVisionBaseUrl("https://vision.example.com/v1");
+        config.setVisionApiKey("sk-vision");
+        config.setVisionModelName("qwen-vl-max");
+        config.setVisionModelFamily("qwen-vl");
+
+        ExecuteRequest.ExecutionModel model = AiConfigService.toExecutionModel(config);
+
+        assertThat(model).isNotNull();
+        assertThat(model.getBaseUrl()).isEqualTo("https://vision.example.com/v1");
+        assertThat(model.getApiKey()).isEqualTo("sk-vision");
+        assertThat(model.getModelName()).isEqualTo("qwen-vl-max");
+        assertThat(model.getModelFamily()).isEqualTo("qwen-vl");
+        assertThat(model.getVisionBaseUrl()).isEqualTo("https://vision.example.com/v1");
+        assertThat(model.getVisionModelName()).isEqualTo("qwen-vl-max");
+    }
+
+    @Test
+    @DisplayName("执行规划模型与视觉识别模型同时配置：执行规划用执行模型，视觉识别用视觉模型")
+    void visionModelKeepsExecutionModelSeparate() {
+        AiConfig config = new AiConfig();
+        config.setExecBaseUrl("https://exec.example.com/v1");
+        config.setExecApiKey("sk-exec");
+        config.setExecModelName("qwen3-vl-plus");
+        config.setExecModelFamily("qwen3-vl");
+        config.setVisionBaseUrl("https://vision.example.com/v1");
+        config.setVisionApiKey("sk-vision");
+        config.setVisionModelName("qwen-vl-max");
+        config.setVisionModelFamily("qwen-vl");
+
+        ExecuteRequest.ExecutionModel model = AiConfigService.toExecutionModel(config);
+
+        assertThat(model).isNotNull();
+        assertThat(model.getModelName()).isEqualTo("qwen3-vl-plus");
+        assertThat(model.getVisionBaseUrl()).isEqualTo("https://vision.example.com/v1");
+        assertThat(model.getVisionApiKey()).isEqualTo("sk-vision");
+        assertThat(model.getVisionModelName()).isEqualTo("qwen-vl-max");
+        assertThat(model.getVisionModelFamily()).isEqualTo("qwen-vl");
     }
 
     @Test

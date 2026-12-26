@@ -17,6 +17,8 @@ import {
   buildParamOverrides,
   environmentTree,
   setActiveVariables,
+  searchVariableCandidates,
+  namespacedTree,
   type PathCandidate,
 } from './placeholder'
 import type { JsonObject } from './variableTree'
@@ -160,6 +162,42 @@ describe('路径补全', () => {
     expect(withClose).not.toBeNull()
 
     expect(completePlaceholder('无占位符', 4, leaf)).toBeNull()
+  })
+})
+
+describe('变量名模糊搜索（首弹搜索框）', () => {
+  it('全部叶子按路径 / 值不区分大小写匹配，路径命中排在仅值命中之前', () => {
+    const root = {
+      baseUrl: 'http://uat',
+      贷款: [{ 贷款编号: '1212', 主贷人: { 姓名: '张四' } }],
+      备注: 'baseinfo',
+    }
+    // 路径命中（baseUrl）排在仅值命中（备注 → baseinfo）之前
+    const byPath = searchVariableCandidates(root, 'BASE')
+    expect(byPath.map((c) => c.path)).toEqual(['baseUrl', '备注'])
+    // 仅值命中
+    expect(searchVariableCandidates(root, '1212').map((c) => c.path)).toEqual(['贷款[0].贷款编号'])
+    // 中文路径匹配
+    expect(searchVariableCandidates(root, '姓名').map((c) => c.path)).toEqual(['贷款[0].主贷人.姓名'])
+    // 空关键字 / 空树
+    expect(searchVariableCandidates(root, '   ')).toEqual([])
+    expect(searchVariableCandidates(null, 'a')).toEqual([])
+    // 结果上限
+    expect(searchVariableCandidates(root, 'e', 1)).toHaveLength(1)
+  })
+
+  it('带来源的虚拟树：结果路径保留 case. / env. 前缀并带 source；普通树无来源', () => {
+    const namespaced = namespacedTree(
+      { 订单: { 编号: '1001' } },
+      { baseUrl: 'http://uat', 订单: { 编号: '2002' } },
+    )
+    const hits = searchVariableCandidates(namespaced, '编号')
+    expect(hits.map((c) => c.path)).toEqual(['case.订单.编号', 'env.订单.编号'])
+    expect(hits.map((c) => c.source)).toEqual(['case', 'env'])
+    expect(hits[0]).toMatchObject({ label: 'case.订单.编号', kind: 'leaf', value: '1001' })
+
+    const plain = searchVariableCandidates({ baseUrl: 'http://uat' }, 'base')
+    expect(plain).toEqual([{ label: 'baseUrl', kind: 'leaf', path: 'baseUrl', value: 'http://uat', source: undefined }])
   })
 })
 

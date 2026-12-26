@@ -58,6 +58,8 @@ export const useCaseStore = defineStore('cases', () => {
     name: string
     description?: string
     nlp: string
+    /** 步骤级补充上下文 JSON 稀疏对象（键为 nlp 非空行 0-based 序号） */
+    stepContexts?: string
     yamlFlow?: string
     /** 参数定义 JSON 数组字符串 */
     params?: string

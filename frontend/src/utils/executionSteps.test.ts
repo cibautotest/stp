@@ -27,6 +27,14 @@ describe('executionSteps 自动选中规则', () => {
     expect(resolveDisplayStep(steps, null, true)?.index).toBe(2)
   })
 
+  it('步骤 0（打开页面）可被自动选中与锁定查看', () => {
+    const steps = [step(0, 'success'), step(1, 'running'), step(2, 'pending')]
+    expect(pickAutoStepIndex(steps, false)).toBe(0)
+    expect(resolveDisplayStep(steps, null, false)?.index).toBe(0)
+    expect(resolveDisplayStep(steps, 0, false)?.index).toBe(0)
+    expect(resolveDisplayStep([step(0, 'success'), step(1, 'success')], null, true)?.index).toBe(1)
+  })
+
   it('isCompletedStep 与耗时格式化', () => {
     expect(isCompletedStep(step(1, 'success'))).toBe(true)
     expect(isCompletedStep(step(1, 'error'))).toBe(true)

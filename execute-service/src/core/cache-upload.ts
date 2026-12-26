@@ -6,6 +6,9 @@ import { logger } from '../utils/logger.js';
 /** 缓存回传的内部接口类别：用例缓存 / 登录缓存 */
 export type CacheUploadKind = 'caches' | 'login-caches';
 
+/** 缓存回传结果：成功 / 本地无文件 / 请求失败（失败只告警，不抛出） */
+export type CacheUploadResult = 'uploaded' | 'missing' | 'failed';
+
 /**
  * 把"报告上传地址"（…/internal/reports）换成缓存回传地址：
  * …/internal/caches/{id}[?cacheKey=…] 或 …/internal/login-caches/{id}
@@ -26,7 +29,7 @@ export async function uploadCacheFile(
   id: string,
   file: string,
   cacheKey?: string,
-): Promise<'uploaded' | 'missing'> {
+): Promise<CacheUploadResult> {
   let content: Buffer;
   try {
     content = await fs.readFile(file);
@@ -45,6 +48,23 @@ export async function uploadCacheFile(
     if (!response.ok) throw new Error(`cache upload HTTP ${response.status}`);
   } catch (err) {
     logger.warn({ kind, id, cacheKey, err }, 'cache upload failed');
+    return 'failed';
   }
   return 'uploaded';
+}
+
+/**
+ * 上传成功后删除本地缓存文件，避免平台删除缓存后仍被本地旧文件命中。
+ * 文件不存在视为已清理；删除失败只告警，不向上抛出。
+ */
+export async function removeCacheFileIfExists(file: string): Promise<boolean> {
+  try {
+    await fs.unlink(file);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      logger.warn({ file, err }, 'cache file cleanup failed');
+    }
+    return false;
+  }
 }

@@ -23,6 +23,8 @@ export interface Environment {
   baseUrl?: string
   /** 环境变量：嵌套 JSON 对象字符串（叶子保留原类型，按路径引用） */
   variables?: string
+  /** 域名解析映射：JSON 对象字符串（域名 → IPv4），仅平台节点执行时注入容器 /etc/hosts */
+  hostMapping?: string
   /** 变量来源：JSON 对象字符串（变量路径 → manual 手工 / import 导入 / plugin 插件录制），只用于展示 */
   variableSources?: string
   /** 环境默认登录账户（login_methods.id）：未单独指定账户的用例执行时用它登录 */
@@ -101,6 +103,8 @@ export interface TestCase {
   name?: string
   description?: string
   nlp?: string
+  /** 步骤级补充上下文 JSON 稀疏对象（键为 nlp 非空行 0-based 序号，值为 context 文本） */
+  stepContexts?: string
   yamlFlow?: string
   /** 测试地址：用例级权威目标地址，执行下发时优先于脚本内 web.url */
   url?: string
@@ -125,6 +129,11 @@ export interface TestCase {
   lastReportStatus?: string | null
   cacheContent?: string
   createdAt?: string
+  createdBy?: number
+  createdByName?: string
+  updatedBy?: number
+  updatedByName?: string
+  updatedAt?: string
   executedAt?: string
 }
 
@@ -246,11 +255,16 @@ export interface AIConfig {
   browserMode: 'headless' | 'headful'
   /** CODE 执行步骤截图模式：ERROR=仅失败/AI兜底步骤（默认），ALL=全步骤截图 */
   codeScreenshotMode?: 'ERROR' | 'ALL'
-  /** 执行模型（可选）：由平台随执行请求下发给执行端；execModelName 为空表示未配置 */
+  /** 执行规划模型（可选）：由平台随执行请求下发给执行端；execModelName 为空表示未配置 */
   execBaseUrl?: string
   execApiKey?: string
   execModelName?: string
   execModelFamily?: string
+  /** 视觉识别模型（优先配置，可选）：可独立配置；执行规划模型未配置时执行沿用视觉识别模型 */
+  visionBaseUrl?: string
+  visionApiKey?: string
+  visionModelName?: string
+  visionModelFamily?: string
 }
 
 // Flow步骤类型（Midscene 全量 action 类型）

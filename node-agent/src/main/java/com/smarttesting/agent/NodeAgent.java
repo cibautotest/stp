@@ -50,6 +50,7 @@ public final class NodeAgent {
     private final Semaphore slots;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final List<Thread> threads = new ArrayList<>();
+    private volatile Boolean hostGatewaySupported;
 
     public NodeAgent(Config config, Docker docker, Platform platform, JobStore jobStore) {
         this.config = config;
@@ -175,8 +176,14 @@ public final class NodeAgent {
         try {
             DockerCli.requireValidJobId(job.jobId);
             jobStore.write(job);
+            Map<String, String> env = rewritePlatformUrls(job.env, config.platformUrl);
+            List<String> extraHosts = DockerCli.sanitizeExtraHosts(job.extraHosts);
+            if (job.extraHosts != null && extraHosts.size() < job.extraHosts.size()) {
+                log.warn("作业 extraHosts 含非法条目已忽略: jobId={}, total={}, valid={}",
+                        job.jobId, job.extraHosts.size(), extraHosts.size());
+            }
             docker.run(DockerCli.runCommand(DockerCli.buildRunArgs(
-                    config, job.jobId, jobStore.hostDirFor(job.jobId).toString(), job.image, job.env)));
+                    config, job.jobId, jobStore.hostDirFor(job.jobId).toString(), job.image, env, hostGatewaySupported(), extraHosts)));
         } catch (IllegalArgumentException | IOException | DockerException e) {
             releaseSlot();
             log.warn("作业启动失败: jobId={}, error={}", job.jobId, e.getMessage());
@@ -188,6 +195,72 @@ public final class NodeAgent {
         tracked.put(job.jobId, new TrackedJob(job.jobId, startedAt, job.maxRuntimeSec));
         log.info("作业已启动: jobId={}, image={}", job.jobId, job.image);
         reportQuietly(job.jobId, JobEvent.started(startedAt));
+    }
+
+    /**
+     * Docker 守护进程是否支持 --add-host host-gateway（需 20.10+）；节点运行期间版本不变，只探测一次。
+     * 老版本不支持时省略该参数，避免 docker run 报 invalid ip address in add-host。
+     */
+    private boolean hostGatewaySupported() {
+        Boolean value = hostGatewaySupported;
+        if (value == null) {
+            value = DockerCli.supportsHostGateway(docker);
+            if (!value) {
+                log.warn("Docker 版本不支持 host-gateway（需 20.10+，当前版本: {}），作业容器不注入 host.docker.internal 映射；平台回调地址已重写为 STP_PLATFORM_URL",
+                        safeDockerVersion());
+            }
+            hostGatewaySupported = value;
+        }
+        return value;
+    }
+
+    /**
+     * 作业容器的平台回调地址：平台默认按 {@code host.docker.internal} 下发（Windows Docker Desktop 可解析，
+     * Linux 默认不可解析）。agent 的 {@code STP_PLATFORM_URL} 是节点上已验证可达的平台地址，
+     * 这里把环境变量中以平台 base 开头的 URL 统一重写为 agent 的平台地址，覆盖所有 PLATFORM_* 回调/上报地址。
+     */
+    static Map<String, String> rewritePlatformUrls(Map<String, String> env, String platformUrl) {
+        Map<String, String> result = new java.util.LinkedHashMap<>(env == null ? java.util.Collections.emptyMap() : env);
+        String target = stripTrailingSlash(platformUrl);
+        if (target.isEmpty()) return result;
+        String source = stripTrailingSlash(result.get("PLATFORM_BASE_URL"));
+        if (source.isEmpty()) {
+            for (Map.Entry<String, String> entry : result.entrySet()) {
+                if (!entry.getKey().startsWith("PLATFORM_")) continue;
+                String origin = urlOrigin(entry.getValue());
+                if (!origin.isEmpty()) {
+                    source = origin;
+                    break;
+                }
+            }
+        }
+        if (source.isEmpty()) return result;
+        for (Map.Entry<String, String> entry : result.entrySet()) {
+            if (!entry.getKey().startsWith("PLATFORM_")) continue;
+            String value = entry.getValue();
+            if (value == null) continue;
+            if (value.equals(source)) {
+                entry.setValue(target);
+            } else if (value.startsWith(source + "/")) {
+                entry.setValue(target + value.substring(source.length()));
+            }
+        }
+        result.put("PLATFORM_BASE_URL", target);
+        return result;
+    }
+
+    private static String stripTrailingSlash(String url) {
+        return url == null ? "" : url.trim().replaceAll("/+$", "");
+    }
+
+    /** 提取 URL 的 scheme://authority；不是绝对 http(s) URL 时返回空串 */
+    private static String urlOrigin(String url) {
+        if (url == null) return "";
+        String value = url.trim();
+        if (!value.startsWith("http://") && !value.startsWith("https://")) return "";
+        int schemeEnd = value.indexOf("://") + 3;
+        int pathStart = value.indexOf('/', schemeEnd);
+        return pathStart < 0 ? value : value.substring(0, pathStart);
     }
 
     // ── 监视 ──

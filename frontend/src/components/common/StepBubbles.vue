@@ -18,6 +18,7 @@
         },
       ]"
       :draggable="editable && dragReadyId === step.id"
+      :data-editing="editingId === step.id ? 'true' : undefined"
       @dragstart="onDragStart($event, index)"
       @dragend="onDragEnd"
       @dragover="onDragOver($event, index)"
@@ -33,28 +34,63 @@
       </span>
       <span class="bubble-index">{{ index + 1 }}</span>
       <div class="bubble-body">
-        <div class="bubble-head">
+        <div v-if="hasStepMeta(step)" class="bubble-head">
           <!-- 操作类型未知（method 为空，如已落库的用例描述）时不显示类型标签 -->
           <span v-if="step.method" class="bubble-method" :title="METHOD_LABELS[step.method] || ''">{{ step.method }}</span>
           <span v-if="step.method === FORM_FILL_METHOD" class="bubble-method-label">{{ METHOD_LABELS[FORM_FILL_METHOD] }}</span>
           <span v-if="isDynamic(step.instruction)" class="bubble-flag is-dynamic">动态</span>
           <span v-if="step.status === 'needs_confirmation'" class="bubble-flag is-confirm">待确认</span>
           <span v-else-if="step.status === 'manual_review'" class="bubble-flag is-review">需人工检查</span>
+          <span v-if="!canEditContext && hasContext(step)" class="bubble-flag is-context">上下文</span>
+        </div>
+
+        <!-- 步骤操作与上下文入口：悬浮在气泡右上角，不参与文档流，不额外占用高度 -->
+        <span class="bubble-tools" :class="{ 'is-visible': editingId === step.id || contextEditingId === step.id }">
+          <el-button
+            v-if="canEditContext"
+            link
+            size="small"
+            class="bubble-ctx-btn"
+            :class="{ 'has-context': hasContext(step) }"
+            :title="hasContext(step) ? '编辑此步骤的补充上下文' : '为此步骤添加补充上下文（不作为业务步骤描述）'"
+            :aria-label="hasContext(step) ? '编辑此步骤的补充上下文' : '为此步骤添加补充上下文'"
+            @click.stop="toggleContextEditor(step.id)"
+          >
+            <el-icon><Document /></el-icon>
+          </el-button>
           <span v-if="editable" class="bubble-actions">
-            <el-button link size="small" :disabled="index === 0" title="上移" @click="move(index, -1)">
+            <el-button link size="small" type="primary" class="bubble-insert-btn" title="在此步骤上方插入步骤" @click.stop="insertAt(index)">
+              <el-icon><Plus /></el-icon>上方
+            </el-button>
+            <el-button link size="small" type="primary" class="bubble-insert-btn" title="在此步骤下方插入步骤" @click.stop="insertAt(index + 1)">
+              <el-icon><Plus /></el-icon>下方
+            </el-button>
+            <el-button link size="small" :disabled="index === 0" title="上移" @click.stop="move(index, -1)">
               <el-icon><ArrowUp /></el-icon>
             </el-button>
-            <el-button link size="small" :disabled="index === modelValue.length - 1" title="下移" @click="move(index, 1)">
+            <el-button link size="small" :disabled="index === modelValue.length - 1" title="下移" @click.stop="move(index, 1)">
               <el-icon><ArrowDown /></el-icon>
             </el-button>
-            <el-button link size="small" type="danger" title="删除此步骤" @click="remove(index)">
+            <el-button link size="small" type="danger" title="删除此步骤" @click.stop="remove(index)">
               <el-icon><Delete /></el-icon>
             </el-button>
           </span>
-        </div>
+        </span>
 
+        <!-- 传入变量树时用占位符编辑器：与文本编辑一致，输入 ${ 可联想环境变量 / 用例变量 -->
+        <PlaceholderEditor
+          v-if="editingId === step.id && variables !== undefined"
+          :value="step.instruction"
+          :ref="(el) => setEditorRef(step.id, el)"
+          class="bubble-input"
+          :min-rows="1"
+          :variables="variables"
+          :resolution="resolution"
+          :environment-name="environmentName"
+          @update:value="(v: string) => applyEdit(step.id, v)"
+        />
         <el-input
-          v-if="editingId === step.id"
+          v-else-if="editingId === step.id"
           :model-value="step.instruction"
           type="textarea"
           :autosize="{ minRows: 1, maxRows: 6 }"
@@ -67,7 +103,7 @@
           class="bubble-text"
           :class="{ 'is-editable': editable }"
           :title="editable ? '点击编辑此步骤' : ''"
-          @click="editable && (editingId = step.id)"
+          @click="editable && startEdit(step.id)"
         >
           <template v-if="step.instruction">
             <template v-for="(seg, si) in tokenize(step.instruction)" :key="si">
@@ -128,6 +164,50 @@
           <span v-else class="bubble-blank">（空步骤，保存时会被忽略）</span>
         </div>
 
+        <!-- 步骤级补充上下文：独立于业务步骤描述，仅作为该步 Midscene 提示 -->
+        <div
+          v-if="hasContext(step) && contextEditingId !== step.id"
+          class="bubble-context-preview"
+          :title="step.context"
+          :class="{ 'is-editable': canEditContext }"
+          @click.stop="canEditContext && toggleContextEditor(step.id)"
+        >
+          <span class="ctx-label">上下文</span>
+          <span class="ctx-text">{{ contextExcerpt(step.context) }}</span>
+        </div>
+        <div
+          v-if="canEditContext && contextEditingId === step.id"
+          class="bubble-context-box"
+          data-ctx-editing="true"
+          @click.stop
+        >
+          <div class="ctx-head">
+            <span class="ctx-title">步骤上下文（仅作为该步 AI 提示，不进入步骤描述）</span>
+            <span class="ctx-count" :class="{ 'is-over': contextLength(step) > MAX_STEP_CONTEXT_LENGTH }">
+              {{ contextLength(step) }}/{{ MAX_STEP_CONTEXT_LENGTH }}
+            </span>
+          </div>
+          <PlaceholderEditor
+            v-if="variables !== undefined"
+            :value="step.context ?? ''"
+            class="ctx-input"
+            :min-rows="2"
+            :variables="variables"
+            :resolution="resolution"
+            :environment-name="environmentName"
+            @update:value="(v: string) => applyContextEdit(step.id, v)"
+          />
+          <el-input
+            v-else
+            :model-value="step.context ?? ''"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 6 }"
+            class="ctx-input"
+            placeholder="补充这一步的执行上下文，例如：这是一个很长的下拉选项框，看不到目标选项时先向下滚动再匹配"
+            @update:model-value="(v: string) => applyContextEdit(step.id, v)"
+          />
+        </div>
+
         <!-- 表单批量填写：把「输入[字段]=值」拆成一行一个字段，一眼看清要填哪些控件 -->
         <div v-if="step.method === FORM_FILL_METHOD" class="bubble-form">
           <span v-for="(row, ri) in formFillRows(step)" :key="ri" class="form-row">
@@ -147,21 +227,27 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { ArrowUp, ArrowDown, Delete, Rank } from '@element-plus/icons-vue'
+import { ArrowUp, ArrowDown, Delete, Rank, Document, Plus } from '@element-plus/icons-vue'
+import { PlaceholderEditor } from '@/components/code'
 import {
-  tokenizeInstruction, normalizeInstruction, moveStep, dropStep, isDynamicInstruction,
+  tokenizeInstruction, normalizeInstruction, moveStep, dropStep, insertStep, isDynamicInstruction,
   formFillRows, METHOD_LABELS, FORM_FILL_METHOD, FORM_FILL_TYPE_LABELS, isFormFillInstruction,
   type BubbleStep, type DropPosition,
 } from '@/utils/stepBubbles'
+import { MAX_STEP_CONTEXT_LENGTH } from '@/utils/stepContexts'
 import type { ParameterPicker } from '@/composables/useParameterCandidates'
+import type { JsonValue } from '@/utils/variableTree'
+import type { PlaceholderResolution } from '@/types'
 
 /**
  * 结构化步骤的气泡列表：每个气泡一个逻辑操作，展示 Midscene 操作类型，参数变量高亮。
  * 可编辑（改指令 / 上下移 / 删除 / 新增），编辑结果通过 v-model 回传；
  * 气泡里的指令就是 NLP 文本里的一行，调用方用 stepsToNlp 合成文本。
  * 传入 picker 后，推测出来的参数可以点击换成其它候选或自定义变量。
+ * 传入 variables（带来源的变量树）时，气泡编辑使用占位符编辑器：
+ * 输入 `${` 联想环境变量 / 用例变量、路径高亮与解析链卡片与文本编辑保持一致。
  */
 const props = withDefaults(defineProps<{
   modelValue: BubbleStep[]
@@ -169,15 +255,109 @@ const props = withDefaults(defineProps<{
   emptyText?: string
   /** 推测参数的候选（不传则参数只高亮、不可切换） */
   picker?: ParameterPicker
+  /** 当前环境的嵌套变量树（带 case / env 来源）；不传（undefined）时退回普通文本编辑，不启用联想 */
+  variables?: JsonValue | null
+  resolution?: PlaceholderResolution | null
+  environmentName?: string | null
+  /** 是否允许在气泡上编辑步骤上下文（工作台里只读展示、不编辑） */
+  contextEditable?: boolean
 }>(), {
   editable: true,
   emptyText: '暂无步骤',
+  resolution: null,
+  environmentName: null,
+  contextEditable: true,
 })
 
 const emit = defineEmits<{ (e: 'update:modelValue', v: BubbleStep[]): void }>()
 
 const editingId = ref<string | null>(null)
+/** 正在编辑步骤上下文的步骤 id */
+const contextEditingId = ref<string | null>(null)
 let addSeq = 0
+const canEditContext = computed(() => props.editable && props.contextEditable)
+const hasContext = (step: BubbleStep) => !!(step.context ?? '').trim()
+/** 顶部标签行是否有内容（无标签时不渲染，让序号与步骤描述首行对齐、不占高度） */
+const hasStepMeta = (step: BubbleStep) =>
+  !!step.method
+  || isDynamicInstruction(step.instruction)
+  || step.status === 'needs_confirmation'
+  || step.status === 'manual_review'
+  || (!canEditContext.value && hasContext(step))
+const contextLength = (step: BubbleStep) => (step.context ?? '').trim().length
+const contextExcerpt = (text?: string) => {
+  const single = (text ?? '').trim().replace(/\s+/g, ' ')
+  return single.length > 60 ? `${single.slice(0, 60)}…` : single
+}
+
+/** 关闭上下文编辑并把值规整（trim、空值移除字段） */
+const closeContextEditor = () => {
+  const id = contextEditingId.value
+  contextEditingId.value = null
+  if (!id) return
+  const target = props.modelValue.find(s => s.id === id)
+  if (!target) return
+  const raw = target.context ?? ''
+  const trimmed = raw.trim()
+  if (trimmed === raw) return
+  emit('update:modelValue', props.modelValue.map((s) => {
+    if (s.id !== id) return s
+    const { context: _drop, ...rest } = s
+    return trimmed ? { ...rest, context: trimmed } : rest
+  }))
+}
+
+const toggleContextEditor = (id: string) => {
+  if (contextEditingId.value === id) {
+    closeContextEditor()
+    return
+  }
+  closeContextEditor()
+  editingId.value = null
+  contextEditingId.value = id
+}
+
+const applyContextEdit = (id: string, text: string) => {
+  let value = text ?? ''
+  if (value.trim().length > MAX_STEP_CONTEXT_LENGTH) {
+    ElMessage.warning(`单个步骤上下文不能超过 ${MAX_STEP_CONTEXT_LENGTH} 字符，已截断`)
+    // 按 trim 后长度截断，尽量保留原文空白结构
+    let count = 0
+    let end = 0
+    for (; end < value.length; end++) {
+      if (!/\s/.test(value[end])) count++
+      if (count > MAX_STEP_CONTEXT_LENGTH) break
+    }
+    value = value.slice(0, end).trimEnd()
+  }
+  emit('update:modelValue', props.modelValue.map(s => (s.id === id ? { ...s, context: value } : s)))
+}
+
+// ── 气泡编辑 ──
+interface FocusableEditor { focus?: () => void }
+const editorRefs = new Map<string, FocusableEditor>()
+const setEditorRef = (id: string, el: unknown) => {
+  if (el && typeof (el as FocusableEditor).focus === 'function') editorRefs.set(id, el as FocusableEditor)
+  else editorRefs.delete(id)
+}
+
+/** 进入编辑并聚焦编辑器（占位符编辑器挂载后下一帧才可聚焦） */
+const startEdit = (id: string) => {
+  closeContextEditor()
+  editingId.value = id
+  nextTick(() => editorRefs.get(id)?.focus?.())
+}
+
+/** 占位符编辑器不随失焦关闭（联想列表 / 解析链卡片 / 变量选择弹窗点击都会失焦）：改为点击气泡外任意位置退出 */
+const KEEP_EDITING_SELECTOR = '[data-editing="true"], [data-ctx-editing="true"], .bubble-ctx-btn, .cm-tooltip, .pe-popover, .el-overlay, .vp-dialog'
+const onDocMouseDown = (event: MouseEvent) => {
+  if (!editingId.value && !contextEditingId.value) return
+  const target = event.target as HTMLElement | null
+  if (!target || target.closest(KEEP_EDITING_SELECTOR)) return
+  closeContextEditor()
+  editingId.value = null
+}
+onMounted(() => document.addEventListener('mousedown', onDocMouseDown, true))
 
 const tokenize = tokenizeInstruction
 const isDynamic = isDynamicInstruction
@@ -301,25 +481,33 @@ const onDrop = (event: DragEvent, index: number) => {
 
 const onDragEnd = () => resetDrag()
 
-onBeforeUnmount(() => window.removeEventListener('mouseup', onReadyMouseUp))
+onBeforeUnmount(() => {
+  window.removeEventListener('mouseup', onReadyMouseUp)
+  document.removeEventListener('mousedown', onDocMouseDown, true)
+})
 
 const remove = (index: number) => {
   emit('update:modelValue', props.modelValue.filter((_, i) => i !== index))
 }
 
-const add = () => {
-  const step: BubbleStep = {
-    id: `manual-${Date.now().toString(36)}-${addSeq++}`,
-    // 现有气泡都不知道操作类型时（已落库的用例描述），新增的步骤同样不标
-    method: props.modelValue.some(s => s.method) ? 'aiAct' : '',
-    instruction: '',
-    status: 'optimized',
-    issues: [],
-    source: 'manual',
-  }
-  emit('update:modelValue', [...props.modelValue, step])
-  editingId.value = step.id
+const createStep = (): BubbleStep => ({
+  id: `manual-${Date.now().toString(36)}-${addSeq++}`,
+  // 现有气泡都不知道操作类型时（已落库的用例描述），新增的步骤同样不标
+  method: props.modelValue.some(s => s.method) ? 'aiAct' : '',
+  instruction: '',
+  status: 'optimized',
+  issues: [],
+  source: 'manual',
+})
+
+/** 在 at 位置插入空白步骤并进入编辑；at 为原步骤 index 表示上方插入，index + 1 表示下方插入 */
+const insertAt = (at: number) => {
+  const step = createStep()
+  emit('update:modelValue', insertStep(props.modelValue, at, step))
+  startEdit(step.id)
 }
+
+const add = () => insertAt(props.modelValue.length)
 </script>
 
 <style lang="scss" scoped>
@@ -431,18 +619,39 @@ const add = () => {
     &.is-review { background: var(--el-color-danger-light-8); color: var(--el-color-danger-dark-2); }
   }
 
-  .bubble-actions {
-    margin-left: auto;
+  .bubble-tools {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    z-index: 2;
     display: inline-flex;
+    align-items: center;
     gap: 2px;
+    padding: 0 2px;
+    border-radius: 6px;
+    background: var(--color-bg-card);
     opacity: 0;
     transition: opacity var(--duration-fast) var(--ease-standard);
 
     .el-button + .el-button { margin-left: 0; }
   }
 
-  .bubble:hover .bubble-actions,
-  .bubble:focus-within .bubble-actions { opacity: 1; }
+  .bubble:hover .bubble-tools,
+  .bubble:focus-within .bubble-tools,
+  .bubble-tools.is-visible { opacity: 1; }
+
+  .bubble-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .bubble-insert-btn {
+    font-size: 12px;
+    padding: 0 2px;
+
+    .el-icon { font-size: 12px; margin-right: 1px; }
+  }
 
   .bubble-text {
     font-size: 14px;
@@ -546,6 +755,77 @@ const add = () => {
 
   .bubble-add {
     align-self: flex-start;
+  }
+
+  .bubble-ctx-btn {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    margin: 0;
+    color: var(--color-text-secondary);
+
+    .el-icon { font-size: 13px; }
+
+    &.has-context { color: var(--el-color-primary); }
+  }
+
+  .bubble-flag.is-context {
+    background: var(--el-color-primary-light-9);
+    color: var(--el-color-primary);
+  }
+
+  .bubble-context-preview {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 5px 8px;
+    border-radius: var(--border-radius-base);
+    background: var(--el-color-primary-light-9);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--color-text-regular);
+
+    &.is-editable { cursor: pointer; }
+
+    .ctx-label {
+      flex: none;
+      color: var(--el-color-primary);
+      font-weight: 600;
+    }
+    .ctx-text {
+      flex: 1;
+      min-width: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--color-text-secondary);
+    }
+  }
+
+  .bubble-context-box {
+    margin-top: 6px;
+    padding: 8px;
+    border: 1px dashed var(--el-color-primary-light-5);
+    border-radius: var(--border-radius-base);
+    background: var(--el-color-primary-light-9);
+
+    .ctx-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 12px;
+      color: var(--color-text-secondary);
+    }
+    .ctx-title { font-weight: 600; color: var(--color-text-regular); }
+    .ctx-count {
+      flex: none;
+      font-variant-numeric: tabular-nums;
+      color: var(--color-text-placeholder);
+      &.is-over { color: var(--el-color-danger); }
+    }
+    .ctx-input { width: 100%; }
   }
 }
 </style>

@@ -1,9 +1,9 @@
 import yaml from 'js-yaml';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
 import 'dotenv/config';
 import { PlaywrightAgent } from '@midscene/web/playwright';
 import type { YamlDoc, LoginMethodPayload } from '../models/test-case.js';
-import { mergeAgentTuning } from '../models/test-case.js';
+import { mergeAgentTuning, applyTasksDeepLocate } from '../models/test-case.js';
 import type { ExecutionResult } from '../models/execution.js';
 import type { ProgressBus } from '../progress/bus.js';
 import type { CancelManager } from './cancel-manager.js';
@@ -18,7 +18,9 @@ import { DumpCollector, registerCollector } from '../recorder/dump-collector.js'
 import { cacheIdFor, loginCacheIdFor } from './placeholder.js';
 import { writeLoginCache, uploadLoginCacheIfChanged } from './login-cache.js';
 import { deriveYamlRunStatus, isFailedYamlItem } from './yaml-status.js';
-import { buildLoginPlan, errorMessageOf } from './step-plan.js';
+import { normalizeStepContexts, buildAiActOptions } from './step-contexts.js';
+import { browserRegistry } from './browser-registry.js';
+import { buildLoginPlan, errorMessageOf, OPEN_PAGE_STEP_INDEX } from './step-plan.js';
 import type { StepContext } from './step-tracker.js';
 import { isFormFillInstruction, parseFormFillInstruction, parseFormFillItem, runFormFill, describeFormFillFailure, visualFallbackPrompt, type FormFillAction } from './form-fill.js';
 
@@ -47,36 +49,55 @@ export class YamlRunner {
     requestTuning?: { deepLocate?: boolean | null; replanningCycleLimit?: number | null },
     /** 步骤执行记录上下文（执行记录页签数据源） */
     stepCtx?: StepContext,
+    /** NLP 模式步骤级补充上下文（key 为 nlp 非空行 0-based 序号） */
+    stepContexts?: Record<string, string> | null,
   ): Promise<ExecutionResult> {
     // 缓存 id：含占位符的用例按环境分片（caseId__{cacheKey}），否则沿用 caseId
     const cacheId = cacheIdFor(caseId, cacheKey);
     const cacheDir = path.resolve('midscene_run/cache');
     await fs.mkdir(cacheDir, { recursive: true });
     if (cacheContent) await fs.writeFile(path.join(cacheDir, `${cacheId}.cache.yaml`), cacheContent, 'utf8');
-    const browser = await chromium.launch({ headless, channel: 'chrome', chromiumSandbox: getConfig().CHROMIUM_SANDBOX, args: ['--ignore-certificate-errors'] });
+    const browser = await browserRegistry.launch(executionId, { headless, channel: 'chrome', chromiumSandbox: getConfig().CHROMIUM_SANDBOX, args: ['--ignore-certificate-errors', '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeV2,HTTPS-FirstMode'] });
     const context = await browser.newContext({ ignoreHTTPSErrors: true }); const observer = this.createNetworkObserver(executionId, caseId, producer, trafficTaggingEnabled);
     await observer?.install(context); const page = await context.newPage();
     stepCtx?.tracker.setPage(page);
     const signal = cancelManager.signalOf(executionId);
-    const onAbort = () => { void browser.close().catch(() => {}); };
+    const onAbort = () => { void browserRegistry.closeExecution(executionId); };
     signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) {
+      await browserRegistry.closeExecution(executionId);
+      throw new Error('执行已取消');
+    }
 
     // 登录阶段：非免登录方式时先执行登录（独立缓存 ID，浏览器不中断）
+    const hasOpenStep = !!stepCtx?.plan.steps.some((s) => s.index === OPEN_PAGE_STEP_INDEX);
+    const openStepHandledByLogin = hasOpenStep
+      && !!loginMethod && loginMethod.type !== 'none' && !!loginMethod.loginUrl?.trim();
     if (loginMethod && loginMethod.type && loginMethod.type !== 'none') {
       progressBus.emit(executionId, { type: 'step_progress', subTask: '正在执行登录阶段...' });
       await this.runLoginStage(page, executionId, loginMethod, cacheKey, stepCtx);
     }
 
     // NLP 模式目标页面导航：NLP 本身不含网址时，先打开目标页（登录后跳转到业务地址；
-    // 若目标地址即登录页则跳过，避免跳回登录页）
+    // 若目标地址即登录页则跳过，避免跳回登录页）。步骤 0 打开页面完成后立即截图上报，
+    // 无需等待第一个业务步骤执行结束。
     if (targetUrl && !(loginMethod?.loginUrl && this.urlsEqual(targetUrl, loginMethod.loginUrl))) {
       progressBus.emit(executionId, { type: 'step_progress', subTask: `正在打开 ${targetUrl}` });
-      await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      const trackOpenStep = hasOpenStep && !openStepHandledByLogin;
+      if (trackOpenStep) stepCtx?.tracker.start(OPEN_PAGE_STEP_INDEX);
+      try {
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      } catch (err) {
+        if (trackOpenStep) await stepCtx?.tracker.finish(OPEN_PAGE_STEP_INDEX, 'error', err);
+        throw err;
+      }
+      if (trackOpenStep) await stepCtx?.tracker.finish(OPEN_PAGE_STEP_INDEX, 'success');
     }
 
+    const tuning = mergeAgentTuning(requestTuning, undefined);
     const agent = new PlaywrightAgent(page, {
       generateReport: true, reportFileName: reportFileName || executionId, cache: { id: cacheId },
-      ...mergeAgentTuning(requestTuning, undefined),
+      ...tuning,
     });
     // 录制：业务阶段执行期间收集每步 Locate 命中信息，并在执行当时的 DOM 上反查生成升级 selector
     const dumpCollector = new DumpCollector(page);
@@ -89,8 +110,10 @@ export class YamlRunner {
       // 普通步骤照常读写缓存（提速）。多步指令按行拆分执行：动态行 cacheable:false，普通行正常缓存。
       // 剥离动态标签（标签只用于缓存判定，不能发给 AI——否则会被当成内容的一部分，
       // 例如 AI 把【动态】翻译成“记录不缓存”塞进输入值里）
-      const lines = nlp.split('\n').map(stripDynamicTag).filter(Boolean);
-      const rawLines = nlp.split('\n').map((l) => l.trim()).filter(Boolean);
+      // 非空行（trim 后）与平台步骤序号/stepContexts 键保持一致，再剥离动态标签
+      const rawLines = nlp.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const lines = rawLines.map((l) => stripDynamicTag(l));
+      const stepContextMap = normalizeStepContexts(stepContexts);
       const fileState: { lastDownloadPath?: string } = {};
       const businessOffset = stepCtx?.plan.businessOffset ?? 0;
       const total = lines.length;
@@ -98,6 +121,7 @@ export class YamlRunner {
         if (cancelManager.isCancelled(executionId)) throw new Error('执行已取消');
         const line = lines[li];
         const rawLine = rawLines[li] || line;
+        const stepContext = stepContextMap[String(li)];
         const stepIndex = stepCtx ? businessOffset + li + 1 : 0;
         stepCtx?.tracker.start(stepIndex);
         try {
@@ -105,19 +129,19 @@ export class YamlRunner {
             logger.info(li, '====================' + line + '=========================');
             progressBus.emit(executionId, { type: 'step_progress', subTask: `执行步骤: ${line.slice(0, 60)}` });
           }
-          if (await this.tryFormFillLine(page, agent, line || nlp, progressBus, executionId)) {
+          if (await this.tryFormFillLine(page, agent, line || nlp, progressBus, executionId, tuning.deepLocate)) {
             await stepCtx?.tracker.finish(stepIndex, 'success');
             continue;
           }
           if (total <= 1) {
             // 单步指令：优先识别自定义步骤（表单批量填写 / 文件），否则整条按动态与否决定缓存
-            const handled = await this.tryCustomFileStep(page, agent, line || nlp, progressBus, executionId, fileState);
+            const handled = await this.tryCustomFileStep(page, agent, line || nlp, progressBus, executionId, fileState, stepContext, tuning.deepLocate);
             if (!handled) {
               const dynamic = hasDynamicContent(nlp);
               if (dynamic) {
                 logger.info({ executionId, caseId }, '单步指令含动态内容，本步禁用 plan 缓存');
               }
-              await agent.aiAct(line || nlp, dynamic ? { cacheable: false } : undefined);
+              await agent.aiAct(line || nlp, buildAiActOptions(dynamic, stepContext, tuning.deepLocate));
             }
           } else {
             const dynamic = hasDynamicContent(rawLine);
@@ -125,7 +149,7 @@ export class YamlRunner {
               logger.info({ executionId, caseId }, '步骤含动态内容，该步禁用 plan 缓存: %s', line.slice(0, 60));
             }
             logger.info('=============== start ai act ======================');
-            await agent.aiAct(line, dynamic ? { cacheable: false } : undefined);
+            await agent.aiAct(line, buildAiActOptions(dynamic, stepContext, tuning.deepLocate));
           }
           await stepCtx?.tracker.finish(stepIndex, 'success');
         } catch (err) {
@@ -138,7 +162,7 @@ export class YamlRunner {
       signal?.removeEventListener('abort', onAbort);
       await observer?.flush();
       await agent.destroy().catch(() => {});
-      await browser.close().catch(() => {});
+      await browserRegistry.closeExecution(executionId);
     }
   }
 
@@ -169,7 +193,7 @@ export class YamlRunner {
     const rawDoc = yaml.load(yamlScript) as YamlDoc;
 
     // 2. 启动浏览器（优先使用系统 Chrome，避免 Playwright 浏览器引擎缺失问题）
-    const browser = await chromium.launch({ headless, channel: 'chrome', chromiumSandbox: getConfig().CHROMIUM_SANDBOX, args: ['--ignore-certificate-errors'] });
+    const browser = await browserRegistry.launch(executionId, { headless, channel: 'chrome', chromiumSandbox: getConfig().CHROMIUM_SANDBOX, args: ['--ignore-certificate-errors', '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeV2,HTTPS-FirstMode'] });
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
       viewport: {
@@ -189,8 +213,12 @@ export class YamlRunner {
     const page = await context.newPage();
     stepCtx?.tracker.setPage(page);
     const signal = cancelManager.signalOf(executionId);
-    const onAbort = () => { void browser.close().catch(() => {}); };
+    const onAbort = () => { void browserRegistry.closeExecution(executionId); };
     signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) {
+      await browserRegistry.closeExecution(executionId);
+      throw new Error('执行已取消');
+    }
 
     // 登录阶段：非免登录方式时先执行登录（独立缓存 ID，浏览器不中断）
     if (loginMethod && loginMethod.type && loginMethod.type !== 'none') {
@@ -203,15 +231,17 @@ export class YamlRunner {
 
     // 3. 从 YAML agent 段提取 Agent 初始化配置
     const agentConfig = rawDoc.agent ?? {};
+    const tuning = mergeAgentTuning(requestTuning, agentConfig);
     const agentOpts: any = {
-      ...mergeAgentTuning(requestTuning, agentConfig),
+      ...tuning,
       testId: agentConfig.testId,
       groupName: agentConfig.groupName,
       groupDescription: agentConfig.groupDescription,
       generateReport: agentConfig.generateReport ?? true,
       autoPrintReportMsg: agentConfig.autoPrintReportMsg,
       reportFileName: reportFileName || agentConfig.reportFileName || executionId,
-      // replanningCycleLimit / deepLocate 已由 mergeAgentTuning 合并（请求优先于 YAML）
+      // replanningCycleLimit / deepLocate 已由 mergeAgentTuning 合并（请求优先于 YAML）；
+      // 注意 @midscene/core 1.12.2 不读取构造参数里的 deepLocate，需注入到每个 flow 动作（见下方 applyTasksDeepLocate）
       aiActContext: agentConfig.aiActContext,
       cache: {
         id: cacheId,
@@ -280,7 +310,8 @@ export class YamlRunner {
 
       // 8. 逐任务执行 runYaml（含自定义步骤时任务内分段执行）：
       //    每任务结束截图并上报步骤状态（执行记录页签数据源）
-      const rawTasks = Array.isArray(rawDoc.tasks) ? rawDoc.tasks : [];
+      //    Midscene 1.12.2 只在动作级读取 deepLocate，先把调优值注入每个定位类 flow 动作
+      const rawTasks = Array.isArray(rawDoc.tasks) ? applyTasksDeepLocate(rawDoc.tasks, tuning.deepLocate) : [];
       const taskRunResults: any[] = [];
       const businessOffset = stepCtx?.plan.businessOffset ?? 0;
       const taskFileState: { lastDownloadPath?: string } = {};
@@ -292,7 +323,7 @@ export class YamlRunner {
         let finished = false;
         try {
           if (cancelManager.isCancelled(executionId)) throw new Error('执行已取消');
-          const taskResults = await this.runSingleTask(agent, page, task as any, executionId, progressBus, taskFileState);
+          const taskResults = await this.runSingleTask(agent, page, task as any, executionId, progressBus, taskFileState, tuning.deepLocate);
           const failed = taskResults.some((it) => isFailedYamlItem(it));
           if (failed) {
             const failedItem = taskResults.find((it) => isFailedYamlItem(it)) || {};
@@ -335,7 +366,7 @@ export class YamlRunner {
       signal?.removeEventListener('abort', onAbort);
       await observer?.flush();
       await agent.destroy().catch(() => {});
-      await browser.close().catch(() => {});
+      await browserRegistry.closeExecution(executionId);
     }
   }
 
@@ -348,6 +379,8 @@ export class YamlRunner {
     progressBus: ProgressBus,
     /** 跨 task 复用的下载文件状态（task 间 下载 → assertFile 依赖） */
     state: { lastDownloadPath?: string } = {},
+    /** Midscene 深度定位（注入到自定义步骤内部的 aiAct 调用） */
+    deepLocate?: boolean,
   ): Promise<any[]> {
     const flow: any[] = Array.isArray(task?.flow) ? task.flow : [];
     const hasCustom = flow.some((it: any) => this.isCustomStep(it));
@@ -368,7 +401,7 @@ export class YamlRunner {
     for (const item of flow) {
       if (this.isCustomStep(item)) {
         await flushSegment();
-        await this.executeYamlFileStep(page, agent, item, progressBus, executionId, state);
+        await this.executeYamlFileStep(page, agent, item, progressBus, executionId, state, deepLocate);
       } else {
         segment.push(item);
       }
@@ -390,7 +423,7 @@ export class YamlRunner {
    * 其它行返回 false，走后续自定义文件步骤或普通 aiAct。
    * 能唯一匹配的字段都会填完；有待确认字段时抛错并列出已填写项和待确认项（不盲目继续）。
    */
-  private async tryFormFillLine(page: Page, agent: PlaywrightAgent, line: string, progressBus: ProgressBus, executionId: string): Promise<boolean> {
+  private async tryFormFillLine(page: Page, agent: PlaywrightAgent, line: string, progressBus: ProgressBus, executionId: string, deepLocate?: boolean): Promise<boolean> {
     if (!isFormFillInstruction(line)) {
       // 批量填写被拆成了多行：续行（输入[...] / 勾选[...] …）不带前缀，交给 Midscene 去填等于绕过了结构化任务，直接报错提示合并
       if (/^\s*(?:[【\[]动态[】\]]\s*)?(输入|选择|勾选|取消勾选|单选)\[[^\]]+\]/.test(line)) {
@@ -398,7 +431,7 @@ export class YamlRunner {
       }
       return false;
     }
-    await this.runFormFillStep(page, parseFormFillInstruction(line), progressBus, executionId, agent);
+    await this.runFormFillStep(page, parseFormFillInstruction(line), progressBus, executionId, agent, deepLocate);
     return true;
   }
 
@@ -407,7 +440,7 @@ export class YamlRunner {
    * 改由 Midscene 视觉操作完成；视觉操作也没完成的字段才让这一步失败。
    */
   private async runFormFillStep(
-    page: Page, actions: FormFillAction[], progressBus: ProgressBus, executionId: string, agent: PlaywrightAgent,
+    page: Page, actions: FormFillAction[], progressBus: ProgressBus, executionId: string, agent: PlaywrightAgent, deepLocate?: boolean,
   ): Promise<void> {
     progressBus.emit(executionId, { type: 'step_progress', subTask: `批量填写 ${actions.length} 个字段...` });
     const result = await runFormFill(page, actions, {
@@ -415,7 +448,9 @@ export class YamlRunner {
         const prompt = visualFallbackPrompt(pending);
         progressBus.emit(executionId, { type: 'step_progress', subTask: `批量填写：${pending.field} 改用 Midscene 视觉操作` });
         logger.info({ executionId, field: pending.field, reason: pending.reason, prompt }, 'formFill 字段回退到 Midscene 视觉操作');
-        await agent.aiAct(prompt);
+        const opts = buildAiActOptions(false, undefined, deepLocate);
+        if (opts) await agent.aiAct(prompt, opts);
+        else await agent.aiAct(prompt);
         return true;
       },
     });
@@ -438,6 +473,8 @@ export class YamlRunner {
     progressBus: ProgressBus,
     executionId: string,
     state: { lastDownloadPath?: string },
+    context?: string,
+    deepLocate?: boolean,
   ): Promise<boolean> {
     // 上传文件
     const uploadMatch = line.match(/上传文件[：:\s]+['"]?([^\s，,'"]+)['"]?/);
@@ -457,6 +494,8 @@ export class YamlRunner {
       await agent.aiAct(line, {
         fileChooserAccept: resolved,
         fileChooserAllowedDir: path.dirname(resolved),
+        ...(context && context.trim() ? { context: context.trim() } : {}),
+        ...(typeof deepLocate === 'boolean' ? { deepLocate } : {}),
       } as any);
       return true;
     }
@@ -467,7 +506,7 @@ export class YamlRunner {
       const downloadDir = path.resolve('midscene_run/downloads');
       await fs.mkdir(downloadDir, { recursive: true });
       const downloadPromise = page.waitForEvent('download', { timeout: 60000 }).catch(() => null);
-      await agent.aiAct(line);
+      await agent.aiAct(line, buildAiActOptions(false, context, deepLocate));
       const download = await downloadPromise;
       if (!download) {
         logger.warn({ executionId }, '下载步骤未捕获到 download 事件（可能目标不是下载链接）');
@@ -570,9 +609,10 @@ export class YamlRunner {
     progressBus: ProgressBus,
     executionId: string,
     state: { lastDownloadPath?: string },
+    deepLocate?: boolean,
   ): Promise<void> {
     if ('formFill' in item) {
-      await this.runFormFillStep(page, parseFormFillItem(item), progressBus, executionId, agent);
+      await this.runFormFillStep(page, parseFormFillItem(item), progressBus, executionId, agent, deepLocate);
       return;
     }
     if ('uploadFile' in item) {
@@ -583,6 +623,7 @@ export class YamlRunner {
       await agent.aiAct(`点击${item.uploadFile}`, {
         fileChooserAccept: resolved,
         fileChooserAllowedDir: path.dirname(resolved),
+        ...(typeof deepLocate === 'boolean' ? { deepLocate } : {}),
       } as any);
       return;
     }
@@ -590,7 +631,9 @@ export class YamlRunner {
       const downloadDir = path.resolve('midscene_run/downloads');
       await fs.mkdir(downloadDir, { recursive: true });
       const downloadPromise = page.waitForEvent('download', { timeout: 60000 }).catch(() => null);
-      await agent.aiAct(`点击${item.downloadFile}`);
+      const dlOpts = buildAiActOptions(false, undefined, deepLocate);
+      if (dlOpts) await agent.aiAct(`点击${item.downloadFile}`, dlOpts);
+      else await agent.aiAct(`点击${item.downloadFile}`);
       const download = await downloadPromise;
       if (!download) throw new Error('downloadFile 步骤未捕获到下载事件');
       const saveName = String(item.file || download.suggestedFilename());
@@ -668,9 +711,18 @@ export class YamlRunner {
 
     // 登录步骤与步骤计划共用同一构建函数，保证顺序与数量一致（登录步骤序号 1..k）
     const loginPlan = buildLoginPlan(lm);
+    const trackOpenStep = !!stepCtx?.plan.steps.some((s) => s.index === OPEN_PAGE_STEP_INDEX);
     try {
       if (lm.loginUrl) {
-        await page.goto(lm.loginUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        if (trackOpenStep) stepCtx?.tracker.start(OPEN_PAGE_STEP_INDEX);
+        try {
+          await page.goto(lm.loginUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        } catch (err) {
+          if (trackOpenStep) await stepCtx?.tracker.finish(OPEN_PAGE_STEP_INDEX, 'error', err);
+          throw err;
+        }
+        // 打开登录页后立即截图上报步骤 0，再执行第一个登录步骤
+        if (trackOpenStep) await stepCtx?.tracker.finish(OPEN_PAGE_STEP_INDEX, 'success');
       }
       for (let i = 0; i < loginPlan.steps.length; i++) {
         const step = loginPlan.steps[i];

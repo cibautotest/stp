@@ -6,6 +6,7 @@ import com.smarttesting.platform.model.ExecuteStatusResponse;
 import com.smarttesting.platform.model.MergeReportRequest;
 import com.smarttesting.platform.model.MergeReportResponse;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
@@ -13,7 +14,15 @@ import org.springframework.web.client.RestTemplate;
 /** Calls the execution engine selected for the current execution. */
 @Service
 public class ExecuteServiceGateway {
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = createRestTemplate();
+
+    /** 连接/读取超时：本地执行机不可达时尽快抛出 IO 异常，供派发层自动回退平台节点 */
+    private static RestTemplate createRestTemplate() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(3_000);
+        factory.setReadTimeout(30_000);
+        return new RestTemplate(factory);
+    }
 
     public ExecuteResponse asyncExecute(String baseUrl, ExecuteRequest request) {
         return restTemplate.postForObject(url(baseUrl, "/execute/async"), request, ExecuteResponse.class);

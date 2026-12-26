@@ -24,15 +24,15 @@ export class StepTracker {
     this.page = page;
   }
 
-  /** 标记步骤开始（记录耗时起点） */
+  /** 标记步骤开始（记录耗时起点；0 为 NLP 打开页面步骤，允许记录） */
   start(index: number): void {
-    if (!index) return;
+    if (index == null || index < 0) return;
     this.starts.set(index, Date.now());
   }
 
-  /** 步骤结束：计算耗时、截图并上报状态 */
+  /** 步骤结束：计算耗时、截图并上报状态（0 为 NLP 打开页面步骤，允许记录） */
   async finish(index: number, status: StepFinishStatus, error?: unknown): Promise<void> {
-    if (!index) return;
+    if (index == null || index < 0) return;
     const startedAt = this.starts.get(index);
     this.starts.delete(index);
     const durationMs = startedAt != null ? Math.max(Date.now() - startedAt, 0) : undefined;

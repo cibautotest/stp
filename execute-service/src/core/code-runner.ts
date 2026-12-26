@@ -1,8 +1,9 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { chromium, type Page } from 'playwright';
+import type { Page } from 'playwright';
 import { PlaywrightAgent } from '@midscene/web/playwright';
 import type { LoginMethodPayload } from '../models/test-case.js';
+import { mergeAgentTuning } from '../models/test-case.js';
 import type { ExecutionResult, StepResult } from '../models/execution.js';
 import type { ProgressBus } from '../progress/bus.js';
 import type { CancelManager } from './cancel-manager.js';
@@ -12,6 +13,7 @@ import type { ApiExchangeProducer } from '../observability/kafka.js';
 import { getConfig } from '../config.js';
 import { logger } from '../utils/logger.js';
 import { parseCallerScriptLine } from './step-plan.js';
+import { browserRegistry } from './browser-registry.js';
 import type { StepContext } from './step-tracker.js';
 
 /** 单步 selector 尝试超时（定位 + 动作各一次） */
@@ -82,8 +84,15 @@ export class CodeRunner {
     cacheKey?: string,
     /** 步骤执行记录上下文（执行记录页签数据源） */
     stepCtx?: StepContext,
+    /** 请求里的 Midscene 调优项（深度定位 / 重规划次数），作用于 AI 兜底与 @ai 步骤 */
+    requestTuning?: { deepLocate?: boolean | null; replanningCycleLimit?: number | null },
   ): Promise<ExecutionResult> {
     const startTime = Date.now();
+    const tuning = mergeAgentTuning(requestTuning, undefined);
+    // Midscene 1.12.2 只在动作调用级读取 deepLocate（Agent 构造参数里的 deepLocate 不生效）
+    const locateOptions = (): { deepLocate: boolean } | undefined => (
+      typeof tuning.deepLocate === 'boolean' ? { deepLocate: tuning.deepLocate } : undefined
+    );
     // 步骤截图模式：ERROR=仅失败/AI兜底步骤（默认，控制报告体积）；ALL=每步截图（人工审读）
     const screenshotAll = (screenshotMode ?? 'ERROR') === 'ALL';
     // 缓存 id：含占位符的用例按环境分片（caseId__{cacheKey}），否则沿用 caseId
@@ -96,15 +105,19 @@ export class CodeRunner {
       await fs.writeFile(path.join(cacheDir, `${cacheId}.cache.yaml`), cacheContent, 'utf8');
     }
 
-    const browser = await chromium.launch({ headless, channel: 'chrome', chromiumSandbox: getConfig().CHROMIUM_SANDBOX, args: ['--ignore-certificate-errors'] });
+    const browser = await browserRegistry.launch(executionId, { headless, channel: 'chrome', chromiumSandbox: getConfig().CHROMIUM_SANDBOX, args: ['--ignore-certificate-errors', '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeV2,HTTPS-FirstMode'] });
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
     const observer = this.yamlRunner.createNetworkObserver(executionId, caseId, producer, trafficTaggingEnabled);
     await observer?.install(context);
     const page = await context.newPage();
     stepCtx?.tracker.setPage(page);
     const signal = cancelManager.signalOf(executionId);
-    const onAbort = () => { void browser.close().catch(() => {}); };
+    const onAbort = () => { void browserRegistry.closeExecution(executionId); };
     signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) {
+      await browserRegistry.closeExecution(executionId);
+      throw new Error('执行已取消');
+    }
 
     // 登录阶段：复用现有逻辑（独立缓存、成功回调 cache-status、浏览器不关闭）
     if (loginMethod && loginMethod.type && loginMethod.type !== 'none') {
@@ -128,7 +141,7 @@ export class CodeRunner {
     const getAgent = async (): Promise<PlaywrightAgent> => {
       if (!agentHolder.agent) {
         // 惰性创建：仅 @ai 步骤 / 兜底时才实例化 Midscene；generateReport:false（CODE 报告为自建轻量报告）
-        agentHolder.agent = new PlaywrightAgent(page, { generateReport: false, cache: { id: cacheId } });
+        agentHolder.agent = new PlaywrightAgent(page, { generateReport: false, cache: { id: cacheId }, ...tuning });
       }
       return agentHolder.agent;
     };
@@ -207,7 +220,7 @@ export class CodeRunner {
           }
           // AI 兜底：以步骤语义为 prompt
           const agent = await getAgent();
-          await agent.aiTap(prompt);
+          await agent.aiTap(prompt, locateOptions());
           record({
             type: 'click', semantic: prompt, code, status: 'passed', duration: Date.now() - start,
             aiFallback: true, screenshot: await shot(),
@@ -227,7 +240,7 @@ export class CodeRunner {
             return;
           }
           const agent = await getAgent();
-          await agent.aiDoubleClick(prompt);
+          await agent.aiDoubleClick(prompt, locateOptions());
           record({
             type: 'dblclick', semantic: prompt, code, status: 'passed', duration: Date.now() - start,
             aiFallback: true, screenshot: await shot(),
@@ -247,7 +260,7 @@ export class CodeRunner {
             return;
           }
           const agent = await getAgent();
-          await agent.aiHover(prompt);
+          await agent.aiHover(prompt, locateOptions());
           record({
             type: 'hover', semantic: prompt, code, status: 'passed', duration: Date.now() - start,
             aiFallback: true, screenshot: await shot(),
@@ -277,7 +290,7 @@ export class CodeRunner {
             return;
           }
           const agent = await getAgent();
-          await agent.aiInput(prompt, { value });
+          await agent.aiInput(prompt, { value, ...(locateOptions() ?? {}) });
           record({
             type: 'fill', semantic: prompt, code, status: 'passed', duration: Date.now() - start,
             aiFallback: true, screenshot: await shot(),
@@ -309,7 +322,7 @@ export class CodeRunner {
         const start = Date.now();
         try {
           const agent = await getAgent();
-          await agent.aiAct(prompt);
+          await agent.aiAct(prompt, locateOptions());
           record({
             type: 'ai', semantic: prompt, code: `aiAct ${prompt}`, status: 'passed',
             duration: Date.now() - start, aiStep: true, screenshot: await shotAll(),
@@ -370,6 +383,7 @@ export class CodeRunner {
           await agent.aiAct(`点击${prompt}`, {
             fileChooserAccept: resolved,
             fileChooserAllowedDir: path.dirname(resolved),
+            ...(locateOptions() ?? {}),
           } as any);
           record({
             type: 'upload', semantic: prompt, code, status: 'passed', duration: Date.now() - start,
@@ -390,7 +404,7 @@ export class CodeRunner {
           const hit = await tryLocators(sels, (loc) => loc.click({ timeout: STEP_TIMEOUT_MS }));
           if (!hit) {
             const agent = await getAgent();
-            await agent.aiAct(prompt);
+            await agent.aiAct(prompt, locateOptions());
           }
           const download = await downloadPromise;
           if (!download) {
@@ -482,7 +496,7 @@ export class CodeRunner {
       signal?.removeEventListener('abort', onAbort);
       await observer?.flush();
       await agentHolder.agent?.destroy().catch(() => {});
-      await browser.close().catch(() => {});
+      await browserRegistry.closeExecution(executionId);
     }
 
     // ── 轻量 HTML 报告（走 Worker 层既有报告上传通道） ──

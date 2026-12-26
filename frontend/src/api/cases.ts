@@ -10,6 +10,7 @@ export const getCases = () => {
 export interface CaseDirectory { id: string; projectId: string; parentId?: string; name: string }
 export const getCaseDirectories = (projectId: string) => request.get<CaseDirectory[]>('/platform/case-directories', { params: { projectId } })
 export const createCaseDirectory = (data: { projectId: string; parentId?: string; name: string }) => request.post<CaseDirectory>('/platform/case-directories', data)
+export const updateCaseDirectory = (id: string, data: { name: string; parentId?: string | null }) => request.put<CaseDirectory>(`/platform/case-directories/${encodeURIComponent(id)}`, data)
 export const deleteCaseDirectory = (id: string) => request.delete(`/platform/case-directories/${encodeURIComponent(id)}`)
 
 // ── 登录方式（按项目维度，跨用例复用） ──
@@ -42,6 +43,8 @@ export const createCase = (data: {
   name: string
   description?: string
   nlp: string
+  /** 步骤级补充上下文 JSON 稀疏对象（键为 nlp 非空行 0-based 序号） */
+  stepContexts?: string
   yamlFlow?: string
   /** 用例自己的执行环境 */
   environmentId?: string
@@ -110,6 +113,16 @@ export const getCaseCache = (id: string) => request.get<string>(`/platform/cases
 export const getCaseCaches = (id: string) =>
   request.get<{ caseId: string; cacheContent: string; shards: CaseCacheShard[] }>(`/platform/cases/${encodeURIComponent(id)}/caches`)
 
+// 删除缓存：单一基础缓存 / 单个环境分片 / 全部缓存（基础 + 所有分片）
+export const deleteCaseBaseCache = (id: string) =>
+  request.delete<{ success: boolean }>(`/platform/cases/${encodeURIComponent(id)}/cache`)
+
+export const deleteCaseCacheShard = (id: string, cacheKey: string) =>
+  request.delete<{ success: boolean }>(`/platform/cases/${encodeURIComponent(id)}/caches/${encodeURIComponent(cacheKey)}`)
+
+export const deleteAllCaseCaches = (id: string) =>
+  request.delete<{ success: boolean }>(`/platform/cases/${encodeURIComponent(id)}/caches`)
+
 // 占位符来源分析：返回每个 ${路径} 的取值、来源（override > env）与未解析项
 export interface ResolvePlaceholdersRequest {
   projectId: string
@@ -165,7 +178,7 @@ export const createAndExecute = (data: {
 }
 
 // 调试当前草稿：仅执行，不创建测试用例。
-export const debugExecute = (data: { projectId: string; name?: string; nlp: string; yamlScript?: string; headless?: boolean; executionMode?: ExecutionMode; environmentId?: string | null; params?: Record<string, string> }) => {
+export const debugExecute = (data: { projectId: string; name?: string; nlp: string; stepContexts?: string; yamlScript?: string; headless?: boolean; executionMode?: ExecutionMode; environmentId?: string | null; params?: Record<string, string> }) => {
   return request.post<{ executionId: string; status: string }>('/platform/execute/debug', data)
 }
 export const cancelDebugExecute = (executionId: string) => request.post(`/platform/execute/debug/${encodeURIComponent(executionId)}/cancel`)
@@ -199,13 +212,16 @@ export const nlpToActions = (nlp: string) => {
 export const streamNlpToYaml = async (
   nlp: string,
   onChunk: (chunk: string) => void,
-  onReasoning?: (chunk: string) => void
+  onReasoning?: (chunk: string) => void,
+  stepContexts?: string,
 ): Promise<string> => {
+  const body: Record<string, unknown> = { nlp }
+  if (stepContexts && stepContexts !== '{}') body.stepContexts = stepContexts
   const response = await fetch('/api/platform/cases/nlp-to-yaml/stream', {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ nlp })
+    body: JSON.stringify(body)
   })
   if (!response.ok || !response.body) throw new Error(await response.text() || '脚本生成请求失败')
   const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ''; let complete = ''

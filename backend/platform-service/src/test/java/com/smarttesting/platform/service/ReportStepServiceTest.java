@@ -5,6 +5,7 @@ import com.smarttesting.platform.entity.ReportStep;
 import com.smarttesting.platform.mapper.ReportMapper;
 import com.smarttesting.platform.mapper.ReportStepMapper;
 import com.smarttesting.platform.model.ReportStepFinishRequest;
+import com.smarttesting.platform.model.ReportStepPlanRequest;
 import com.smarttesting.platform.model.ReportStepsResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -75,6 +77,45 @@ class ReportStepServiceTest {
         ReportStepsResponse done = service.listSteps(2L);
         assertThat(done.getFinished()).isTrue();
         assertThat(done.getSteps()).extracting("status").containsExactly("success", "error", "pending");
+    }
+
+    @Test
+    @DisplayName("步骤 0（NLP 打开页面）：步骤计划落库、步骤结束与截图保存均允许序号 0")
+    void allowsStepIndexZero(@TempDir Path tempDir) throws Exception {
+        ReflectionTestUtils.setField(service, "stepsDirectory", tempDir.toString());
+        when(reportMapper.selectById(8L)).thenReturn(report(8L, "running"));
+        when(reportStepMapper.selectList(any())).thenReturn(java.util.Collections.emptyList());
+
+        ReportStepPlanRequest plan = new ReportStepPlanRequest();
+        plan.setExecutionId("exec-8");
+        ReportStepPlanRequest.StepItem open = new ReportStepPlanRequest.StepItem();
+        open.setIndex(0);
+        open.setLabel("打开页面");
+        open.setPhase("business");
+        ReportStepPlanRequest.StepItem first = new ReportStepPlanRequest.StepItem();
+        first.setIndex(1);
+        first.setLabel("点击查询");
+        first.setPhase("business");
+        plan.setSteps(java.util.Arrays.asList(open, first));
+
+        assertThat(service.planSteps(8L, plan)).isEqualTo(2);
+        ArgumentCaptor<ReportStep> inserts = ArgumentCaptor.forClass(ReportStep.class);
+        verify(reportStepMapper, times(2)).insert(inserts.capture());
+        assertThat(inserts.getAllValues()).extracting(ReportStep::getStepIndex).containsExactly(0, 1);
+
+        ReportStep opened = step(0, "business", "pending");
+        opened.setReportId(8L);
+        when(reportStepMapper.selectOne(any())).thenReturn(opened);
+        ReportStepFinishRequest req = new ReportStepFinishRequest();
+        req.setExecutionId("exec-8");
+        req.setStatus("success");
+        req.setDurationMs(120L);
+        req.setScreenshot(Base64.getEncoder().encodeToString("open-shot".getBytes()));
+
+        assertThat(service.finishStep(8L, 0, req)).isTrue();
+        assertThat(opened.getStatus()).isEqualTo("success");
+        assertThat(opened.getScreenshotPath()).isEqualTo("8/0.jpg");
+        assertThat(Files.exists(tempDir.resolve("8/0.jpg"))).isTrue();
     }
 
     @Test

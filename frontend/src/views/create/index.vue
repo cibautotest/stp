@@ -112,57 +112,33 @@
         />
       </div>
 
-      <!-- AI 优化进行中：思考型模型需要 15~50 秒 -->
-      <transition name="fade">
-        <div v-if="optimizing" class="optimizing">
-          <el-icon class="is-loading"><Loading /></el-icon>
-          <span>AI 正在{{ optimizingMode === 'full' ? '优化步骤并识别参数' : '优化步骤' }}，已等待 {{ optimizeElapsed }} 秒</span>
-          <span class="field-tip">通常需要 1~2 分钟，请勿离开页面</span>
-        </div>
-      </transition>
-
-      <!-- 优化结果：结构化步骤气泡，可直接修改；NLP 文本由这里的步骤合成 -->
+      <!-- 步骤气泡：可直接修改步骤、为步骤配置补充上下文；NLP 文本由这里的步骤合成 -->
       <el-collapse-transition>
       <div v-if="stepsVisible" class="optimize-result">
         <div class="result-head">
-          <span class="result-title">优化后的步骤</span>
+          <span class="result-title">{{ optimizeMeta ? '优化后的步骤' : '步骤与上下文' }}</span>
           <span class="result-summary">{{ optimizeMeta?.summary || `${steps.length} 步` }}</span>
-          <el-button link size="small" @click="undoOptimize">撤销优化</el-button>
+          <el-button v-if="optimizeMeta" link size="small" @click="undoOptimize">撤销优化</el-button>
         </div>
-        <StepBubbles v-model="steps" :picker="pick.picker" />
+        <StepBubbles v-model="steps" :picker="pick.picker" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
         <OptimizeNotes ref="optimizeNotesRef" :result="optimizeMeta" :steps="steps" :guessed="pick.guessedNames.value" :env-available="!!caseEnvId" @add-parameter="addNewParameter" />
       </div>
       </el-collapse-transition>
 
       <div class="action-buttons">
+        <el-button link :disabled="!nlpInstruction.trim()" @click="toggleStepsEditor">{{ stepsVisible ? '收起步骤气泡' : '步骤气泡 / 上下文' }}</el-button>
         <el-button :disabled="!nlpInstruction.trim()" @click="previewVisible = true">替换预览</el-button>
         <el-button :disabled="!nlpInstruction.trim()" @click="openParameterize">
           <el-icon><Operation /></el-icon>智能参数化
         </el-button>
-        <el-button :disabled="optimizing || !nlpInstruction.trim()" @click="handleOptimize">
+        <el-button :disabled="!nlpInstruction.trim()" @click="handleOptimize">
           <el-icon><MagicStick /></el-icon>AI 优化
         </el-button>
-        <el-button type="primary" :disabled="optimizing || !currentProjectId" @click="handleCreate">
+        <el-button type="primary" :loading="creating" :disabled="!currentProjectId" @click="handleCreate">
           创建
         </el-button>
       </div>
     </div>
-
-    <!-- 创建确认：先看优化后的步骤气泡，可修改，确认后才落库 -->
-    <el-dialog v-model="confirmVisible" title="确认创建" width="720px" append-to-body :close-on-click-modal="false" class="confirm-dialog">
-      <p class="confirm-hint">步骤已由 AI 优化，可继续修改；确认后将按下面的步骤创建用例。</p>
-      <div class="confirm-meta">
-        <span class="meta-item"><span class="meta-label">用例</span>{{ caseName.trim() }}</span>
-        <span class="meta-item"><span class="meta-label">目录</span>{{ currentDirectoryName || '—' }}</span>
-        <span class="meta-item"><span class="meta-label">环境</span>{{ currentEnv?.name || '不使用环境' }}</span>
-        <span class="meta-item"><span class="meta-label">登录</span>{{ accountLabelForConfirm }}</span>
-      </div>
-      <StepBubbles v-model="steps" :picker="pick.picker" />
-      <template #footer>
-        <el-button @click="confirmVisible = false">返回修改</el-button>
-        <el-button type="primary" :loading="creating" @click="confirmCreate">确认创建</el-button>
-      </template>
-    </el-dialog>
 
     <!-- 智能参数化三栏工作台：左栏 AI 解析（手动触发）、中栏候选勾选、右栏替换后预览；采纳后只写回描述草稿 -->
     <NlpParameterizeWorkbench
@@ -172,6 +148,7 @@
       :environment-id="caseEnvId"
       :environment-name="currentEnv?.name"
       :case-variables="caseVariablesDraft"
+      :step-contexts="currentStepContexts"
       source="create"
       @update:environment-id="caseEnvId = $event"
       @adopt="onParameterizeAdopt"
@@ -185,6 +162,7 @@
       :environment-id="caseEnvId"
       :environment-name="currentEnv?.name"
       :case-variables="caseVariablesDraft"
+      :step-contexts="currentStepContexts"
       source="create"
       @update:environment-id="caseEnvId = $event"
       @apply="onWorkbenchApply"
@@ -203,9 +181,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowRight, MagicStick, Operation, Plus, Loading, QuestionFilled } from '@element-plus/icons-vue'
+import { ArrowRight, MagicStick, Operation, Plus, QuestionFilled } from '@element-plus/icons-vue'
 import { PlaceholderInput, ResolvedPreview, StepBubbles, OptimizeNotes, NewAccountForm, NlpOptimizeWorkbench, NlpParameterizeWorkbench } from '@/components/common'
 import CaseVariablesEditor from '@/components/common/CaseVariablesEditor.vue'
 import { PlaceholderEditor } from '@/components/code'
@@ -224,8 +202,9 @@ import {
   createCaseDirectory, getCaseDirectories, getLoginMethods, createLoginMethod,
   type CaseDirectory, type LoginMethod, type LoginMethodType,
 } from '@/api/cases'
-import { optimizeNlp, reportOptimizeAdoption, type NlpOptimizeMode, type NlpOptimizeNewParameter, type NlpOptimizeResult } from '@/api/nlp'
-import { confirmSteps, resultToSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
+import { reportOptimizeAdoption, type NlpOptimizeNewParameter, type NlpOptimizeResult } from '@/api/nlp'
+import { confirmSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
+import { contextsFromSteps, serializeStepContexts, validateStepsContexts } from '@/utils/stepContexts'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
 import { saveCaseSteps, stepsFromText } from '@/utils/caseStepsStorage'
 import {
@@ -244,7 +223,6 @@ const currentProjectId = computed(() => projectStore.currentProject?.id || '')
 const directoryId = ref('')
 const directories = ref<CaseDirectory[]>([])
 const creatingDirectory = ref(false)
-const currentDirectoryName = computed(() => directories.value.find(d => d.id === directoryId.value)?.name || '')
 
 const loadDirectories = async (pid: string) => {
   directories.value = pid ? await getCaseDirectories(pid) : []
@@ -302,12 +280,6 @@ const onAccountChange = () => {
 }
 
 const typeLabel = (type?: LoginMethodType) => (type === 'cas' ? 'CAS' : type === 'local' ? '本地' : '免登录')
-
-const accountLabelForConfirm = computed(() => {
-  if (isNewLoginAccount(selectedLoginMethodId.value)) return '新建的登录账号'
-  const m = loginMethods.value.find(x => x.id === selectedLoginMethodId.value)
-  return m ? `${typeLabel(m.type)} · ${m.username || m.name}` : '不用登录'
-})
 
 // ── 新建登录账号（并入了登录账户下拉；表单为公共组件 NewAccountForm） ──
 const newLogin = ref<NewAccountFormData>(emptyNewAccountForm())
@@ -420,8 +392,10 @@ const parseCaseVariableSources = (json: string | null | undefined): Record<strin
 const steps = ref<BubbleStep[]>([])
 /** 推测参数的候选：最可能的结果已直接替换并标为待确认，点击可换成其它候选或自定义 */
 const pick = useParameterCandidates(steps)
-/** 气泡显示期间，NLP 文本由气泡合成；用户直接改 NLP 文本则气泡失效 */
+/** 气泡显示期间，NLP 文本由气泡合成；文本编辑时步骤气泡同步（保留可对齐的上下文） */
 const stepsVisible = ref(false)
+/** 当前步骤上下文（JSON 稀疏对象），传给工作台做 sourceIndex 回挂 / 只读展示 */
+const currentStepContexts = computed(() => serializeStepContexts(contextsFromSteps(steps.value)))
 /** 当前这批气泡对应的优化记录：创建成功后上报"已应用"，撤销 / 被新结果替换时上报"放弃"（统计采纳率） */
 let pendingOptimizeId: string | null = null
 const optimizeMeta = ref<Pick<NlpOptimizeResult, 'appliedParameters' | 'guessedParameters' | 'suggestions' | 'warnings' | 'summary' | 'newParameters'> | null>(null)
@@ -479,85 +453,55 @@ const addNewParameter = async (item: NlpOptimizeNewParameter, target: 'case' | '
     : `已把「${item.name}」加入${where}；步骤里没有找到可替换的取值`)
 }
 const nlpBeforeOptimize = ref('')
-const optimizing = ref(false)
-const optimizingMode = ref<NlpOptimizeMode>('rewrite')
-const optimizeElapsed = ref(0)
-let elapsedTimer: number | null = null
+/** 打开优化工作台前的步骤快照（撤销优化时恢复，连同上下文） */
+let stepsBeforeOptimize: BubbleStep[] | null = null
 
 let syncingFromSteps = false
+let syncingStepsFromText = false
 watch(steps, next => {
-  if (!stepsVisible.value) return
+  if (syncingFromSteps || syncingStepsFromText || !stepsVisible.value) return
+  const text = stepsToNlp(next)
+  if (text === nlpInstruction.value) return
   syncingFromSteps = true
-  nlpInstruction.value = stepsToNlp(next)
+  nlpInstruction.value = text
   syncingFromSteps = false
 }, { deep: true })
 
 watch(nlpInstruction, text => {
-  if (syncingFromSteps || !stepsVisible.value) return
-  if (text !== stepsToNlp(steps.value)) {
-    // 用户直接改了 NLP 文本：气泡不再与文本对应，收起优化结果
-    stepsVisible.value = false
-    steps.value = []
-    optimizeMeta.value = null
-    pick.reset(null)
-  }
+  if (syncingFromSteps || syncingStepsFromText) return
+  if (text === stepsToNlp(steps.value)) return
+  // 用户直接改了 NLP 文本：始终按行匹配同步步骤，保留能对上的上下文；气泡已展开时也不收起
+  syncingStepsFromText = true
+  steps.value = stepsFromText(text, steps.value)
+  void nextTick(() => { syncingStepsFromText = false })
 })
 
-const stopElapsedTimer = () => {
-  if (elapsedTimer !== null) { window.clearInterval(elapsedTimer); elapsedTimer = null }
-}
-
-/** 调统一 NLP 优化服务并把结果放进气泡；失败时提示并返回 false（不拿未优化内容继续） */
-const runOptimize = async (mode: NlpOptimizeMode): Promise<boolean> => {
-  const nlp = nlpInstruction.value.trim()
-  if (!nlp) { ElMessage.warning('请输入测试指令（NLP）'); return false }
-  optimizing.value = true
-  optimizingMode.value = mode
-  optimizeElapsed.value = 0
-  stopElapsedTimer()
-  elapsedTimer = window.setInterval(() => { optimizeElapsed.value += 1 }, 1000)
-  try {
-    const result = await optimizeNlp({
-      nlp,
-      projectId: currentProjectId.value || null,
-      environmentId: caseEnvId.value || null,
-      mode,
-      source: 'create',
-    })
-    // 上一批气泡还没创建就被新结果替换：按放弃上报
-    void reportOptimizeAdoption(pendingOptimizeId, { action: 'discard' })
-    pendingOptimizeId = result.optimizeId ?? null
-    if (!stepsVisible.value) nlpBeforeOptimize.value = nlp
-    steps.value = resultToSteps(result)
-    pick.reset(result.candidates)
-    optimizeMeta.value = {
-      appliedParameters: result.appliedParameters || [],
-      guessedParameters: result.guessedParameters || [],
-      suggestions: result.suggestions || [],
-      warnings: result.warnings || [],
-      summary: result.summary || '',
-      newParameters: result.newParameters || [],
-    }
-    stepsVisible.value = true
-    return true
-  } catch (e: any) {
-    const timedOut = e?.code === 'ECONNABORTED' || /timeout/i.test(e?.message || '')
-    ElMessage.error(timedOut ? 'AI 优化超时，请稍后重试' : (e?.response?.data?.error || e?.message || 'AI 优化失败'))
-    return false
-  } finally {
-    stopElapsedTimer()
-    optimizing.value = false
+/** 展开 / 收起步骤气泡（不依赖 AI 优化；手动展开时按当前文本生成步骤，可配置每步上下文） */
+const toggleStepsEditor = () => {
+  if (stepsVisible.value) {
+    stepsVisible.value = false
+    return
   }
+  if (!nlpInstruction.value.trim()) { ElMessage.warning('请输入测试指令（NLP）'); return }
+  syncingStepsFromText = true
+  steps.value = stepsFromText(nlpInstruction.value, steps.value)
+  void nextTick(() => { syncingStepsFromText = false })
+  stepsVisible.value = true
 }
 
 /**
  * AI 优化入口：打开三栏工作台（流式思考过程 + 变量替换候选 + 优化后步骤）。
- * 工作台本身不落库，应用后只写回本页草稿；「创建」仍按草稿落库。
+ * 工作台本身不落库，应用后只写回本页草稿；「创建」仍按草稿落库；不点击则创建时不调用 AI 优化。
  */
 const optimizeVisible = ref(false)
 const handleOptimize = () => {
   if (!nlpInstruction.value.trim()) { ElMessage.warning('请输入测试指令（NLP）'); return }
   nlpBeforeOptimize.value = nlpInstruction.value
+  // 同步当前步骤（含已配置上下文），供工作台按 sourceIndex 回挂；同时留存快照供撤销
+  syncingStepsFromText = true
+  steps.value = stepsFromText(nlpInstruction.value, steps.value)
+  void nextTick(() => { syncingStepsFromText = false })
+  stepsBeforeOptimize = steps.value.map(s => ({ ...s }))
   optimizeVisible.value = true
 }
 
@@ -572,7 +516,8 @@ const openParameterize = () => {
 const onParameterizeAdopt = ({ nlp }: { nlp: string }) => {
   syncingFromSteps = true
   nlpInstruction.value = nlp
-  if (stepsVisible.value) steps.value = stepsFromText(nlp, steps.value)
+  // 参数化只替换行内取值、不改行结构：按位置保序保留步骤上下文
+  steps.value = stepsFromText(nlp, steps.value)
   syncingFromSteps = false
   ElMessage.success('参数化结果已采纳，可继续修改后创建用例')
 }
@@ -596,9 +541,9 @@ const onWorkbenchApply = ({ nlp, steps: appliedSteps, optimizeId, candidates, ne
   if (!stepsVisible.value) nlpBeforeOptimize.value = nlpBeforeOptimize.value || nlpInstruction.value
   syncingFromSteps = true
   nlpInstruction.value = nlp
+  // 工作台已按 sourceIndex 把原步骤上下文回挂到输出步骤；兜底按行匹配重建
+  steps.value = confirmSteps(appliedSteps ?? stepsFromText(nlp, steps.value))
   syncingFromSteps = false
-  // 应用=用户已确认：清掉「需人工检查 / 待确认」标记，后续详情页不标红
-  steps.value = confirmSteps(appliedSteps || [])
   pick.reset(candidates ?? null)
   optimizeMeta.value = {
     appliedParameters: [],
@@ -616,56 +561,50 @@ const undoOptimize = () => {
   void reportOptimizeAdoption(pendingOptimizeId, { action: 'discard' })
   pendingOptimizeId = null
   stepsVisible.value = false
-  steps.value = []
   optimizeMeta.value = null
   pick.reset(null)
   if (nlpBeforeOptimize.value) {
     syncingFromSteps = true
     nlpInstruction.value = nlpBeforeOptimize.value
     syncingFromSteps = false
+    steps.value = stepsBeforeOptimize
+      ? stepsBeforeOptimize.map(s => ({ ...s }))
+      : stepsFromText(nlpBeforeOptimize.value, steps.value)
+  } else {
+    steps.value = []
   }
+  stepsBeforeOptimize = null
 }
 
-// ── 创建：先展示优化后的步骤气泡，确认后落库 ──
-const confirmVisible = ref(false)
+// ── 创建：直接按当前内容落库（不再默认调用 AI 优化；需要优化时由用户点击「AI 优化」） ──
 const creating = ref(false)
 
 const handleCreate = async () => {
+  if (creating.value) return
   if (!currentProjectId.value) { ElMessage.warning('请先在右上角选择项目'); return }
   if (!caseName.value.trim()) { ElMessage.warning('请输入用例名称'); return }
   if (!directoryId.value) { ElMessage.warning('请选择所属目录'); return }
   if (!nlpInstruction.value.trim()) { ElMessage.warning('请输入测试指令（NLP）'); return }
-  // 账户 / 目标网址的问题先拦住，不让用户白等一轮 AI 优化
+  // 账户 / 目标网址的问题先拦住，不落库
   if (showEntryUrl(selectedLoginMethodId.value, caseEnvId.value) && !validateNoneUrl()) return
   const newLoginError = isNewLoginAccount(selectedLoginMethodId.value)
     ? validateNewAccount(newLogin.value, currentEnv.value?.baseUrl)
     : null
   if (newLoginError) { ElMessage.warning(newLoginError); return }
-
-  // 气泡里已经是优化服务产出的步骤（可能被用户改过）时不再重复调用；否则先做一次步骤优化（rewrite）
-  if (!stepsVisible.value) {
-    const ok = await runOptimize('rewrite')
-    if (!ok) return
-  }
-  if (!stepsToNlp(steps.value).trim()) {
-    ElMessage.warning('优化后没有可执行的步骤，请补充测试指令')
-    return
-  }
-  confirmVisible.value = true
-}
-
-const confirmCreate = async () => {
-  // 双击「确认创建」只建一次
-  if (creating.value) return
   const projectId = currentProjectId.value
-  if (!projectId || !directoryId.value) { ElMessage.warning('请先选择项目与所属目录'); return }
+  // 输入草稿为准：气泡展开时以气泡步骤合成；未展开时保留原文；步骤上下文按最终步骤对齐
+  const finalNlp = (stepsVisible.value ? stepsToNlp(steps.value) : nlpInstruction.value).trim()
+  if (!finalNlp) { ElMessage.warning('请补充测试指令') ; return }
+  // 用户是否应用过 AI 优化（决定后端是否跳过二次标准化 / 上报采纳统计）
+  const optimized = !!optimizeMeta.value
+  const stepsForSave = stepsVisible.value ? steps.value : stepsFromText(finalNlp, steps.value)
+  const contextError = validateStepsContexts(stepsForSave)
+  if (contextError) { ElMessage.warning(contextError); return }
   const loginMethodId = await resolveAccountId()
   if (loginMethodId === null) return
 
   creating.value = true
-  // 创建即采纳：上报"已应用"，由后端比对出原样保留的 AI 步骤数
-  const finalNlp = stepsToNlp(steps.value)
-  const adoptedOptimizeId = pendingOptimizeId
+  const adoptedOptimizeId = optimized ? pendingOptimizeId : null
   try {
     const created = await caseStore.addCase({
       projectId,
@@ -673,25 +612,26 @@ const confirmCreate = async () => {
       loginMethodId: loginMethodId || undefined,
       name: caseName.value.trim(),
       description: caseDescription.value.trim() || undefined,
-      // 优化后的步骤，一步一行；带标记让后端不再二次标准化
+      // 手动应用优化时为优化后的步骤（一步一行，后端不再二次标准化）；否则为原始输入
       nlp: finalNlp,
+      // 步骤级补充上下文：JSON 稀疏对象（键为 nlp 非空行序号），不进入业务描述
+      stepContexts: serializeStepContexts(contextsFromSteps(stepsForSave)),
       environmentId: caseEnvId.value || undefined,
       // 网址框隐藏（选了账户或执行环境）时不写入用例网址，执行时由登录网址 / 环境地址兜底
       url: showEntryUrl(selectedLoginMethodId.value, caseEnvId.value) ? noneUrl.value.trim() : undefined,
       executionMode: 'NLP',
-      nlpOptimized: true,
+      nlpOptimized: optimized,
       caseVariables: caseVariablesDraft.value || undefined,
       caseVariableSources: caseVariableSourcesDraft.value || undefined,
     })
     if (!created) throw new Error('创建测试用例失败')
     if (created.id) {
-      void reportOptimizeAdoption(adoptedOptimizeId, { action: 'apply', caseId: created.id, finalNlp })
+      if (adoptedOptimizeId) void reportOptimizeAdoption(adoptedOptimizeId, { action: 'apply', caseId: created.id, finalNlp })
       // 记住这批气泡的操作类型，进详情页时气泡仍带操作类型
-      saveCaseSteps(created.id, steps.value)
+      if (stepsVisible.value) saveCaseSteps(created.id, stepsForSave)
     }
     pendingOptimizeId = null
     ElMessage.success('测试用例创建成功')
-    confirmVisible.value = false
     handleClear()
   } catch (error: any) {
     ElMessage.error(error?.response?.data?.error || error?.message || '创建测试用例失败')
@@ -730,6 +670,7 @@ const handleClear = () => {
   optimizeMeta.value = null
   pick.reset(null)
   nlpBeforeOptimize.value = ''
+  stepsBeforeOptimize = null
 }
 </script>
 
@@ -802,21 +743,6 @@ const handleClear = () => {
 
   .nlp-editor { width: 100%; }
 
-  .optimizing {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: -4px 0 16px;
-    padding: 12px 14px;
-    border-radius: var(--border-radius-base);
-    background: var(--el-color-primary-light-9);
-    color: var(--color-text-regular);
-    font-size: 14px;
-
-    .el-icon { color: var(--color-primary); }
-    .field-tip { margin: 0; }
-  }
-
   .optimize-result {
     margin-bottom: 20px;
     padding: 14px 16px;
@@ -855,31 +781,6 @@ const handleClear = () => {
 .collapse-item {
   margin-bottom: 0;
   padding-bottom: 20px;
-}
-
-.confirm-dialog {
-  .confirm-hint {
-    margin: 0 0 12px;
-    font-size: 13px;
-    color: var(--color-text-secondary);
-  }
-
-  .confirm-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    margin-bottom: 14px;
-    font-size: 13px;
-    color: var(--color-text-regular);
-
-    .meta-label {
-      margin-right: 6px;
-      padding: 0 6px;
-      border-radius: var(--border-radius-small);
-      background: var(--el-fill-color);
-      color: var(--color-text-secondary);
-    }
-  }
 }
 
 .preview-dialog {

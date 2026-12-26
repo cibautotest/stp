@@ -8,6 +8,7 @@ import {
   resultToSteps,
   moveStep,
   dropStep,
+  insertStep,
   normalizeInstruction,
   parseFormFill,
   formFillRows,
@@ -170,6 +171,25 @@ describe('moveStep', () => {
     expect(ids(moveStep(list, 0, -1))).toEqual(['a', 'b', 'c'])
     expect(ids(moveStep(list, 2, 3))).toEqual(['a', 'b', 'c'])
     expect(ids(moveStep(list, 1, 1))).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('insertStep（上方/下方插入步骤）', () => {
+  const ids = (steps: { id: string }[]) => steps.map(s => s.id)
+  const list = ['a', 'b', 'c'].map(id => ({ id }))
+  const added = { id: 'x' }
+
+  it('在指定位置插入步骤，不改原数组', () => {
+    expect(ids(insertStep(list, 0, added))).toEqual(['x', 'a', 'b', 'c'])
+    expect(ids(insertStep(list, 1, added))).toEqual(['a', 'x', 'b', 'c'])
+    expect(ids(insertStep(list, 3, added))).toEqual(['a', 'b', 'c', 'x'])
+    expect(ids(list)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('位置越界时收敛到首尾；空列表插入到首位', () => {
+    expect(ids(insertStep(list, -1, added))).toEqual(['x', 'a', 'b', 'c'])
+    expect(ids(insertStep(list, 99, added))).toEqual(['a', 'b', 'c', 'x'])
+    expect(ids(insertStep([], 0, added))).toEqual(['x'])
   })
 })
 

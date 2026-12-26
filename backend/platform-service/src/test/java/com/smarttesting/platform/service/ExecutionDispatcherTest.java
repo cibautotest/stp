@@ -21,11 +21,17 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 
-
+import java.net.ConnectException;
+import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -326,11 +332,167 @@ class ExecutionDispatcherTest {
     }
 
     @Test
-    @DisplayName("提交前校验：本地链路要求能解析出执行机地址")
-    void localRouteRequiresEngineUrl() {
+    @DisplayName("提交前校验：本地未配置执行机时由平台节点兜底（平台就绪则通过，未就绪则给出两边原因）")
+    void localRouteRequiresEngineOrPlatformFallback() {
         projectMode(ExecutionDispatcher.MODE_LOCAL);
         when(executeServiceUrlResolver.resolve(7L, PROJECT)).thenThrow(new IllegalArgumentException("未配置执行机"));
-        assertThatThrownBy(() -> dispatcher.assertExecutable(7L, PROJECT)).hasMessage("未配置执行机");
+
+        when(engineImageService.currentImage()).thenReturn(IMAGE);
+        when(aiConfigService.resolveExecutionModelOrFallback()).thenReturn(
+                new ExecuteRequest.ExecutionModel("https://gen.example.com/v1", "gen-key", "qwen-gen", "qwen3-vl"));
+        assertThatCode(() -> dispatcher.assertExecutable(7L, PROJECT)).doesNotThrowAnyException();
+
+        when(engineImageService.currentImage()).thenReturn(null);
+        assertThatThrownBy(() -> dispatcher.assertExecutable(7L, PROJECT))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("未配置执行机")
+                .hasMessageContaining("尚未配置执行引擎镜像");
+    }
+
+    @Test
+    @DisplayName("自动回退：本地执行机连接失败 → 写平台作业、PENDING 账本并返回平台 executionId")
+    void localUnreachableFallsBackToPlatform() {
+        projectMode(ExecutionDispatcher.MODE_LOCAL);
+        when(executeServiceUrlResolver.resolve(7L, PROJECT)).thenReturn("http://localhost:3001");
+        when(executeServiceGateway.asyncExecute(eq("http://localhost:3001"), any()))
+                .thenThrow(new ResourceAccessException("I/O error: Connection refused", new ConnectException("Connection refused")));
+        when(engineImageService.currentImage()).thenReturn(IMAGE);
+        when(aiConfigService.resolveExecutionModelOrFallback()).thenReturn(
+                new ExecuteRequest.ExecutionModel("https://gen.example.com/v1", "gen-key", "qwen-gen", "qwen3-vl"));
+
+        ExecutionDispatcher.DispatchCommand command = ExecutionDispatcher.DispatchCommand
+                .of(request(), 7L, PROJECT, "case-1", ExecutionDispatcher.TRIGGER_SINGLE);
+        String executionId = dispatcher.dispatch(command);
+
+        assertThat(executionId).hasSize(32).matches("[0-9a-f]{32}");
+        assertThat(command.getEffectiveRoute()).isEqualTo(ExecutionDispatcher.Route.PLATFORM);
+        ArgumentCaptor<ExecutionJob> jobCaptor = ArgumentCaptor.forClass(ExecutionJob.class);
+        verify(executionJobMapper).insert(jobCaptor.capture());
+        assertThat(jobCaptor.getValue().getStatus()).isEqualTo(ExecutionJob.STATUS_QUEUED);
+        assertThat(jobCaptor.getValue().getEngineVersion()).isEqualTo(IMAGE);
+        assertThat(jobCaptor.getValue().getSealed()).isEqualTo(1);
+        ArgumentCaptor<ExecutionRecord> recordCaptor = ArgumentCaptor.forClass(ExecutionRecord.class);
+        verify(executionRecordMapper).insert(recordCaptor.capture());
+        assertThat(recordCaptor.getValue().getStatus()).isEqualTo("PENDING");
+        assertThat(recordCaptor.getValue().getJobId()).isEqualTo(jobCaptor.getValue().getId());
+        assertThat(recordCaptor.getValue().getExecuteServiceUrl()).isNull();
+        verify(executionJobItemMapper).insert(any(ExecutionJobItem.class));
+    }
+
+    @Test
+    @DisplayName("自动回退：本地未配置执行机地址且平台就绪 → 走平台节点")
+    void localMissingUrlFallsBackToPlatform() {
+        projectMode(ExecutionDispatcher.MODE_LOCAL);
+        when(executeServiceUrlResolver.resolve(7L, PROJECT)).thenThrow(new IllegalArgumentException("未配置执行机"));
+        when(engineImageService.currentImage()).thenReturn(IMAGE);
+        when(aiConfigService.resolveExecutionModelOrFallback()).thenReturn(
+                new ExecuteRequest.ExecutionModel("https://gen.example.com/v1", "gen-key", "qwen-gen", "qwen3-vl"));
+
+        ExecutionDispatcher.DispatchCommand command = ExecutionDispatcher.DispatchCommand
+                .of(request(), 7L, PROJECT, "case-1", ExecutionDispatcher.TRIGGER_SINGLE);
+        String executionId = dispatcher.dispatch(command);
+
+        assertThat(executionId).hasSize(32);
+        assertThat(command.getEffectiveRoute()).isEqualTo(ExecutionDispatcher.Route.PLATFORM);
+        verify(executeServiceGateway, never()).asyncExecute(anyString(), any());
+        verify(executionJobMapper).insert(any(ExecutionJob.class));
+    }
+
+    @Test
+    @DisplayName("自动回退不可用：本地连不上且平台未发布镜像 → 抛原始连接错误，不写任何记录")
+    void localUnreachableWithoutPlatformReadyRethrowsOriginalError() {
+        projectMode(ExecutionDispatcher.MODE_LOCAL);
+        when(executeServiceUrlResolver.resolve(7L, PROJECT)).thenReturn("http://localhost:3001");
+        ResourceAccessException error = new ResourceAccessException("I/O error: Connection refused",
+                new ConnectException("Connection refused"));
+        when(executeServiceGateway.asyncExecute(eq("http://localhost:3001"), any())).thenThrow(error);
+        when(engineImageService.currentImage()).thenReturn(null);
+
+        assertThatThrownBy(() -> dispatcher.dispatch(ExecutionDispatcher.DispatchCommand
+                .of(request(), 7L, PROJECT, "case-1", ExecutionDispatcher.TRIGGER_SINGLE)))
+                .isSameAs(error);
+        verify(executionJobMapper, never()).insert(any());
+        verify(executionJobItemMapper, never()).insert(any());
+        verify(executionRecordMapper, never()).insert(any());
+    }
+
+    @Test
+    @DisplayName("不误回退：本地执行机可达但返回 HTTP 5xx 时原样抛错，不转平台节点（避免重复执行）")
+    void localHttpErrorDoesNotFallback() {
+        projectMode(ExecutionDispatcher.MODE_LOCAL);
+        when(executeServiceUrlResolver.resolve(7L, PROJECT)).thenReturn("http://localhost:3001");
+        HttpServerErrorException error = HttpServerErrorException.create(HttpStatus.INTERNAL_SERVER_ERROR,
+                "Internal Server Error", HttpHeaders.EMPTY, new byte[0], StandardCharsets.UTF_8);
+        when(executeServiceGateway.asyncExecute(eq("http://localhost:3001"), any())).thenThrow(error);
+
+        assertThatThrownBy(() -> dispatcher.dispatch(ExecutionDispatcher.DispatchCommand
+                .of(request(), 7L, PROJECT, "case-1", ExecutionDispatcher.TRIGGER_SINGLE)))
+                .isSameAs(error);
+        verify(engineImageService, never()).currentImage();
+        verify(executionJobMapper, never()).insert(any());
+    }
+
+    @Test
+    @DisplayName("自动回退批次：同批次已有本地占位作业（engineVersion 空）时原地升级为平台作业")
+    void localFallbackPromotesLocalBatchPlaceholder() {
+        projectMode(ExecutionDispatcher.MODE_LOCAL);
+        when(executeServiceUrlResolver.resolve(7L, PROJECT)).thenReturn("http://localhost:3001");
+        when(executeServiceGateway.asyncExecute(eq("http://localhost:3001"), any()))
+                .thenThrow(new ResourceAccessException("I/O error: Connection refused", new ConnectException("Connection refused")));
+        ExecutionJob placeholder = new ExecutionJob();
+        placeholder.setId("job-local");
+        placeholder.setBatchId("b1");
+        placeholder.setStatus(ExecutionJob.STATUS_SUCCESS);
+        placeholder.setSealed(1);
+        placeholder.setEngineVersion(null);
+        placeholder.setItemCount(0);
+        placeholder.setMaxRuntimeSec(600);
+        when(executionJobMapper.selectOne(any())).thenReturn(placeholder);
+        when(engineImageService.currentImage()).thenReturn(IMAGE);
+        when(aiConfigService.resolveExecutionModelOrFallback()).thenReturn(
+                new ExecuteRequest.ExecutionModel("https://gen.example.com/v1", "gen-key", "qwen-gen", "qwen3-vl"));
+
+        dispatcher.dispatch(ExecutionDispatcher.DispatchCommand
+                .of(request(), 7L, PROJECT, "case-2", ExecutionDispatcher.TRIGGER_BATCH)
+                .inBatch("b1", null, 2));
+
+        assertThat(placeholder.getEngineVersion()).isEqualTo(IMAGE);
+        assertThat(placeholder.getStatus()).isEqualTo(ExecutionJob.STATUS_QUEUED);
+        assertThat(placeholder.getSealed()).isEqualTo(0);
+        assertThat(placeholder.getItemCount()).isEqualTo(1);
+        assertThat(placeholder.getMaxRuntimeSec()).isEqualTo(1200);
+        verify(executionJobMapper, never()).insert(any());
+        ArgumentCaptor<ExecutionJobItem> itemCaptor = ArgumentCaptor.forClass(ExecutionJobItem.class);
+        verify(executionJobItemMapper).insert(itemCaptor.capture());
+        assertThat(itemCaptor.getValue().getJobId()).isEqualTo("job-local");
+        ArgumentCaptor<ExecutionRecord> recordCaptor = ArgumentCaptor.forClass(ExecutionRecord.class);
+        verify(executionRecordMapper).insert(recordCaptor.capture());
+        assertThat(recordCaptor.getValue().getJobId()).isEqualTo("job-local");
+        assertThat(recordCaptor.getValue().getStatus()).isEqualTo("PENDING");
+    }
+
+    @Test
+    @DisplayName("自动回退批次：不存在批次作业时创建平台批次作业（不封口，等 sealBatch）")
+    void localFallbackCreatesPlatformBatchJob() {
+        projectMode(ExecutionDispatcher.MODE_LOCAL);
+        when(executeServiceUrlResolver.resolve(7L, PROJECT)).thenReturn("http://localhost:3001");
+        when(executeServiceGateway.asyncExecute(eq("http://localhost:3001"), any()))
+                .thenThrow(new ResourceAccessException("I/O error: Connection refused", new ConnectException("Connection refused")));
+        when(executionJobMapper.selectOne(any())).thenReturn(null);
+        when(engineImageService.currentImage()).thenReturn(IMAGE);
+        when(aiConfigService.resolveExecutionModelOrFallback()).thenReturn(
+                new ExecuteRequest.ExecutionModel("https://gen.example.com/v1", "gen-key", "qwen-gen", "qwen3-vl"));
+
+        dispatcher.dispatch(ExecutionDispatcher.DispatchCommand
+                .of(request(), 7L, PROJECT, "case-2", ExecutionDispatcher.TRIGGER_BATCH)
+                .inBatch("b2", null, 2));
+
+        ArgumentCaptor<ExecutionJob> jobCaptor = ArgumentCaptor.forClass(ExecutionJob.class);
+        verify(executionJobMapper).insert(jobCaptor.capture());
+        assertThat(jobCaptor.getValue().getBatchId()).isEqualTo("b2");
+        assertThat(jobCaptor.getValue().getEngineVersion()).isEqualTo(IMAGE);
+        assertThat(jobCaptor.getValue().getSealed()).isEqualTo(0);
+        assertThat(jobCaptor.getValue().getExpectedTotal()).isEqualTo(2);
     }
 
     @Test

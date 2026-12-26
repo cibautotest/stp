@@ -48,4 +48,16 @@ describe('job file schema', () => {
     });
     expect(parsed.ok).toBe(true);
   });
+
+  it('平台附加的 hostMapping / extraHosts 字段被忽略而不是拒绝（zod 默认剥离未知字段）', () => {
+    const parsed = parseJobFile({
+      ...valid,
+      extraHosts: ['test.example.com:10.1.2.3'],
+      items: [{ ...valid.items[0], hostMapping: { 'test.example.com': '10.1.2.3' } }],
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.data.items[0]).not.toHaveProperty('hostMapping');
+    }
+  });
 });

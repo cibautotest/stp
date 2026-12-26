@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -49,6 +50,26 @@ public class CaseDirectoryController {
         directory.setParentId(directory.getParentId() == null || directory.getParentId().isBlank() ? null : directory.getParentId());
         caseDirectoryService.save(directory);
         return ResponseEntity.status(HttpStatus.CREATED).body(directory);
+    }
+
+    @Operation(summary = "Update a case directory (rename / move)")
+    @PutMapping("/{id}")
+    public ResponseEntity<?> update(@Size(max = 64) @PathVariable String id,
+                                    @Valid @RequestBody DirectoryUpdateRequest body) {
+        try {
+            return ResponseEntity.ok(caseDirectoryService.updateDirectory(id, body.getName(), body.getParentId()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @lombok.Data
+    public static class DirectoryUpdateRequest {
+        @javax.validation.constraints.NotBlank(message = "name is required")
+        @Size(max = 100, message = "name length must be at most 100")
+        private String name;
+        @Size(max = 64, message = "parentId length must be at most 64")
+        private String parentId;
     }
 
     @Operation(summary = "Delete a case directory")

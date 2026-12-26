@@ -64,7 +64,7 @@ public class InternalReportStepController {
     @PostMapping("/{index}/finish")
     public ResponseEntity<?> finish(
             @Positive @PathVariable Long reportId,
-            @Min(1) @PathVariable Integer index,
+            @Min(0) @PathVariable Integer index,
             @RequestHeader(value = "X-Report-Upload-Token", required = false) String token,
             @Valid @RequestBody ReportStepFinishRequest body) {
         if (!authorized(token)) {

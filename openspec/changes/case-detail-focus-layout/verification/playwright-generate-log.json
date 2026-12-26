@@ -1,0 +1,28 @@
+[
+  {
+    "name": "生成前脚本面板已收起",
+    "pass": true,
+    "detail": {
+      "open": false,
+      "scriptW": 0
+    }
+  },
+  {
+    "name": "生成脚本确认后自动展开代码面板",
+    "pass": true,
+    "detail": {
+      "open": true,
+      "scriptW": 561,
+      "visibility": "visible",
+      "dialogVisible": false
+    }
+  },
+  {
+    "name": "生成脚本确认后自动切到 YAML 页签并显示新脚本",
+    "pass": true,
+    "detail": {
+      "active": "YAML 脚本",
+      "hasYamlTask": true
+    }
+  }
+]
