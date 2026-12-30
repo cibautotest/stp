@@ -38,6 +38,7 @@ public class InternalScriptController {
     @Value("${scripts.max-upload-size:1048576}") private long maxUploadSize;
     @Resource private TestCaseService testCaseService;
     @Resource private ExecutionRecordMapper executionRecordMapper;
+    @Resource private com.smarttesting.platform.service.CaseContentHasher caseContentHasher;
 
     @Operation(summary = "Upload recorded Playwright script for a test case")
     @PutMapping(value = "/{caseId}", consumes = MediaType.TEXT_PLAIN_VALUE)
@@ -59,7 +60,7 @@ public class InternalScriptController {
             if (executionId != null && !executionId.isBlank()) {
                 ExecutionRecord record = executionRecordMapper.selectByExecutionId(executionId);
                 if (record != null && record.getDispatchedContentHash() != null) {
-                    reject = !record.getDispatchedContentHash().equals(CaseContentDigest.digest(testCase));
+                    reject = !record.getDispatchedContentHash().equals(caseContentHasher.hash(testCase));
                 }
             }
             if (reject) {

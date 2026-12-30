@@ -1,6 +1,6 @@
 // ── 队列任务 ──
 
-import type { ExecutionModel, KafkaConfig, LoginMethodPayload } from '../models/test-case.js';
+import type { ExecutionModel, KafkaConfig, LoginMethodPayload, StepInput } from '../models/test-case.js';
 
 export interface QueueTask {
   executionId: string;
@@ -25,6 +25,8 @@ export interface QueueTask {
   targetUrl?: string;
   /** NLP 模式步骤级补充上下文：key 为 nlp 非空行 0-based 序号，value 为该步 context 文本 */
   stepContexts?: Record<string, string>;
+  /** 统一步骤列表（唯一真相源）：NLP 模式按 opType 分发；缺省退回按行 aiAct */
+  steps?: StepInput[];
   /** Midscene 深度定位 / 重规划次数（请求透传，缺省按默认） */
   deepLocate?: boolean | null;
   replanningCycleLimit?: number | null;

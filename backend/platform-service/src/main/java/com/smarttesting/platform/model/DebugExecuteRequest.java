@@ -33,6 +33,10 @@ public class DebugExecuteRequest {
     @Schema(description = "Per-step supplementary context JSON object (NLP mode only)", maxLength = 200000)
     private String stepContexts;
 
+    @Size(max = 500000, message = "steps length must be at most 500000")
+    @Schema(description = "Unified structured steps JSON array (NLP mode opType-dispatched); nlp derived from it when present", maxLength = 500000)
+    private String steps;
+
     @Schema(description = "Whether browser runs in headless mode")
     private Boolean headless;
 

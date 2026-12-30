@@ -21,6 +21,8 @@ export interface TestCaseInput {
   targetUrl?: string;
   /** NLP 模式步骤级补充上下文：key 为 nlp 非空行 0-based 序号，value 为该步 context 文本 */
   stepContexts?: Record<string, string> | null;
+  /** 统一步骤列表（唯一真相源）：NLP 模式按 opType 分发；缺省时退回按行 aiAct（存量兼容） */
+  steps?: StepInput[] | null;
   /** 平台解析好的参数值表（${name} → value）。引擎入口用它渲染 nlp / yamlScript / script / targetUrl / 登录方式五字段 */
   params?: Record<string, string>;
   /** 缓存分片标识（含占位符的用例按环境分片：env_{环境ID} / base）。缺省 → 沿用 caseId 单一缓存 */
@@ -106,6 +108,23 @@ export function applyTasksDeepLocate<T extends { flow?: unknown }>(
   return tasks.map((task) => (
     task && Array.isArray(task.flow) ? { ...task, flow: applyFlowDeepLocate(task.flow, deepLocate) } : task
   ));
+}
+
+// 统一步骤载荷（平台下发，NLP 模式按 opType 分发）。与后端 StepPayload / 前端 steps 模型一致。
+export interface StepInput {
+  id?: string;
+  /** 类型短名（act/tap/input/assert/query/...）；select/datePicker/check 编译为 aiAct */
+  type?: string;
+  name?: string;
+  /** Midscene opType（aiAct/aiTap/aiInput/aiAssert/aiQuery/...）；缺省按 type 推导，默认 aiAct */
+  opType?: string;
+  /** 该步派生 NLP 意图行 */
+  intent?: string;
+  params?: Record<string, unknown>;
+  /** 是否读写缓存（提取类与 datePicker 默认 false） */
+  cacheable?: boolean;
+  /** 提取步输出变量（Phase 3 写 runtime 作用域） */
+  output?: string;
 }
 
 // 登录方式负载（type != none 时执行登录阶段，独立缓存 ID：login_{id}）

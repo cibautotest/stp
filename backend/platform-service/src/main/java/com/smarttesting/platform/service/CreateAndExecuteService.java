@@ -53,6 +53,12 @@ public class CreateAndExecuteService {
     @Resource
     private ExecutionReportService executionReportService;
 
+    @Resource
+    private CaseContentHasher caseContentHasher;
+
+    @Resource
+    private StepExpander stepExpander;
+
     /**
      * 创建用例并触发异步执行
      *
@@ -60,14 +66,21 @@ public class CreateAndExecuteService {
      * @return caseId 和 executionId
      */
     public CreateAndExecuteResponse createAndExecute(CreateAndExecuteRequest request, Long userId) {
-        // Step 0: NLP 标准化（插件/用户输入的口语化步骤 → 每行一个标准步骤；动态内容打 [动态] 标签，
-        // 执行引擎据此禁用 plan 缓存）。AI 不可用时降级为本地关键词标记，不阻塞创建流程。
-        String rawNlp = request.getNlp();
-        String standardizedNlp = nlpStandardizationService.standardize(rawNlp);
-        if (standardizedNlp != null && !standardizedNlp.isBlank()) {
-            request.setNlp(standardizedNlp);
-            log.info("[CreateAndExecute] NLP 已标准化（{} 字符 → {} 字符）",
-                    rawNlp == null ? 0 : rawNlp.length(), standardizedNlp.length());
+        // 统一步骤列表优先：有 steps 时派生 nlp、固定 NLP、跳过文本标准化（steps 为唯一真相源）
+        boolean hasSteps = com.smarttesting.platform.util.Steps.hasSteps(request.getSteps());
+        if (hasSteps) {
+            String derivedNlp = com.smarttesting.platform.util.Steps.deriveNlp(request.getSteps());
+            if (derivedNlp != null) request.setNlp(derivedNlp);
+        } else {
+            // Step 0: NLP 标准化（插件/用户输入的口语化步骤 → 每行一个标准步骤；动态内容打 [动态] 标签）。
+            // AI 不可用时降级为本地关键词标记，不阻塞创建流程。
+            String rawNlp = request.getNlp();
+            String standardizedNlp = nlpStandardizationService.standardize(rawNlp);
+            if (standardizedNlp != null && !standardizedNlp.isBlank()) {
+                request.setNlp(standardizedNlp);
+                log.info("[CreateAndExecute] NLP 已标准化（{} 字符 → {} 字符）",
+                        rawNlp == null ? 0 : rawNlp.length(), standardizedNlp.length());
+            }
         }
 
         // Step 1: 构建 TestCase 并保存（保存标准化后的 NLP，用例详情/报告呈现标准步骤）
@@ -80,6 +93,10 @@ public class CreateAndExecuteService {
         testCase.setName(request.getName() != null ? request.getName() : extractName(request.getNlp()));
         testCase.setDescription(request.getDescription());
         testCase.setNlp(request.getNlp());
+        if (hasSteps) {
+            testCase.setSteps(request.getSteps());
+            testCase.setExecutionMode("NLP");
+        }
         testCase.setYamlFlow(request.getCustomYaml() != null ? request.getCustomYaml() : "");
         // 用例级执行环境：随用例保存，之后该用例默认使用它
         testCase.setEnvironmentId(request.getEnvironmentId());
@@ -119,6 +136,11 @@ public class CreateAndExecuteService {
         }
         executeRequest.setYamlScript(yamlScript);
         executeRequest.setExecutionMode(mode);
+        // 统一步骤列表：NLP 模式且有 steps 时展开 group/ref 后下发平铺步骤（引擎按 opType 分发）
+        if ("NLP".equals(mode) && hasSteps) {
+            String expandedSteps = stepExpander.expandToJson(testCase.getSteps());
+            executeRequest.setSteps(com.smarttesting.platform.util.Steps.toPayloads(expandedSteps));
+        }
         // 插件同步：目标网址走独立字段（不拼进 NLP；执行引擎登录后先导航到该地址再执行业务步骤）
         if (request.getTargetUrl() != null && !request.getTargetUrl().isBlank()) {
             executeRequest.setTargetUrl(request.getTargetUrl().trim());
@@ -158,7 +180,7 @@ public class CreateAndExecuteService {
             log.info("[CreateAndExecute] Dispatching case: {}", caseId);
             executionId = executionDispatcher.dispatch(ExecutionDispatcher.DispatchCommand
                     .of(executeRequest, userId, request.getProjectId(), caseId, ExecutionDispatcher.TRIGGER_CREATE_AND_EXECUTE)
-                    .record(CaseContentDigest.digest(testCase), parameterContext)
+                    .record(caseContentHasher.hash(testCase), parameterContext)
                     .reportEnvironmentId(request.getEnvironmentId())
                     .reportTriggerType(com.smarttesting.platform.util.ReportConstants.TRIGGER_MANUAL));
         } catch (Exception e) {

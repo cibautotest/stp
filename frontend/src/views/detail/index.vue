@@ -82,53 +82,24 @@
             </div>
 
 
-          <!-- 测试描述：默认以步骤气泡展示（一步一行一个气泡，可直接改、增删、排序），可切换回文本编辑 -->
-          <transition name="fade" mode="out-in">
-            <StepBubbles v-if="stepsVisible" v-model="steps" :picker="pick.picker" class="desc-steps" :variables="variables" :resolution="resolution" :environment-name="environmentName" />
-            <PlaceholderEditor
-              v-else
-              v-model="nlpText"
-              class="desc-input"
-              :min-rows="4"
-              placeholder="用自然语言描述测试步骤，例如：打开 xxx 页面，输入账号密码，点击查询按钮，等待结果加载"
-              :variables="variables"
-              :resolution="resolution"
-              :environment-name="environmentName"
-            />
-          </transition>
+          <!-- 测试步骤编排（唯一真相源）：类型化步骤卡片，执行模式固定 NLP（引擎按操作类型分发） -->
+          <StepsEditor v-model="stepItems" class="desc-steps" :project-id="detail.projectId" />
             <div class="desc-foot">
               <span class="stat">{{ nlpLineCount }} 行 · {{ nlpText.length }} 字符</span>
               <div class="desc-foot-actions">
-                <el-button link class="desc-foot-btn" @click="stepsVisible ? switchToText() : switchToSteps()">
-                  <el-icon><Switch /></el-icon>
-                  {{ stepsVisible ? '切换为文本编辑' : '切换为步骤气泡' }}
-                </el-button>
-                <el-button link type="primary" :disabled="!nlpText.trim()" @click="parameterizeVisible = true">
-                  <el-icon><Operation /></el-icon>智能参数化
-                </el-button>
-                <el-button link type="primary" :disabled="!nlpText.trim()" @click="openOptimize">
-                  <el-icon><MagicStick /></el-icon>AI 优化
-                </el-button>
-                <el-button
-                  link
-                  type="primary"
-                  :loading="generatingScript"
-                  @click="openGenerateScript"
-                >
-                  <el-icon><Refresh /></el-icon>根据描述重新生成脚本
-                </el-button>
+                <!-- Phase 1：步骤编排为真相源，隐藏文本切换/参数化/AI优化/生成脚本（NLP 文本类能力 Phase 4 以步骤形式回归） -->
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- 折叠态入口：右侧边缘中部竖排「脚本」标签，带未保存与错误角标 -->
+      <!-- 折叠态入口：右侧边缘中部竖排「脚本」标签（Playwright 录制脚本展示保留） -->
       <button
         v-if="!scriptPanelOpen"
         type="button"
         class="script-handle"
-        title="展开脚本面板（YAML / Playwright）"
+        title="展开脚本面板（Playwright 录制脚本）"
         @click="openScriptPanel"
       >
         <el-icon class="handle-icon"><ArrowLeft /></el-icon>
@@ -148,11 +119,12 @@
         <span class="split-grip" />
       </div>
 
-      <!-- 右：脚本面板（保持挂载，收起时不销毁编辑状态） -->
+      <!-- 右：脚本面板（保持挂载；hide-yaml 仅隐藏 YAML 页签，保留 Playwright 录制脚本展示） -->
       <aside class="script-pane" :aria-hidden="!scriptPanelOpen">
         <ScriptPanel
           ref="scriptPanelRef"
           collapsible
+          hide-yaml
           :yaml="yamlContent"
           :script="scriptDraft"
           :script-status="scriptStatus"
@@ -192,7 +164,7 @@
       :replanning-cycle-limit="effectiveExecutionConfig.replanningCycleLimit"
       :dispatch-mode="effectiveExecutionConfig.dispatchMode"
       :param-overrides="effectiveExecutionConfig.params"
-      :yaml-available="!!yamlContent.trim()"
+      :yaml-available="false"
       :code-mode-available="codeModeAvailable"
       @confirm="saveExecutionConfig"
     />
@@ -202,8 +174,6 @@
       <div class="preview-dialog">
         <ResolvedPreview :text="testUrl" :resolution="resolution" title="测试地址" />
         <ResolvedPreview :text="nlpText" :resolution="resolution" title="测试描述（NLP）" />
-        <ResolvedPreview :text="yamlContent" :resolution="resolution" title="YAML 脚本" />
-        <ResolvedPreview :text="scriptDraft" :resolution="resolution" title="录制脚本" />
         <el-empty v-if="!previewHasPlaceholder" description="当前内容没有占位符（如 ${name}），无需替换" :image-size="60" />
       </div>
     </el-dialog>
@@ -427,6 +397,7 @@
     </el-dialog>
 
     <AiScriptGeneratorDialog
+      v-if="false"
       v-model="streamDialog"
       v-model:nlp="generatorNlp"
       v-model:yaml="streamedScript"
@@ -468,6 +439,8 @@ import {
   stepContextsPayload, validateStepsContexts,
 } from '@/utils/stepContexts'
 import { loadCaseSteps, saveCaseSteps, stepsFromText } from '@/utils/caseStepsStorage'
+import StepsEditor from '@/components/steps/StepsEditor.vue'
+import { stepsToNlp as itemsToNlp, serializeSteps, parseSteps, nlpToSteps as nlpToItems, type StepItem } from '@/utils/steps'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
 import { reportOptimizeAdoption } from '@/api/nlp'
 import { useCaseStore, useConfigStore, useAuthStore } from '@/stores'
@@ -497,6 +470,9 @@ const authStore = useAuthStore()
 
 const detail = ref<TestCase>({})
 const nlpText = ref('')
+// 步骤编排（唯一真相源）：StepsEditor 编辑 stepItems，nlpText 由其派生（供保存/执行/预览消费）
+const stepItems = ref<StepItem[]>([])
+watch(stepItems, (v) => { nlpText.value = itemsToNlp(v) }, { deep: true })
 const yamlContent = ref('')
 const scriptDraft = ref('')
 const testUrl = ref('')
@@ -1003,6 +979,9 @@ const fetchCaseDetail = async () => {
     if (executing.value && res?.lastReportId) startReportWatch(res.lastReportId)
     else clearReportWatch()
     nlpText.value = cleanNlp(res?.nlp || '')
+    // 步骤编排真相源：有 steps 用 steps；存量无 steps 由 nlp 派生 act 步（兼容）
+    const loadedSteps = parseSteps(res?.steps)
+    stepItems.value = loadedSteps.length ? loadedSteps : nlpToItems(cleanNlp(res?.nlp || ''))
     initSteps()
     yamlContent.value = res?.yamlFlow || extractYamlFromScript(res?.script || '')
     scriptDraft.value = res?.script || ''
@@ -1160,18 +1139,14 @@ const handleSave = async (silent = false): Promise<boolean> => {
   // 环境有改动才提交（清空 = ''，后端归一为 null）
   const envChanged = caseEnvId.value !== savedEnvId.value
   const varsChanged = caseVarsDirty.value
-  // 步骤上下文以当前文本对齐后的步骤为准：nlp 与 stepContexts 成对提交，避免行结构变化时错位
-  const finalNlp = nlpText.value.trim()
-  const stepsForSave = stepsFromText(finalNlp, steps.value)
-  const contextError = validateStepsContexts(stepsForSave)
-  if (contextError) { ElMessage.warning(contextError); return false }
-  const stepContextsJson = serializeStepContexts(contextsFromSteps(stepsForSave))
+  // 步骤列表为唯一真相源：派生 nlp，执行模式固定 NLP（引擎按 opType 分发）
+  const finalNlp = itemsToNlp(stepItems.value).trim()
+  const stepsJson = serializeSteps(stepItems.value)
   saving.value = true
   try {
     const updated = await updateCase(String(id), {
       nlp: finalNlp,
-      stepContexts: stepContextsJson,
-      yamlFlow: yamlContent.value,
+      steps: stepsJson,
       url: testUrl.value.trim(),
       executionMode: executionMode.value,
       environmentId: envChanged ? (caseEnvId.value || '') : undefined,
@@ -1183,8 +1158,7 @@ const handleSave = async (silent = false): Promise<boolean> => {
       ...detail.value,
       ...(updated || {}),
       nlp: finalNlp,
-      stepContexts: updated?.stepContexts ?? stepContextsJson,
-      yamlFlow: yamlContent.value,
+      steps: stepsJson,
       url: testUrl.value.trim(),
       executionMode: executionMode.value,
       environmentId: envChanged ? (updated?.environmentId ?? caseEnvId.value) : detail.value.environmentId,

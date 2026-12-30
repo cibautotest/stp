@@ -21,9 +21,18 @@ public final class CaseContentDigest {
     }
 
     public static String digest(TestCase testCase) {
+        return digest(testCase, testCase.getSteps());
+    }
+
+    /**
+     * 计入展开后步骤内容的摘要。effectiveSteps 为 ref/group 编译期展开后的平铺步骤 JSON
+     * （资产内容变化 → 展开内容变化 → 哈希变化 → 引用用例录制脚本 STALE）。
+     */
+    public static String digest(TestCase testCase, String effectiveSteps) {
         String nlp = testCase.getNlp() == null ? "" : testCase.getNlp();
         String yamlFlow = testCase.getYamlFlow() == null ? "" : testCase.getYamlFlow();
-        return sha256(nlp + SEPARATOR + yamlFlow);
+        String steps = effectiveSteps == null ? "" : effectiveSteps;
+        return sha256(nlp + SEPARATOR + yamlFlow + SEPARATOR + steps);
     }
 
     private static String sha256(String input) {

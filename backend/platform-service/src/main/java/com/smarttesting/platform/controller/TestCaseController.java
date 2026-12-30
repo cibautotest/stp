@@ -196,6 +196,13 @@ public class TestCaseController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
         }
+        // 统一步骤列表（steps JSON，唯一真相源）：有 steps 时派生 nlp、固定 NLP、跳过文本标准化
+        if (com.smarttesting.platform.util.Steps.hasSteps(testCase.getSteps())) {
+            String derivedNlp = com.smarttesting.platform.util.Steps.deriveNlp(testCase.getSteps());
+            if (derivedNlp != null) testCase.setNlp(derivedNlp);
+            testCase.setExecutionMode("NLP");
+            testCase.setNlpOptimized(true);
+        }
         // 步骤补充上下文（stepContexts，JSON 稀疏对象）：严格校验；标准化时保护带 context 的行并重排索引
         Map<Integer, String> normalizedContexts;
         try {
@@ -252,6 +259,19 @@ public class TestCaseController {
         return ResponseEntity.ok(testCaseService.standardizeBatch(projectId, userId, role));
     }
 
+    @Operation(summary = "Migrate legacy NLP cases to unified steps (mechanical, per-line act steps)")
+    @PostMapping("/migrate-steps")
+    public ResponseEntity<?> migrateSteps(
+            @Parameter(description = "Project ID", required = true) @Size(max = 64) @RequestParam String projectId,
+            Authentication authentication) {
+        Long userId = authentication != null ? (Long) authentication.getPrincipal() : null;
+        String role = authentication != null ?
+                authentication.getAuthorities().stream().findFirst()
+                        .map(a -> a.getAuthority().replace("ROLE_", "").toLowerCase())
+                        .orElse("general") : "general";
+        return ResponseEntity.ok(testCaseService.migrateNlpToStepsBatch(projectId, userId, role));
+    }
+
     @Operation(summary = "Update test case")
     @PutMapping("/{id}")
     public ResponseEntity<?> update(@Parameter(description = "Case ID") @Size(max = 64) @PathVariable String id,
@@ -288,15 +308,26 @@ public class TestCaseController {
                 return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
             }
         }
-        // 录制脚本失效检测：nlp / yamlFlow 实际变更 → script_status 置 STALE
+        // 统一步骤列表：显式传入则整体替换并派生 nlp（steps 为唯一真相源）；
+        // 执行方式不在此强制——保留入参 NLP/CODE 选择（CODE 回放录制脚本，录制由 NLP 执行产出）
+        boolean stepsChanged = testCase.getSteps() != null && !testCase.getSteps().equals(existing.getSteps());
+        if (testCase.getSteps() != null) {
+            existing.setSteps(testCase.getSteps());
+            String derivedNlp = com.smarttesting.platform.util.Steps.deriveNlp(testCase.getSteps());
+            if (derivedNlp != null) {
+                existing.setNlp(derivedNlp);
+                testCase.setNlp(derivedNlp);
+            }
+        }
+        // 录制脚本失效检测：nlp / yamlFlow / steps 实际变更 → script_status 置 STALE
         // （脚本内容保留供对照；与登录方式"信息变更→缓存重置"语义一致）
         boolean nlpChanged = testCase.getNlp() != null && !testCase.getNlp().equals(existing.getNlp());
         boolean yamlChanged = testCase.getYamlFlow() != null && !testCase.getYamlFlow().equals(existing.getYamlFlow());
         boolean hasRecordedScript = existing.getScript() != null && !existing.getScript().isBlank()
                 && "RECORDED".equalsIgnoreCase(existing.getScriptStatus());
-        if ((nlpChanged || yamlChanged) && hasRecordedScript) {
+        if ((nlpChanged || yamlChanged || stepsChanged) && hasRecordedScript) {
             existing.setScriptStatus("STALE");
-            log.info("[TestCase] nlp/yamlFlow 变更，录制脚本置为 STALE: caseId={}", id);
+            log.info("[TestCase] nlp/yamlFlow/steps 变更，录制脚本置为 STALE: caseId={}", id);
         }
 
         // 步骤补充上下文：显式传入则校验后整体替换（{} = 清空）；只改 nlp 时按行匹配迁移旧上下文
@@ -451,6 +482,61 @@ public class TestCaseController {
                 heartbeatExecutor.shutdownNow();
             }
         }, "yaml-generation-stream").start();
+        return ResponseEntity.ok().headers(headers).contentType(MediaType.TEXT_EVENT_STREAM).body(emitter);
+    }
+
+    @Operation(summary = "Stream structured steps generation (conservative; falls back to mechanical act steps on AI failure)")
+    @PostMapping(value = "/nlp-to-steps/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> nlpToStepsStream(@Valid @RequestBody NlpRequest body) {
+        SseEmitter emitter = new SseEmitter(0L);
+        String nlp = body.getNlp();
+        HttpHeaders headers = new HttpHeaders();
+        headers.setCacheControl("no-cache, no-transform");
+        headers.set("X-Accel-Buffering", "no");
+        headers.set("Connection", "keep-alive");
+        ScheduledExecutorService heartbeatExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread thread = new Thread(r, "steps-generation-heartbeat");
+            thread.setDaemon(true);
+            return thread;
+        });
+        try {
+            emitter.send(SseEmitter.event().name("started").data("AI steps generation started"));
+        } catch (Exception e) {
+            heartbeatExecutor.shutdownNow();
+            emitter.completeWithError(e);
+            return ResponseEntity.internalServerError().headers(headers).body(emitter);
+        }
+        ScheduledFuture<?> heartbeat = heartbeatExecutor.scheduleAtFixedRate(() -> {
+            try { emitter.send(SseEmitter.event().name("ping").data("keepalive")); }
+            catch (Exception e) { log.debug("[StepsStream] client disconnected", e); }
+        }, 10, 10, TimeUnit.SECONDS);
+        emitter.onCompletion(() -> { heartbeat.cancel(true); heartbeatExecutor.shutdownNow(); });
+        emitter.onTimeout(() -> { heartbeat.cancel(true); heartbeatExecutor.shutdownNow(); });
+        new Thread(() -> {
+            try {
+                String stepsJson;
+                try {
+                    stepsJson = yamlGeneratorService.generateStepsStream(nlp.trim(),
+                            reasoning -> { try { emitter.send(SseEmitter.event().name("reasoning").data(reasoning)); } catch (Exception e) { throw new RuntimeException(e); } },
+                            chunk -> { try { emitter.send(SseEmitter.event().name("chunk").data(chunk)); } catch (Exception e) { throw new RuntimeException(e); } });
+                } catch (Exception aiErr) {
+                    // AI 不可用/失败降级：机械迁移为 act 步（保守，宁可留 NL）
+                    log.warn("[StepsStream] AI 生成失败，降级为机械 act 步: {}", aiErr.getMessage());
+                    stepsJson = com.smarttesting.platform.util.Steps.toJson(
+                            com.smarttesting.platform.util.Steps.migrateFromNlp(nlp.trim()));
+                    emitter.send(SseEmitter.event().name("fallback").data("AI 不可用，已按行降级为自然语言步骤"));
+                }
+                emitter.send(SseEmitter.event().name("complete").data(stepsJson));
+                emitter.complete();
+            } catch (Exception e) {
+                log.error("[StepsStream] failed", e);
+                try { emitter.send(SseEmitter.event().name("error").data(e.getMessage())); } catch (Exception ignored) { }
+                emitter.completeWithError(e);
+            } finally {
+                heartbeat.cancel(true);
+                heartbeatExecutor.shutdownNow();
+            }
+        }, "steps-generation-stream").start();
         return ResponseEntity.ok().headers(headers).contentType(MediaType.TEXT_EVENT_STREAM).body(emitter);
     }
 

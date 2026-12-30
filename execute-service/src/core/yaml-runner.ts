@@ -2,8 +2,9 @@ import yaml from 'js-yaml';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import 'dotenv/config';
 import { PlaywrightAgent } from '@midscene/web/playwright';
-import type { YamlDoc, LoginMethodPayload } from '../models/test-case.js';
+import type { YamlDoc, LoginMethodPayload, StepInput } from '../models/test-case.js';
 import { mergeAgentTuning, applyTasksDeepLocate } from '../models/test-case.js';
+import { dispatchStep, isFileOp, resolveOpType, renderStepWithRuntime, recordRuntimeOutput } from './steps-dispatch.js';
 import type { ExecutionResult } from '../models/execution.js';
 import type { ProgressBus } from '../progress/bus.js';
 import type { CancelManager } from './cancel-manager.js';
@@ -51,6 +52,8 @@ export class YamlRunner {
     stepCtx?: StepContext,
     /** NLP 模式步骤级补充上下文（key 为 nlp 非空行 0-based 序号） */
     stepContexts?: Record<string, string> | null,
+    /** 统一步骤列表（唯一真相源）：有值时按 opType 分发，缺省退回按行 aiAct（存量兼容） */
+    steps?: StepInput[] | null,
   ): Promise<ExecutionResult> {
     // 缓存 id：含占位符的用例按环境分片（caseId__{cacheKey}），否则沿用 caseId
     const cacheId = cacheIdFor(caseId, cacheKey);
@@ -106,6 +109,37 @@ export class YamlRunner {
     try {
       if (cancelManager.isCancelled(executionId)) return this.cancelledResult(executionId);
       progressBus.emit(executionId, { type: 'step_progress', subTask: 'Executing natural-language test instruction with Midscene...' });
+      // 统一步骤列表（唯一真相源）：有 steps 时按 opType 分发；无 steps 退回下方按行 aiAct（存量兼容）
+      if (steps && steps.length) {
+        const stepFileState: { lastDownloadPath?: string } = {};
+        const businessOffset = stepCtx?.plan.businessOffset ?? 0;
+        // runtime 作用域：提取步结果写 ${runtime.*}，后续步骤执行前动态解析（Phase 3）
+        const runtime: Record<string, string> = {};
+        for (let si = 0; si < steps.length; si++) {
+          if (cancelManager.isCancelled(executionId)) throw new Error('执行已取消');
+          const rawStep = steps[si];
+          const step = renderStepWithRuntime(rawStep, runtime);
+          const stepIndex = stepCtx ? businessOffset + si + 1 : 0;
+          const label = step.name || step.intent || resolveOpType(step);
+          stepCtx?.tracker.start(stepIndex);
+          progressBus.emit(executionId, { type: 'step_progress', subTask: `执行步骤: ${String(label).slice(0, 60)}` });
+          try {
+            let result: unknown;
+            if (isFileOp(step)) {
+              const handled = await this.tryCustomFileStep(page, agent, step.intent || '', progressBus, executionId, stepFileState, undefined, tuning.deepLocate);
+              if (!handled) result = await dispatchStep(agent, page, step, tuning.deepLocate);
+            } else {
+              result = await dispatchStep(agent, page, step, tuning.deepLocate);
+            }
+            recordRuntimeOutput(runtime, rawStep, result);
+            await stepCtx?.tracker.finish(stepIndex, 'success');
+          } catch (err) {
+            await stepCtx?.tracker.finish(stepIndex, 'error', err);
+            throw err;
+          }
+        }
+        return { executionId, status: 'completed', tasks: [{ name: 'Steps test', status: 'passed', steps: [] }], reportUrl: null };
+      }
       // 缓存粒度控制：动态步骤（验证码/滑块/点选等每次都变）禁用 plan 缓存（缓存值必然过期），
       // 普通步骤照常读写缓存（提速）。多步指令按行拆分执行：动态行 cacheable:false，普通行正常缓存。
       // 剥离动态标签（标签只用于缓存判定，不能发给 AI——否则会被当成内容的一部分，

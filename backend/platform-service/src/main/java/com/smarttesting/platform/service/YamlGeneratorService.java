@@ -224,6 +224,72 @@ public class YamlGeneratorService {
         catch (Exception e) { throw new IllegalStateException("AI YAML generation failed: " + e.getMessage(), e); }
     }
 
+    /** nlp-to-steps 保守结构化提示词：默认 act，仅明确提取/断言/精确动作才类型化；宁可留 NL 不可错拆。 */
+    static final String STEPS_SYSTEM_PROMPT =
+            "你是测试步骤编排助手。把用户的自然语言测试意图拆解为统一步骤列表，仅输出纯 JSON 数组（不要 markdown 围栏、不要解释）。\n"
+            + "每个步骤对象字段：id（短唯一串如 s1）、type、name（简短中文名）、params（按类型）、cacheable（布尔）、output（仅提取类）。\n"
+            + "保守结构化原则：默认 type=\"act\"（params.text=该步意图一句话，AI 自动规划）；仅当意图明确时才用类型化步骤：\n"
+            + "- 明确提取数据→query(params.demand,output=\"runtime.xxx\")；判断真假→boolean(params.prompt,output)；提取数字→number；提取文本→string；问答→ask(params.question,output)。\n"
+            + "- 明确断言/验证→assert(params.assertion)；明确等待条件→waitFor(params.condition,timeout)；固定等待→sleep(params.ms)。\n"
+            + "- 明确单动作：点击→tap(params.locate)；输入→input(params.locate,value,mode)；悬停→hover；打开网址→gotoUrl(params.url)；按键→keyboardPress(params.key)。\n"
+            + "- 下拉选择→select(params.locate,option)；日期→datePicker(params.locate,date)；勾选→check(params.locate,state)。\n"
+            + "规则：${case.xxx}/${env.xxx} 占位符原样保留不要解析；验证码/日期/随机数等动态内容 cacheable=false，其余 cacheable=true；提取类 cacheable=false。\n"
+            + "宁可保留 act 自然语言步骤，也不要把模糊意图错拆为精确类型。步骤顺序与用户意图一致。";
+
+    /** 流式生成统一步骤列表 JSON（保守结构化）。返回校验后的 JSON 数组字符串。 */
+    public String generateStepsStream(String nlp, Consumer<String> onReasoning, Consumer<String> onChunk) {
+        if (nlp == null || nlp.isBlank()) throw new IllegalArgumentException("NLP instruction must not be empty");
+        AiConfig config = aiConfigService.getCurrentConfig();
+        if (config == null || config.getApiKey() == null || config.getApiKey().isBlank()) throw new IllegalStateException("AI configuration is unavailable");
+        try {
+            JSONObject body = new JSONObject();
+            body.set("model", config.getModelName()); body.set("temperature", 0.1); body.set("stream", true);
+            JSONArray messages = new JSONArray();
+            messages.add(new JSONObject().set("role", "system").set("content", STEPS_SYSTEM_PROMPT));
+            messages.add(new JSONObject().set("role", "user").set("content", nlp)); body.set("messages", messages);
+            String apiUrl = config.getBaseUrl().replaceAll("/+$", "") + "/chat/completions";
+            StringBuilder complete = new StringBuilder();
+            HttpURLConnection connection = (HttpURLConnection) new URL(apiUrl).openConnection();
+            connection.setRequestMethod("POST"); connection.setDoOutput(true); connection.setConnectTimeout(15000); connection.setReadTimeout(120000);
+            connection.setRequestProperty("Authorization", "Bearer " + config.getApiKey()); connection.setRequestProperty("Content-Type", "application/json; charset=utf-8"); connection.setRequestProperty("Accept", "text/event-stream");
+            byte[] requestBody = body.toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(requestBody.length);
+            try (OutputStream output = connection.getOutputStream()) { output.write(requestBody); output.flush(); }
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new IllegalStateException("AI request failed: HTTP " + status);
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (!line.startsWith("data:")) continue;
+                    String data = line.substring(5).trim(); if ("[DONE]".equals(data)) break;
+                    try {
+                        JSONObject delta = JSONUtil.parseObj(data).getJSONArray("choices").getJSONObject(0).getJSONObject("delta");
+                        String reasoning = delta.getStr("reasoning_content");
+                        if (reasoning != null && !reasoning.isEmpty()) onReasoning.accept(reasoning);
+                        String chunk = delta.getStr("content");
+                        if (chunk != null && !chunk.isEmpty()) { complete.append(chunk); onChunk.accept(chunk); }
+                    } catch (Exception e) { log.debug("[StepsStream] ignored upstream event: {}", data, e); }
+                }
+            } finally {
+                connection.disconnect();
+            }
+            String json = complete.toString().trim().replaceFirst("^```(?:json)?\\s*", "").replaceFirst("\\s*```$", "");
+            if (!json.startsWith("[")) throw new IllegalStateException("AI did not return a valid steps JSON array");
+            // 校验可解析且非空；补全 id/cacheable 默认值
+            List<java.util.Map<String, Object>> steps = com.smarttesting.platform.util.Steps.parse(json);
+            if (steps.isEmpty()) throw new IllegalStateException("AI returned empty steps");
+            int i = 0;
+            for (java.util.Map<String, Object> s : steps) {
+                s.putIfAbsent("id", "s" + (i++));
+                String type = String.valueOf(s.getOrDefault("type", "act"));
+                s.putIfAbsent("type", type);
+                s.putIfAbsent("cacheable", com.smarttesting.platform.util.Steps.defaultCacheable(type));
+            }
+            return com.smarttesting.platform.util.Steps.toJson(steps);
+        } catch (IllegalStateException e) { throw e; }
+        catch (Exception e) { throw new IllegalStateException("AI steps generation failed: " + e.getMessage(), e); }
+    }
+
     /**
      * 智能拆解 NLP 为 ActionStep 列表（本地解析 + AI 降级）
      */

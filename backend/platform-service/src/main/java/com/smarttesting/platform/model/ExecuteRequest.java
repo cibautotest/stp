@@ -92,6 +92,11 @@ public class ExecuteRequest {
     @Schema(description = "Per-step supplementary context (key = 0-based non-empty NLP line index, value = context); NLP mode only")
     private Map<String, String> stepContexts;
 
+    @Valid
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "Unified structured steps (single source of truth); NLP mode opType-dispatched. Absent for legacy NLP cases (engine falls back to per-line aiAct).")
+    private java.util.List<StepPayload> steps;
+
     @Schema(description = "Resolved parameter values (name → value) for ${name} placeholders. The execute service renders nlp / yamlScript / script / targetUrl / loginMethod fields with it. Absent when the case has no placeholders.")
     private Map<String, String> params;
 

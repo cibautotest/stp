@@ -30,6 +30,8 @@ class CaseExecutionConfigExecutionTest {
     @Mock private AiConfigService aiConfigService;
     @Mock private EnvironmentService environmentService;
     @Mock private ExecutionDispatcher executionDispatcher;
+    @Mock private CaseContentHasher caseContentHasher;
+    @Mock private StepExpander stepExpander;
 
     @InjectMocks
     private CaseExecutionService service;

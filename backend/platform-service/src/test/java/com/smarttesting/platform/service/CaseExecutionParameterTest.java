@@ -42,6 +42,8 @@ class CaseExecutionParameterTest {
     @Mock private EnvironmentService environmentService;
     @Mock private ExecutionDispatcher executionDispatcher;
     @Spy private ParameterService parameterService = new ParameterService();
+    @Mock private CaseContentHasher caseContentHasher;
+    @Mock private StepExpander stepExpander;
 
     @InjectMocks
     private CaseExecutionService service;

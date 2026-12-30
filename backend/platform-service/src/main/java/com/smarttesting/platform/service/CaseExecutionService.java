@@ -55,6 +55,12 @@ public class CaseExecutionService {
     @Resource
     private ParameterService parameterService;
 
+    @Resource
+    private CaseContentHasher caseContentHasher;
+
+    @Resource
+    private StepExpander stepExpander;
+
     /**
      * 执行已有用例（异步），返回 executionId
      *
@@ -312,7 +318,7 @@ public class CaseExecutionService {
         ExecutionDispatcher.DispatchCommand command = ExecutionDispatcher.DispatchCommand
                 .of(request, userId, testCase.getProjectId(), testCase.getId(), triggerType)
                 .inBatch(batchId, planId, planTotal)
-                .record(CaseContentDigest.digest(testCase), parameterContext)
+                .record(caseContentHasher.hash(testCase), parameterContext)
                 .caseExecution()
                 .reportEnvironmentId(reportEnvId)
                 .reportTriggerType(reportTriggerType == null ? com.smarttesting.platform.util.ReportConstants.TRIGGER_MANUAL : reportTriggerType);
@@ -492,6 +498,12 @@ public class CaseExecutionService {
                 }
                 request.setStepContexts(contextMap);
             }
+        }
+        // 统一步骤列表：NLP 模式且有 steps 时，先把 group/ref 编译期递归内联展开为平铺步骤（环检测+深度≤5+实参绑定），
+        // 再下发结构化步骤（引擎按 opType 分发，默认 aiAct）；无 steps 退回按行 aiAct（存量兼容）
+        if ("NLP".equals(mode) && com.smarttesting.platform.util.Steps.hasSteps(testCase.getSteps())) {
+            String expandedSteps = stepExpander.expandToJson(testCase.getSteps());
+            request.setSteps(com.smarttesting.platform.util.Steps.toPayloads(expandedSteps));
         }
         request.setExecutionMode(mode);
         request.setTimeout(600 * 1000);
@@ -788,6 +800,9 @@ public class CaseExecutionService {
                 if (PlaceholderScanner.containsAnyPlaceholder(text)) return true;
             }
         }
+        for (String text : stepTexts(request)) {
+            if (PlaceholderScanner.containsAnyPlaceholder(text)) return true;
+        }
         ExecuteRequest.LoginMethodPayload lm = request.getLoginMethod();
         return lm != null && PlaceholderScanner.containsAnyPlaceholder(
                 lm.getLoginUrl(), lm.getUsername(), lm.getPassword(), lm.getStepsNlp(), lm.getYamlScript());
@@ -812,7 +827,29 @@ public class CaseExecutionService {
             addText(texts, lm.getStepsNlp());
             addText(texts, lm.getYamlScript());
         }
+        texts.addAll(stepTexts(request));
         return texts;
+    }
+
+    /** 统一步骤列表中参与占位符扫描的文本：每步 intent + params 内的字符串值（递归） */
+    static List<String> stepTexts(ExecuteRequest request) {
+        List<String> texts = new ArrayList<>();
+        if (request.getSteps() == null) return texts;
+        for (com.smarttesting.platform.model.StepPayload s : request.getSteps()) {
+            addText(texts, s.getIntent());
+            collectParamTexts(s.getParams(), texts);
+        }
+        return texts;
+    }
+
+    private static void collectParamTexts(Object node, List<String> texts) {
+        if (node instanceof String) {
+            addText(texts, (String) node);
+        } else if (node instanceof Map) {
+            for (Object v : ((Map<?, ?>) node).values()) collectParamTexts(v, texts);
+        } else if (node instanceof List) {
+            for (Object v : (List<?>) node) collectParamTexts(v, texts);
+        }
     }
 
     private static void addText(List<String> texts, String s) {

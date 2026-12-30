@@ -1,5 +1,5 @@
 import yaml from 'js-yaml';
-import type { LoginMethodPayload } from '../models/test-case.js';
+import type { LoginMethodPayload, StepInput } from '../models/test-case.js';
 import { stripDynamicTag } from '../utils/dynamic-content.js';
 
 /** 步骤阶段：登录阶段 / 业务阶段 */
@@ -47,6 +47,8 @@ export interface StepPlanInput {
   loginMethod?: LoginMethodPayload | null;
   /** NLP 模式目标地址（用于识别“打开页面”步骤 0） */
   targetUrl?: string | null;
+  /** 统一步骤列表（NLP 模式结构化增强）：有值时按步骤名/意图生成计划标签 */
+  steps?: StepInput[] | null;
 }
 
 /** NLP 模式“打开页面”前置步骤序号（业务步骤仍从 1 开始） */
@@ -219,7 +221,11 @@ export function buildStepPlan(input: StepPlanInput): StepPlan {
     steps.push({ index, label: truncateText(label, 500) || `步骤 ${index}`, phase });
   };
   if (input.mode === 'NLP') {
-    for (const line of nlpStepLines(input.nlp)) addStep(line, 'business');
+    if (input.steps && input.steps.length) {
+      for (const s of input.steps) addStep(s.name || s.intent || s.opType || s.type || '步骤', 'business');
+    } else {
+      for (const line of nlpStepLines(input.nlp)) addStep(line, 'business');
+    }
   } else if (input.mode === 'YAML') {
     for (const label of yamlTaskLabels(input.yamlScript)) addStep(label, 'business');
   } else {

@@ -49,6 +49,12 @@ class CaseExecutionServiceTest {
     @Mock
     private ParameterService parameterService;
 
+    @Mock
+    private CaseContentHasher caseContentHasher;
+
+    @Mock
+    private StepExpander stepExpander;
+
     @BeforeEach
     void passthroughLoginResolution() {
         // 本类只关心登录负载的组装：用例直绑账户原样透传（环境默认账户的回退见 CaseExecutionDefaultLoginTest）

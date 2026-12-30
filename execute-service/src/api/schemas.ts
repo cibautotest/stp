@@ -22,6 +22,18 @@ export function nullsToUndefined(value: unknown): any {
   return value === null ? undefined : value;
 }
 
+/** 统一步骤载荷（NLP 模式按 opType 分发；与后端 StepPayload / 前端 steps 模型一致） */
+export const stepSchema = z.object({
+  id: z.string().nullish(),
+  type: z.string().nullish(),
+  name: z.string().nullish(),
+  opType: z.string().nullish(),
+  intent: z.string().nullish(),
+  params: z.record(z.unknown()).nullish(),
+  cacheable: z.boolean().nullish(),
+  output: z.string().nullish(),
+});
+
 export const executeSyncSchema = z.object({
   id: z.string().min(1, 'id 不能为空'),
   name: z.string().min(1, 'name 不能为空'),
@@ -55,6 +67,7 @@ export const executeSyncSchema = z.object({
   }).nullish(),
   targetUrl: z.string().nullish(),
   stepContexts: z.record(z.string()).nullish(),
+  steps: z.array(stepSchema).nullish(),
   params: z.record(z.string()).nullish(),
   cacheKey: z.string().nullish(),
   deepLocate: z.boolean().nullish(),

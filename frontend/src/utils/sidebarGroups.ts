@@ -35,6 +35,7 @@ export const SIDEBAR_GROUPS: SidebarGroup[] = [
     key: 'assets', title: '测试资产',
     items: [
       { path: '/cases', title: '用例管理', icon: 'Document' },
+      { path: '/step-groups', title: '步骤资产', icon: 'Files' },
       { path: '/plans', title: '测试计划', icon: 'List' },
       { path: '/schedule-tasks', title: '定时任务', icon: 'Timer' },
     ],

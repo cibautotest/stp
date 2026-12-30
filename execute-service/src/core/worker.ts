@@ -14,6 +14,7 @@ import { renderTaskInput, cacheIdFor } from './placeholder.js';
 import { uploadCacheFile, removeCacheFileIfExists } from './cache-upload.js';
 import { applyExecutionModel } from './execution-model.js';
 import { buildStepPlan } from './step-plan.js';
+import { renderSteps } from './steps-dispatch.js';
 import { StepReporter } from './step-reporter.js';
 import { StepTracker, type StepContext } from './step-tracker.js';
 import { browserRegistry } from './browser-registry.js';
@@ -50,6 +51,7 @@ export class Worker {
       executionModel,
       targetUrl,
       stepContexts,
+      steps,
       params,
       cacheKey,
       deepLocate,
@@ -88,6 +90,8 @@ export class Worker {
     if (rendered.unresolved.length > 0) {
       logger.warn({ executionId, caseId, unresolved: rendered.unresolved }, '未解析占位符（按原文执行）');
     }
+    // 统一步骤列表：用 params 渲染 intent/params 占位符（runtime 动态解析为 Phase 3）
+    const renderedSteps = steps && steps.length ? renderSteps(steps, params) : undefined;
 
     const effectiveMode = executionMode ?? 'NLP';
     // 步骤执行记录：开始执行时一次性上报步骤计划，之后每步结束上报状态 + 截图（best-effort，不阻塞失败处理）
@@ -98,6 +102,7 @@ export class Worker {
       script: rendered.script,
       loginMethod: rendered.loginMethod,
       targetUrl: rendered.targetUrl,
+      steps: renderedSteps,
     });
     const stepReporter = new StepReporter(executionId, task.reportId);
     const stepTracker = new StepTracker(stepReporter);
@@ -112,7 +117,7 @@ export class Worker {
           ? this.codeRunner.run(executionId, caseId, name, rendered.script, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, screenshotMode, cacheKey, stepContext, { deepLocate, replanningCycleLimit })
           : effectiveMode === 'YAML'
             ? this.runner.run(executionId, caseId, rendered.yamlScript, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit }, stepContext)
-            : this.runner.runNlp(executionId, caseId, rendered.nlp, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit }, stepContext, rendered.stepContexts),
+            : this.runner.runNlp(executionId, caseId, rendered.nlp, isHeadless, this.progressBus, this.cancelManager, cacheContent, reportFileName, executionProducer, trafficTaggingEnabled, rendered.loginMethod, rendered.targetUrl, cacheKey, { deepLocate, replanningCycleLimit }, stepContext, rendered.stepContexts, renderedSteps),
         timeout,
       );
       await executionProducer?.stop();

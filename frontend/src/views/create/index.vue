@@ -100,16 +100,8 @@
       </div>
 
       <div class="form-item">
-        <label class="form-label">测试指令（NLP） <span class="required">*</span></label>
-        <PlaceholderEditor
-          v-model="nlpInstruction"
-          class="nlp-editor"
-          :min-rows="5"
-          placeholder="登录后的步骤，一行一个操作：输入xxx，点击xxx，验证xxx（登录步骤由登录账户自动处理，无需在此描述）"
-          :variables="variables"
-          :resolution="resolution"
-          :environment-name="environmentName"
-        />
+        <label class="form-label">测试步骤编排 <span class="required">*</span></label>
+        <StepsEditor v-model="stepItems" :project-id="currentProjectId" />
       </div>
 
       <!-- 步骤气泡：可直接修改步骤、为步骤配置补充上下文；NLP 文本由这里的步骤合成 -->
@@ -126,14 +118,8 @@
       </el-collapse-transition>
 
       <div class="action-buttons">
-        <el-button link :disabled="!nlpInstruction.trim()" @click="toggleStepsEditor">{{ stepsVisible ? '收起步骤气泡' : '步骤气泡 / 上下文' }}</el-button>
-        <el-button :disabled="!nlpInstruction.trim()" @click="previewVisible = true">替换预览</el-button>
-        <el-button :disabled="!nlpInstruction.trim()" @click="openParameterize">
-          <el-icon><Operation /></el-icon>智能参数化
-        </el-button>
-        <el-button :disabled="!nlpInstruction.trim()" @click="handleOptimize">
-          <el-icon><MagicStick /></el-icon>AI 优化
-        </el-button>
+        <span class="se-create-hint">步骤列表为唯一真相源，执行模式固定 NLP（引擎按操作类型分发）</span>
+        <el-button :loading="generatingSteps" @click="aiGenerateSteps">✦ AI 生成步骤</el-button>
         <el-button type="primary" :loading="creating" :disabled="!currentProjectId" @click="handleCreate">
           创建
         </el-button>
@@ -199,7 +185,7 @@ import EnvironmentSelect from '@/components/env/EnvironmentSelect.vue'
 import { updateEnvironment, addEnvironmentVariable } from '@/api'
 import type { Environment } from '@/types'
 import {
-  createCaseDirectory, getCaseDirectories, getLoginMethods, createLoginMethod,
+  createCaseDirectory, getCaseDirectories, getLoginMethods, createLoginMethod, streamNlpToSteps,
   type CaseDirectory, type LoginMethod, type LoginMethodType,
 } from '@/api/cases'
 import { reportOptimizeAdoption, type NlpOptimizeNewParameter, type NlpOptimizeResult } from '@/api/nlp'
@@ -207,6 +193,8 @@ import { confirmSteps, stepsToNlp, type BubbleStep } from '@/utils/stepBubbles'
 import { contextsFromSteps, serializeStepContexts, validateStepsContexts } from '@/utils/stepContexts'
 import { useParameterCandidates } from '@/composables/useParameterCandidates'
 import { saveCaseSteps, stepsFromText } from '@/utils/caseStepsStorage'
+import StepsEditor from '@/components/steps/StepsEditor.vue'
+import { stepsToNlp as itemsToNlp, serializeSteps, nlpToSteps as nlpToItems, parseSteps, type StepItem } from '@/utils/steps'
 import {
   NO_LOGIN_ACCOUNT, NEW_LOGIN_ACCOUNT,
   isNoLoginAccount, isNewLoginAccount,
@@ -216,6 +204,9 @@ import { emptyNewAccountForm, validateNewAccount, toCreatePayload, type NewAccou
 
 const projectStore = useProjectStore()
 const caseStore = useCaseStore()
+
+// ── 步骤编排（唯一真相源）：StepsEditor 编辑 stepItems，nlp 由其派生 ──
+const stepItems = ref<StepItem[]>([])
 
 const currentProjectId = computed(() => projectStore.currentProject?.id || '')
 
@@ -358,6 +349,26 @@ const resolveAccountId = async (): Promise<string | null> => {
 const caseName = ref('')
 const caseDescription = ref('')
 const nlpInstruction = ref('')
+// 步骤编排为真相源：stepItems 变化时派生 nlp（供替换预览/变量解析等只读消费）
+watch(stepItems, (v) => { nlpInstruction.value = itemsToNlp(v) }, { deep: true })
+
+// AI 生成步骤草稿（保守结构化；AI 失败后端降级为机械 act 步）
+const generatingSteps = ref(false)
+const aiGenerateSteps = async () => {
+  try {
+    const { value } = await ElMessageBox.prompt('描述测试意图，AI 保守拆解为步骤草稿（默认自然语言步，明确提取/断言才类型化）', 'AI 生成步骤', {
+      inputType: 'textarea', inputPlaceholder: '例：打开网银首页，选择付款账户，填写收款人账号与金额，提交转账并等待审批页加载',
+      confirmButtonText: '生成', cancelButtonText: '取消', inputPattern: /\S+/, inputErrorMessage: '请输入测试意图',
+    })
+    generatingSteps.value = true
+    const json = await streamNlpToSteps(value.trim(), undefined, undefined, (msg) => ElMessage.info(msg))
+    const steps = parseSteps(json)
+    if (steps.length) { stepItems.value = steps; ElMessage.success(`已生成 ${steps.length} 个步骤草稿，可继续编辑`) }
+    else ElMessage.warning('未生成步骤')
+  } catch (e: any) {
+    if (e !== 'cancel') ElMessage.error(e?.message || 'AI 生成失败')
+  } finally { generatingSteps.value = false }
+}
 /** 用例变量草稿（JSON 字符串）：新用例还没有 ID，变量留在页面，随用例创建一并提交 */
 const caseVariablesDraft = ref<string | null>(null)
 const caseVariableSourcesDraft = ref<string | null>(null)
@@ -584,7 +595,7 @@ const handleCreate = async () => {
   if (!currentProjectId.value) { ElMessage.warning('请先在右上角选择项目'); return }
   if (!caseName.value.trim()) { ElMessage.warning('请输入用例名称'); return }
   if (!directoryId.value) { ElMessage.warning('请选择所属目录'); return }
-  if (!nlpInstruction.value.trim()) { ElMessage.warning('请输入测试指令（NLP）'); return }
+  if (!stepItems.value.length) { ElMessage.warning('请至少编排一个测试步骤'); return }
   // 账户 / 目标网址的问题先拦住，不落库
   if (showEntryUrl(selectedLoginMethodId.value, caseEnvId.value) && !validateNoneUrl()) return
   const newLoginError = isNewLoginAccount(selectedLoginMethodId.value)
@@ -592,14 +603,10 @@ const handleCreate = async () => {
     : null
   if (newLoginError) { ElMessage.warning(newLoginError); return }
   const projectId = currentProjectId.value
-  // 输入草稿为准：气泡展开时以气泡步骤合成；未展开时保留原文；步骤上下文按最终步骤对齐
-  const finalNlp = (stepsVisible.value ? stepsToNlp(steps.value) : nlpInstruction.value).trim()
-  if (!finalNlp) { ElMessage.warning('请补充测试指令') ; return }
-  // 用户是否应用过 AI 优化（决定后端是否跳过二次标准化 / 上报采纳统计）
-  const optimized = !!optimizeMeta.value
-  const stepsForSave = stepsVisible.value ? steps.value : stepsFromText(finalNlp, steps.value)
-  const contextError = validateStepsContexts(stepsForSave)
-  if (contextError) { ElMessage.warning(contextError); return }
+  // 步骤列表为唯一真相源：派生 nlp 供旧消费方/搜索读取；结构化步骤后端不再二次标准化
+  const finalNlp = itemsToNlp(stepItems.value).trim()
+  if (!finalNlp) { ElMessage.warning('请补充测试步骤') ; return }
+  const optimized = true
   const loginMethodId = await resolveAccountId()
   if (loginMethodId === null) return
 
@@ -614,8 +621,8 @@ const handleCreate = async () => {
       description: caseDescription.value.trim() || undefined,
       // 手动应用优化时为优化后的步骤（一步一行，后端不再二次标准化）；否则为原始输入
       nlp: finalNlp,
-      // 步骤级补充上下文：JSON 稀疏对象（键为 nlp 非空行序号），不进入业务描述
-      stepContexts: serializeStepContexts(contextsFromSteps(stepsForSave)),
+      // 统一步骤列表（唯一真相源）；nlp 由其派生，执行模式固定 NLP
+      steps: serializeSteps(stepItems.value),
       environmentId: caseEnvId.value || undefined,
       // 网址框隐藏（选了账户或执行环境）时不写入用例网址，执行时由登录网址 / 环境地址兜底
       url: showEntryUrl(selectedLoginMethodId.value, caseEnvId.value) ? noneUrl.value.trim() : undefined,
@@ -627,8 +634,6 @@ const handleCreate = async () => {
     if (!created) throw new Error('创建测试用例失败')
     if (created.id) {
       if (adoptedOptimizeId) void reportOptimizeAdoption(adoptedOptimizeId, { action: 'apply', caseId: created.id, finalNlp })
-      // 记住这批气泡的操作类型，进详情页时气泡仍带操作类型
-      if (stepsVisible.value) saveCaseSteps(created.id, stepsForSave)
     }
     pendingOptimizeId = null
     ElMessage.success('测试用例创建成功')
@@ -661,6 +666,7 @@ const handleClear = () => {
   caseName.value = ''
   caseDescription.value = ''
   nlpInstruction.value = ''
+  stepItems.value = []
   noneUrl.value = ''
   caseVariablesDraft.value = null
   caseVariableSourcesDraft.value = null

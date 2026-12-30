@@ -60,6 +60,8 @@ export const useCaseStore = defineStore('cases', () => {
     nlp: string
     /** 步骤级补充上下文 JSON 稀疏对象（键为 nlp 非空行 0-based 序号） */
     stepContexts?: string
+    /** 统一步骤列表 JSON 数组字符串（唯一真相源）；nlp 由其派生 */
+    steps?: string
     yamlFlow?: string
     /** 参数定义 JSON 数组字符串 */
     params?: string

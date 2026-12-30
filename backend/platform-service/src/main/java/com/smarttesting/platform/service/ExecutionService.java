@@ -37,6 +37,9 @@ public class ExecutionService {
     @Resource
     private ProjectExecutionSettingsService projectExecutionSettingsService;
 
+    @Resource
+    private CaseContentHasher caseContentHasher;
+
     /**
      * 触发测试执行
      */
@@ -82,7 +85,7 @@ public class ExecutionService {
             log.info("[Execute] Submitting task for case: {}", caseId);
             String executionId = executionDispatcher.dispatch(ExecutionDispatcher.DispatchCommand
                     .of(request, null, testCase.getProjectId(), caseId, ExecutionDispatcher.TRIGGER_SINGLE)
-                    .record(CaseContentDigest.digest(testCase), null));
+                    .record(caseContentHasher.hash(testCase), null));
 
             Map<String, Object> result = new HashMap<>();
             result.put("caseId", caseId);

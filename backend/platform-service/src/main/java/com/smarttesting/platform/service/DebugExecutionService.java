@@ -30,17 +30,29 @@ public class DebugExecutionService {
     @Resource private ExecutionDispatcher executionDispatcher;
     @Resource private ExecutionRecordMapper executionRecordMapper;
     @Resource private ExecutionJobStateService executionJobStateService;
+    @Resource private StepExpander stepExpander;
 
     public ExecuteResponse execute(DebugExecuteRequest request, Long userId) {
         ExecuteRequest executeRequest = new ExecuteRequest();
         executeRequest.setId("debug-" + java.util.UUID.randomUUID());
         executeRequest.setName(request.getName() == null || request.getName().isBlank() ? "未保存用例调试" : request.getName());
-        executeRequest.setNlp(request.getNlp());
+        // 统一步骤列表优先：有 steps 时派生 nlp（steps 为唯一真相源）
+        boolean hasSteps = com.smarttesting.platform.util.Steps.hasSteps(request.getSteps());
+        if (hasSteps) {
+            String derivedNlp = com.smarttesting.platform.util.Steps.deriveNlp(request.getSteps());
+            if (derivedNlp != null) executeRequest.setNlp(derivedNlp);
+            else executeRequest.setNlp(request.getNlp());
+        } else {
+            executeRequest.setNlp(request.getNlp());
+        }
         String mode = "YAML".equalsIgnoreCase(request.getExecutionMode()) ? "YAML" : "NLP";
         if ("YAML".equals(mode) && (request.getYamlScript() == null || request.getYamlScript().isBlank())) {
             throw new IllegalArgumentException("yaml脚本未生成");
         }
         executeRequest.setYamlScript(request.getYamlScript());
+        if ("NLP".equals(mode) && hasSteps) {
+            executeRequest.setSteps(com.smarttesting.platform.util.Steps.toPayloads(stepExpander.expandToJson(request.getSteps())));
+        }
         if ("NLP".equals(mode) && request.getStepContexts() != null && !request.getStepContexts().isBlank()) {
             java.util.Map<Integer, String> normalized = com.smarttesting.platform.util.StepContexts.normalize(
                     request.getStepContexts(), com.smarttesting.platform.util.StepContexts.countNonEmptyLines(request.getNlp()));

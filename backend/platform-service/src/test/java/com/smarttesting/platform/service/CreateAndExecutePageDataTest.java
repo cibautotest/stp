@@ -53,6 +53,10 @@ class CreateAndExecutePageDataTest {
     private EnvironmentMapper environmentMapper;
     @Mock
     private ExecutionReportService executionReportService;
+    @Mock
+    private CaseContentHasher caseContentHasher;
+    @Mock
+    private StepExpander stepExpander;
 
     @InjectMocks
     private EnvironmentService environmentService;

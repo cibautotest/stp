@@ -43,6 +43,12 @@ class CaseExecutionDefaultLoginTest {
     @Mock
     private AiConfigService aiConfigService;
 
+    @Mock
+    private CaseContentHasher caseContentHasher;
+
+    @Mock
+    private StepExpander stepExpander;
+
     @Test
     @DisplayName("平台配置了执行模型 → 随执行请求下发")
     void carriesExecutionModel() {

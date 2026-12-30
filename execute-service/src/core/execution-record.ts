@@ -56,6 +56,7 @@ export function toQueueTask(executionId: string, input: TestCaseInput, config: T
     executionModel: input.executionModel,
     targetUrl: input.targetUrl,
     stepContexts: input.stepContexts ?? undefined,
+    steps: input.steps ?? undefined,
     params: input.params,
     cacheKey: input.cacheKey,
     deepLocate: input.deepLocate,

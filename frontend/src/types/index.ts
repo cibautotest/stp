@@ -105,6 +105,8 @@ export interface TestCase {
   nlp?: string
   /** 步骤级补充上下文 JSON 稀疏对象（键为 nlp 非空行 0-based 序号，值为 context 文本） */
   stepContexts?: string
+  /** 统一步骤列表 JSON 数组字符串（唯一真相源）；每步含 id/type/name/params/description/cacheable/output。nlp 由其派生 */
+  steps?: string
   yamlFlow?: string
   /** 测试地址：用例级权威目标地址，执行下发时优先于脚本内 web.url */
   url?: string

@@ -44,6 +44,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '用例管理', icon: 'Document' }
   },
   {
+    path: '/step-groups',
+    name: 'StepGroups',
+    component: () => import('@/views/step-groups/index.vue'),
+    meta: { title: '步骤资产', icon: 'Files' }
+  },
+  {
     path: '/plans',
     name: 'Plans',
     component: () => import('@/views/plans/index.vue'),

@@ -68,6 +68,10 @@ public class TestCase {
     @Schema(description = "Per-step supplementary context JSON object keyed by 0-based non-empty NLP line index", maxLength = 200000)
     private String stepContexts;
 
+    @Size(max = 500000, message = "steps length must be at most 500000")
+    @Schema(description = "Unified step list JSON array (single source of truth); each step has id/type/name/params/description/cacheable/output. nlp is derived from it.", maxLength = 500000)
+    private String steps;
+
     /** 请求侧瞬态标记：true 表示 nlp 已由统一 NLP 优化服务产出，创建时跳过二次标准化（不落库） */
     @TableField(exist = false)
     @JsonInclude(JsonInclude.Include.NON_NULL)

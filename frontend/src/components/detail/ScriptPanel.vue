@@ -4,7 +4,7 @@
       <span class="idx">02</span>
       <h2>脚本</h2>
       <div class="tabs">
-        <button class="tab" :class="{ on: activeTab === 'yaml' }" @click="activeTab = 'yaml'">
+        <button v-if="!hideYaml" class="tab" :class="{ on: activeTab === 'yaml' }" @click="activeTab = 'yaml'">
           YAML 脚本
         </button>
         <button class="tab" :class="{ on: activeTab === 'code' }" @click="activeTab = 'code'">
@@ -161,6 +161,8 @@ const props = withDefaults(defineProps<{
   variables?: JsonValue | null
   /** 是否显示收起按钮（详情页展开时传入） */
   collapsible?: boolean
+  /** 隐藏 YAML 页签（步骤编排首期：仅保留 Playwright 录制脚本展示） */
+  hideYaml?: boolean
 }>(), {
   yaml: '',
   script: '',
@@ -171,6 +173,7 @@ const props = withDefaults(defineProps<{
   environmentName: null,
   variables: undefined,
   collapsible: false,
+  hideYaml: false,
 })
 
 const emit = defineEmits<{
@@ -179,7 +182,7 @@ const emit = defineEmits<{
   (e: 'collapse'): void
 }>()
 
-const activeTab = ref<'yaml' | 'code'>('yaml')
+const activeTab = ref<'yaml' | 'code'>(props.hideYaml ? 'code' : 'yaml')
 const problemsOpen = ref(false)
 const editorRef = ref<InstanceType<typeof CodeViewer>>()
 const cursor = ref({ line: 1, column: 1 })

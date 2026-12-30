@@ -39,6 +39,11 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
     @Resource
     private ProjectService projectService;
 
+    /** @Lazy 打破循环依赖：TestCaseService → StepExpander → StepGroupService → TestCaseService */
+    @org.springframework.context.annotation.Lazy
+    @Resource
+    private StepExpander stepExpander;
+
     @Resource
     private ReportMapper reportMapper;
 
@@ -121,13 +126,28 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
         for (String contextText : com.smarttesting.platform.util.StepContexts.valuesLenient(testCase.getStepContexts())) {
             names.addAll(PlaceholderScanner.names(contextText));
         }
+        // 统一步骤列表（steps JSON）的 params 中也可能引用变量
+        names.addAll(com.smarttesting.platform.util.Steps.variableNames(testCase.getSteps()));
         return names.isEmpty() ? null : String.join("\n", names);
     }
 
-    /** 保存前重算引用列（所有写入 test_cases 文本的地方都要调用） */
+    /** 保存前重算引用列（所有写入 test_cases 文本的地方都要调用）；含 ref/group 展开后资产内的变量引用 */
     public void refreshVariableRefs(TestCase testCase) {
         if (testCase == null) return;
-        testCase.setVariableRefs(computeVariableRefs(testCase));
+        Set<String> names = new LinkedHashSet<>();
+        String base = computeVariableRefs(testCase);
+        if (base != null) {
+            for (String n : base.split("\n")) if (!n.isBlank()) names.add(n);
+        }
+        if (testCase.getSteps() != null && !testCase.getSteps().isBlank()) {
+            try {
+                String expanded = stepExpander.expandToJson(testCase.getSteps());
+                names.addAll(com.smarttesting.platform.util.Steps.variableNames(expanded));
+            } catch (RuntimeException ignored) {
+                // 展开失败（循环引用/资产缺失）不影响保存，引用列以原始 steps 为准
+            }
+        }
+        testCase.setVariableRefs(names.isEmpty() ? null : String.join("\n", names));
     }
 
     /**
@@ -352,6 +372,40 @@ public class TestCaseService extends ServiceImpl<TestCaseMapper, TestCase> {
         Map<String, Object> result = new HashMap<>();
         result.put("total", total);
         result.put("changed", changed);
+        result.put("failed", failed);
+        return result;
+    }
+
+    /**
+     * 存量 NLP 机械迁移为统一步骤列表：每非空行 → opType=aiAct、intent=原行文本的 act 步（缓存键不变、近乎无损）。
+     * 仅迁移尚无 steps 的用例；已有 steps 的跳过。不改 nlp（保留派生来源），动态标签行 cacheable=false。
+     */
+    public Map<String, Object> migrateNlpToStepsBatch(String projectId, Long userId, String role) {
+        List<TestCase> cases = listByProjectId(projectId, userId, role);
+        int total = 0, migrated = 0, skipped = 0, failed = 0;
+        for (TestCase tc : cases) {
+            String nlp = tc.getNlp();
+            if (nlp == null || nlp.isBlank()) continue;
+            total++;
+            if (com.smarttesting.platform.util.Steps.hasSteps(tc.getSteps())) { skipped++; continue; }
+            try {
+                List<java.util.Map<String, Object>> steps = com.smarttesting.platform.util.Steps.migrateFromNlp(nlp);
+                if (steps.isEmpty()) { skipped++; continue; }
+                tc.setSteps(com.smarttesting.platform.util.Steps.toJson(steps));
+                refreshVariableRefs(tc);
+                updateById(tc);
+                migrated++;
+            } catch (Exception e) {
+                failed++;
+                log.warn("[TestCase] 存量迁移单条失败: caseId={}, {}", tc.getId(), e.getMessage());
+            }
+        }
+        log.info("[TestCase] 存量 NLP→steps 迁移完成: projectId={}, total={}, migrated={}, skipped={}, failed={}",
+                projectId, total, migrated, skipped, failed);
+        Map<String, Object> result = new HashMap<>();
+        result.put("total", total);
+        result.put("migrated", migrated);
+        result.put("skipped", skipped);
         result.put("failed", failed);
         return result;
     }

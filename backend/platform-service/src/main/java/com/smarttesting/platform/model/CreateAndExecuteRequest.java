@@ -48,6 +48,10 @@ public class CreateAndExecuteRequest {
     @Schema(description = "Natural-language test instruction. Required unless executionMode is YAML.", maxLength = 20000)
     private String nlp;
 
+    @Size(max = 500000, message = "steps length must be at most 500000")
+    @Schema(description = "Unified structured steps JSON array (single source of truth); nlp derived from it when present", maxLength = 500000)
+    private String steps;
+
     @Size(max = 200000, message = "customYaml length must be at most 200000")
     @Schema(description = "Custom YAML script", maxLength = 200000)
     private String customYaml;

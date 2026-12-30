@@ -1894,6 +1894,29 @@
   }
 
   /**
+   * 勾选步骤 → 统一步骤列表（结构化）。Playground 步骤日志承载意图文本，映射为 act 步
+   * （opType=aiAct，引擎意图驱动）；[动态]/【动态】 行 cacheable=false。与平台 steps 真相源对齐。
+   */
+  function collectCheckedSteps() {
+    var texts = collectCheckedStepTexts();
+    var steps = [];
+    for (var i = 0; i < texts.length; i++) {
+      var raw = texts[i];
+      if (!raw) continue;
+      var dynamic = raw.indexOf('[动态]') >= 0 || raw.indexOf('【动态】') >= 0;
+      var text = raw.replace(/\[动态\]/g, '').replace(/【动态】/g, '').trim();
+      steps.push({
+        id: 'p' + i,
+        type: 'act',
+        name: text,
+        params: { text: text },
+        cacheable: !dynamic
+      });
+    }
+    return steps;
+  }
+
+  /**
    * 导出弹窗里的 Midscene 调优项：
    * - 深度定位：勾选返回 true，否则 false（默认勾选）
    * - 重规划次数：1–50 的整数才返回，留空 / 越界返回 0（调用方不下发）
@@ -1940,6 +1963,8 @@
     if (!nlpText) {
       return { success: false, error: '请至少选择一个测试步骤' };
     }
+    // 统一步骤列表（结构化真相源）：平台有 steps 时派生 nlp、按 opType 分发
+    var stepsArray = collectCheckedSteps();
 
     setBtnLoading(true);
 
@@ -2012,6 +2037,7 @@
           loginMethodId: loginMethodId || undefined,
           name: caseName,
           nlp: nlpText,
+          steps: stepsArray.length ? JSON.stringify(stepsArray) : undefined,
           // 选了执行环境时不传测试网址，由平台按环境地址处理
           targetUrl: (environmentId ? '' : testUrl) || undefined,
           environmentId: environmentId || undefined,

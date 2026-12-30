@@ -45,6 +45,8 @@ export const createCase = (data: {
   nlp: string
   /** 步骤级补充上下文 JSON 稀疏对象（键为 nlp 非空行 0-based 序号） */
   stepContexts?: string
+  /** 统一步骤列表 JSON 数组字符串（唯一真相源）；nlp 由其派生 */
+  steps?: string
   yamlFlow?: string
   /** 用例自己的执行环境 */
   environmentId?: string
@@ -229,6 +231,37 @@ export const streamNlpToYaml = async (
     const { value, done } = await reader.read(); buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
     const events = buffer.split(/\r?\n\r?\n/); buffer = events.pop() || ''
     for (const event of events) { const name = event.match(/^event:\s*(.+)$/m)?.[1]; const data = event.match(/^data:\s*([\s\S]*)$/m)?.[1] || ''; if (name === 'chunk') onChunk(data); else if (name === 'reasoning') onReasoning?.(data); else if (name === 'complete') complete = data; else if (name === 'error') throw new Error(data) }
+    if (done) break
+  }
+  return complete
+}
+
+/** 流式生成统一步骤列表（保守结构化；AI 失败后端降级为机械 act 步）。返回步骤 JSON 数组字符串。 */
+export const streamNlpToSteps = async (
+  nlp: string,
+  onChunk?: (chunk: string) => void,
+  onReasoning?: (chunk: string) => void,
+  onFallback?: (msg: string) => void,
+): Promise<string> => {
+  const response = await fetch('/api/platform/cases/nlp-to-steps/stream', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nlp })
+  })
+  if (!response.ok || !response.body) throw new Error(await response.text() || '步骤生成请求失败')
+  const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ''; let complete = ''
+  while (true) {
+    const { value, done } = await reader.read(); buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
+    const events = buffer.split(/\r?\n\r?\n/); buffer = events.pop() || ''
+    for (const event of events) {
+      const name = event.match(/^event:\s*(.+)$/m)?.[1]; const data = event.match(/^data:\s*([\s\S]*)$/m)?.[1] || ''
+      if (name === 'chunk') onChunk?.(data)
+      else if (name === 'reasoning') onReasoning?.(data)
+      else if (name === 'fallback') onFallback?.(data)
+      else if (name === 'complete') complete = data
+      else if (name === 'error') throw new Error(data)
+    }
     if (done) break
   }
   return complete
